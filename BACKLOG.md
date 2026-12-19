@@ -70,8 +70,12 @@ The Getman reference app lives on its dev branch.
   installed a minimal 1.0.0 fixture, launched it, delivered 2.0.0 via the
   private desktop handler and checked both the package database and launch
   after upgrading. Each manager used disposable storage as a regular user.
-- [ ] Validate distribution packages in interactive software centers with
-  platform signature prompts and an actual Flutter app.
+- [x] Install two real Flutter release builds in private Linux package roots.
+  The [Ubuntu job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50540448533/job/155946869836)
+  checked the package database, runner, engine and code bytes, and confirmed
+  that both 1.0.0 and 2.0.0 rasterized a frame through DEB and RPM.
+- [ ] Validate interactive software centers and platform signature prompts
+  with production distribution packages.
 
 ## 0.8 — Developer experience
 
