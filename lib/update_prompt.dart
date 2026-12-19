@@ -6,6 +6,7 @@ import 'dart:async';
 // Keep compatibility with hosts using the SDK Material widgets.
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'platform_updates.dart';
 
@@ -326,8 +327,18 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final percentage = value == null
         ? null
         : '${MaterialLocalizations.of(context).formatDecimal((100 * value).floor())}%';
-    return PopScope(
-      canPop: !required,
+    final canDefer = visible && !required && !_busy;
+    void defer() {
+      if (canDefer && !_busy && mounted && identical(_offer, offer)) {
+        setState(() => _dismissed = identity);
+      }
+    }
+
+    return PopScope<Object?>(
+      canPop: !visible,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) defer();
+      },
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -337,73 +348,82 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
           ),
           if (visible) ...[
             ModalBarrier(
-              dismissible: !required && !_busy,
+              dismissible: canDefer,
               color: Colors.black54,
-              onDismiss: () => setState(() => _dismissed = identity),
+              semanticsLabel: canDefer ? labels.later : null,
+              onDismiss: defer,
             ),
-            Center(
-              child: AlertDialog(
-                scrollable: true,
-                title: Text(labels.title?.call(label) ?? 'Update $label'),
-                content: pending && !_retry
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ExcludeSemantics(child: Text(labels.inProgress)),
-                          LinearProgressIndicator(
-                            semanticsLabel: labels.inProgress,
-                            semanticsValue: percentage,
-                            value: value,
-                          ),
-                          if (percentage != null)
-                            ExcludeSemantics(child: Text(percentage)),
-                        ],
-                      )
-                    : Text(
-                        offer.notes.isEmpty ? labels.available : offer.notes,
+            FocusScope(
+              autofocus: true,
+              onKeyEvent: (_, event) {
+                if (event.logicalKey != LogicalKeyboardKey.escape) {
+                  return KeyEventResult.ignored;
+                }
+                if (event is KeyDownEvent) defer();
+                return KeyEventResult.handled;
+              },
+              child: Center(
+                child: AlertDialog(
+                  scrollable: true,
+                  title: Text(labels.title?.call(label) ?? 'Update $label'),
+                  content: pending && !_retry
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ExcludeSemantics(child: Text(labels.inProgress)),
+                            LinearProgressIndicator(
+                              semanticsLabel: labels.inProgress,
+                              semanticsValue: percentage,
+                              value: value,
+                            ),
+                            if (percentage != null)
+                              ExcludeSemantics(child: Text(percentage)),
+                          ],
+                        )
+                      : Text(
+                          offer.notes.isEmpty ? labels.available : offer.notes,
+                        ),
+                  actions: [
+                    if (widget.updates.canPauseDownload)
+                      TextButton(
+                        onPressed: () {
+                          if (widget.updates.pauseDownload()) {
+                            setState(() => _fraction = null);
+                          }
+                        },
+                        child: Text(labels.pause),
                       ),
-                actions: [
-                  if (widget.updates.canPauseDownload)
-                    TextButton(
-                      onPressed: () {
-                        if (widget.updates.pauseDownload()) {
-                          setState(() => _fraction = null);
-                        }
-                      },
-                      child: Text(labels.pause),
-                    ),
-                  if (cancellable)
-                    TextButton(
-                      onPressed: () {
-                        if (widget.updates.cancelDownload()) {
-                          setState(() => _fraction = null);
-                        }
-                      },
-                      child: Text(labels.cancel),
-                    )
-                  else if (!required)
-                    TextButton(
-                      onPressed: _busy
+                    if (cancellable)
+                      TextButton(
+                        onPressed: () {
+                          if (widget.updates.cancelDownload()) {
+                            setState(() => _fraction = null);
+                          }
+                        },
+                        child: Text(labels.cancel),
+                      )
+                    else if (!required)
+                      TextButton(
+                        onPressed: canDefer ? defer : null,
+                        child: Text(labels.later),
+                      ),
+                    FilledButton(
+                      onPressed: _busy || (pending && !_retry)
                           ? null
-                          : () => setState(() => _dismissed = identity),
-                      child: Text(labels.later),
+                          : () => _apply(offer),
+                      child: Text(
+                        _retry
+                            ? labels.retry
+                            : widget.updates.canResumeDownload
+                            ? labels.resume
+                            : (offer.phase == 'ready'
+                                  ? labels.restart
+                                  : labels.update),
+                      ),
                     ),
-                  FilledButton(
-                    onPressed: _busy || (pending && !_retry)
-                        ? null
-                        : () => _apply(offer),
-                    child: Text(
-                      _retry
-                          ? labels.retry
-                          : widget.updates.canResumeDownload
-                          ? labels.resume
-                          : (offer.phase == 'ready'
-                                ? labels.restart
-                                : labels.update),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

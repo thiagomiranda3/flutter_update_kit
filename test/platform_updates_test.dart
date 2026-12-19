@@ -725,6 +725,56 @@ void main() {
     },
   );
 
+  for (final mandatory in [false, true]) {
+    for (final escape in [false, true]) {
+      testWidgets(
+        'prompt handles navigation locally (required=$mandatory, escape=$escape)',
+        (tester) async {
+          final driver = _Driver(mandatory: mandatory);
+          final session = PlatformUpdates.withDriver(driver);
+          addTearDown(session.dispose);
+          final nav = GlobalKey<NavigatorState>();
+          await tester.pumpWidget(
+            MaterialApp(navigatorKey: nav, home: const Text('Before')),
+          );
+          unawaited(
+            nav.currentState!.push<void>(
+              MaterialPageRoute(
+                builder: (_) => Scaffold(
+                  body: UpdatePrompt(
+                    updates: session,
+                    labels: UpdatePromptLabels.ptBR,
+                    child: const Text('Editor'),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('Atualização 2'), findsOneWidget);
+          if (escape) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          } else {
+            await tester.binding.handlePopRoute();
+          }
+          await tester.pumpAndSettle();
+          expect(find.text('Editor'), findsOneWidget);
+          expect(
+            find.text('Atualização 2'),
+            mandatory ? findsOneWidget : findsNothing,
+          );
+          expect(driver.starts, 0);
+          if (!mandatory) {
+            await tester.binding.handlePopRoute();
+            await tester.pumpAndSettle();
+            expect(find.text('Before'), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox());
+        },
+      );
+    }
+  }
+
   testWidgets('deferral is specific to the displayed build', (tester) async {
     final driver = _Driver()..build = '204';
     final session = PlatformUpdates.withDriver(driver);
@@ -773,6 +823,10 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Update'));
     await tester.pump(const Duration(minutes: 2));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Update 2'), findsOneWidget);
     expect(driver.checks, 1);
     saved.complete(true);
     await tester.pump();

@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Let Back and Escape defer an optional prompt while retaining the host
+  route. Keep mandatory prompts and pending saves protected.
+
 * Honor HTTP retry deadlines for App Store and browser metadata and
   account for server clock differences on all HTTP update clients.
 

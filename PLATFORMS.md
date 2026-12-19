@@ -33,7 +33,10 @@ A late reply from a cancelled lookup cannot impose a delay.
 The interval starts after the previous operation finishes. Pausing the app,
 saving work and applying an update suspend the timer. Removing the prompt
 cancels it. Dismissing an optional version continues to hide that version
-when the next check runs.
+when the next check runs. With an idle optional prompt, Android Back and
+the Escape key defer the displayed build just like **Later**. The host
+route stays open. Required updates and a pending save cannot be dismissed
+this way. After deferral, navigation belongs to the host again.
 
 ## Prompt localization and download state
 
