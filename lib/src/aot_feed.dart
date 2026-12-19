@@ -190,7 +190,7 @@ extension CodePushFeed on UpdateKit {
         rethrow;
       }
       final bytes = await _readInWorker(
-        _readAot(file.path, patch.size, patch.digest),
+        _readPayload(file.path, patch.size, patch.digest),
       );
       _require(await _allowedAot(release), 'AOT policy changed');
       if (_cancelled || _closed) throw http.RequestAbortedException(feed);
@@ -217,22 +217,3 @@ extension CodePushFeed on UpdateKit {
     }
   }
 }
-
-// Do not allocate an unbounded buffer or hash the executable on the UI isolate.
-FileRead<Uint8List> _readAot(String path, int size, String expected) =>
-    (check) async {
-      final bytes = Uint8List(size);
-      var count = 0;
-      final stream = File(path).openRead().map((chunk) {
-        check();
-        final end = count + chunk.length;
-        _require(end <= size, 'Unexpected AOT payload length');
-        bytes.setRange(count, end, chunk);
-        count = end;
-        return chunk;
-      });
-      final digest = await sha256.bind(stream).first;
-      _require(count == size, 'Truncated AOT payload');
-      _require(digest.toString() == expected, 'AOT payload changed');
-      return bytes;
-    };

@@ -1521,6 +1521,34 @@ void main() {
   }, skip: Platform.isWindows);
 
   test(
+    'cancelling verification leaves the large module available for trial',
+    () async {
+      final content = List.filled(1024 * 1024 + 9, 65);
+      await publish('1.1.0', bytes: content);
+      await stage(kit);
+      final pending = kit.boot((_) => fail('cancelled before activation'));
+      kit.cancel();
+      await expectLater(pending, throwsA(isA<http.RequestAbortedException>()));
+      expect((await kit.recoveryStatus()).pending?.version, '1.1.0');
+      final trial = await kit.boot((bytes) => bytes.length);
+      expect(trial?.trial, isTrue);
+      expect(trial?.value, content.length);
+      await kit.confirm();
+      final file = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere(
+            (entry) =>
+                entry.path.endsWith('.evc') && entry.parent.path != dir.path,
+          );
+      content.last = 66;
+      await file.writeAsBytes(content);
+      expect(await kit.boot((_) => fail('damaged module')), isNull);
+      expect((await kit.recoveryStatus()).active, isNull);
+    },
+  );
+
+  test(
     'temporary storage failure preserves both a pending and an active module',
     () async {
       await publish('1.1.0');

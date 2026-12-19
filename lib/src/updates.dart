@@ -1111,6 +1111,7 @@ class UpdateKit {
       throw StateError('Confirm or reject the running trial first');
     }
     final state = await _read();
+    if (_cancelled || _closed) throw http.RequestAbortedException(feed);
     if (state.containsKey('trial')) {
       state['rejected'] = state.remove('trial')!;
       await _write(state);
@@ -1141,11 +1142,20 @@ class UpdateKit {
               await file.length() == asset.size,
           'Invalid module length',
         );
-        final bytes = await file.readAsBytes();
-        _require(
-          sha256.convert(bytes).toString() == asset.digest,
-          'Damaged module',
-        );
+        final Uint8List bytes;
+        if (asset.size >= 1024 * 1024) {
+          bytes = await _readInWorker(
+            _readPayload(file.path, asset.size, asset.digest),
+          );
+        } else {
+          bytes = await file.readAsBytes();
+          _require(
+            bytes.length == asset.size &&
+                sha256.convert(bytes).toString() == asset.digest,
+            'Damaged module',
+          );
+        }
+        if (_cancelled || _closed) throw http.RequestAbortedException(feed);
         // Only consume a trial immediately before control reaches host code.
         // A busy disk during verification says nothing about module health.
         if (trial) {
@@ -1155,7 +1165,10 @@ class UpdateKit {
         entered = true;
         value = await decode(bytes);
       } catch (e) {
-        if (!entered && (e is FileSystemException || e is OutOfMemoryError)) {
+        if (!entered &&
+            (e is FileSystemException ||
+                e is OutOfMemoryError ||
+                e is http.RequestAbortedException)) {
           rethrow;
         }
         state.remove(trial && state.containsKey('trial') ? 'trial' : slot);
