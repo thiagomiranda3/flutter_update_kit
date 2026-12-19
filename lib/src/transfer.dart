@@ -32,6 +32,10 @@ DateTime? _retryAfter(String? raw, DateTime now) {
   }
 }
 
+class _MissingFile extends HttpException {
+  _MissingFile(int code, Uri uri) : super('HTTP $code', uri: uri);
+}
+
 class _TransientHttp extends HttpException {
   _TransientHttp(int code, Uri uri) : super('HTTP $code', uri: uri);
 }

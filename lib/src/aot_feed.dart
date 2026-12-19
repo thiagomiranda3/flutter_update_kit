@@ -2,6 +2,36 @@
 // Feed verification covers delivery. The independent runner key covers code.
 part of 'core.dart';
 
+/// Why a host may need the signed full release instead of its code patch.
+enum AotFallbackReason {
+  /// The runner, baseline or relative download size rules out the patch.
+  incompatible,
+
+  /// The signed patch file was missing from the release.
+  unavailable,
+
+  /// The patch transfer exhausted the configured transport retries.
+  transfer,
+}
+
+/// Result of [CodePushFeed.stageAotOrFallback]. No result implies a restart.
+enum AotDelivery {
+  /// The runner accepted the patch for a later launch.
+  patchStaged,
+
+  /// A verified installer is ready for the host's normal exit guard.
+  installerStaged,
+
+  /// The host's native Sparkle flow was requested.
+  sparkleRequested,
+
+  /// The host did not authorize the native fallback.
+  declined,
+
+  /// The offer was withdrawn or replaced. No fallback was started.
+  changed,
+}
+
 /// Bounded transport for a signed code-only update before the next launch.
 extension CodePushFeed on UpdateKit {
   /// Whether this host can prefer the patch to the ordinary native offer.
@@ -31,6 +61,72 @@ extension CodePushFeed on UpdateKit {
         await installationCohort() < policy.rollout;
   }
 
+  /// Tries the approved patch, then asks separately before a native fallback.
+  /// Use only with a checked offer that has a code patch. Pass the executing
+  /// code version, including confirmed patches, as [runningVersion].
+  ///
+  /// Only incompatibility, a missing patch or exhausted transport retries can
+  /// trigger [approveFallback]. Cancellation, integrity errors, insufficient
+  /// space and runner errors propagate. The same signed release must still be
+  /// eligible before and after approval. Keep callbacks independent of this
+  /// kit, which is locked until completion. [onSparkle] owns native consent
+  /// and must still validate the build offered by the appcast.
+  Future<AotDelivery> stageAotOrFallback(
+    Update update, {
+    required String runningVersion,
+    required Future<void> Function(Uint8List bytes) stage,
+    required Future<bool> Function(Update native, AotFallbackReason reason)
+    approveFallback,
+    Future<void> Function(Update native)? onSparkle,
+    File? reuseFrom,
+  }) => _run(() async {
+    final release = update.release;
+    _require(
+      !update.stagedAot &&
+          release.aot != null &&
+          _version(runningVersion) >= _version(current) &&
+          _version(runningVersion) < _version(release.version),
+      'Expected a newer code patch offer',
+    );
+    final reason = await _tryAot(update, runningVersion, stage, fallback: true);
+    if (reason == null) return AotDelivery.patchStaged;
+
+    void checkCancellation() {
+      if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+    }
+
+    Future<Update?> refresh() async {
+      checkCancellation();
+      final next = await _check(manual: true);
+      checkCancellation();
+      if (next == null ||
+          next.kind != update.kind ||
+          !next.release._sameRelease(release)) {
+        return null;
+      }
+      await _checkAotSelection(next, next.release);
+      checkCancellation();
+      return next;
+    }
+
+    final native = await refresh();
+    if (native == null) return AotDelivery.changed;
+    if (native.kind == UpdateKind.sparkle && onSparkle == null) {
+      throw StateError('Bind onSparkle for native fallback');
+    }
+    final approved = await approveFallback(native, reason);
+    checkCancellation();
+    if (!approved) return AotDelivery.declined;
+    final fresh = await refresh();
+    if (fresh == null) return AotDelivery.changed;
+    if (fresh.kind == UpdateKind.sparkle) {
+      await onSparkle!(fresh);
+      return AotDelivery.sparkleRequested;
+    }
+    await _download(fresh, reuseFrom: reuseFrom);
+    return AotDelivery.installerStaged;
+  });
+
   /// Download and verify a code patch, then invoke the trusted host staging
   /// callback. This never runs code or quits. The callback must verify the
   /// runner signature and base again, e.g. MacAotUpdates.stage. Returns false
@@ -40,9 +136,12 @@ extension CodePushFeed on UpdateKit {
     Update update, {
     required String runningVersion,
     required Future<void> Function(Uint8List bytes) stage,
-  }) => _run(() async {
-    final release = await _verify(update._envelope);
-    if (!canStageAot(update, runningVersion: runningVersion)) return false;
+  }) => _run(
+    () async =>
+        await _tryAot(update, runningVersion, stage, fallback: false) == null,
+  );
+
+  Future<void> _checkAotSelection(Update update, Release release) async {
     final state = await _read();
     _require(
       (github?._owns(update._directory, release.version) ??
@@ -51,9 +150,23 @@ extension CodePushFeed on UpdateKit {
           _trial == null &&
           !['pending', 'trial', 'installer'].any(state.containsKey) &&
           _version(release.version) > _version(state['floor'] ?? current) &&
+          _version(release.version) >= _version(state['staged'] ?? current) &&
           await _allowedAot(release),
       'Incompatible or superseded AOT offer',
     );
+  }
+
+  Future<AotFallbackReason?> _tryAot(
+    Update update,
+    String runningVersion,
+    Future<void> Function(Uint8List bytes) stage, {
+    required bool fallback,
+  }) async {
+    final release = await _verify(update._envelope);
+    final compatible = canStageAot(update, runningVersion: runningVersion);
+    if (!compatible && !fallback) return AotFallbackReason.incompatible;
+    await _checkAotSelection(update, release);
+    if (!compatible) return AotFallbackReason.incompatible;
     final patch = release.aot!;
     final free = freeBytes;
     if (free != null && await free(_root) < patch.size) {
@@ -62,7 +175,21 @@ extension CodePushFeed on UpdateKit {
     final id = 'aot-${patch.digest}';
     final file = _file('$id.aot');
     try {
-      await _transfer(update, id, file, null, alternate: patch);
+      if (fallback &&
+          update._assets.isNotEmpty &&
+          !update._assets.containsKey(patch.name)) {
+        return AotFallbackReason.unavailable;
+      }
+      // Narrow the catch to network transfer. Once the runner was called
+      // it may already have committed, even if its response was lost.
+      try {
+        await _transfer(update, id, file, null, alternate: patch);
+      } catch (error) {
+        if (!fallback || _closed || _cancelled) rethrow;
+        if (error is _MissingFile) return AotFallbackReason.unavailable;
+        if (_temporary(error)) return AotFallbackReason.transfer;
+        rethrow;
+      }
       final bytes = await _readAot(file, patch);
       _require(await _allowedAot(release), 'AOT policy changed');
       if (_cancelled || _closed) throw http.RequestAbortedException(feed);
@@ -79,7 +206,7 @@ extension CodePushFeed on UpdateKit {
           stagedAot: true,
         ),
       );
-      return true;
+      return null;
     } finally {
       try {
         if (await file.exists()) await file.delete();
@@ -87,7 +214,7 @@ extension CodePushFeed on UpdateKit {
         // The native handoff result takes precedence over scratch cleanup.
       }
     }
-  });
+  }
 }
 
 // Do not allocate an unbounded buffer or hash the executable on the UI isolate.

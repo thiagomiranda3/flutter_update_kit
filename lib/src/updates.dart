@@ -626,7 +626,10 @@ class UpdateKit {
   }
 
   /// Verifies the feed and selects an eligible offer. Manual checks bypass skips.
-  Future<Update?> check({bool manual = false}) => _run(() async {
+  Future<Update?> check({bool manual = false}) =>
+      _run(() => _check(manual: manual));
+
+  Future<Update?> _check({required bool manual}) async {
     _emit(Phase.checking);
     final source = await _locate();
     if (source == null) {
@@ -668,7 +671,7 @@ class UpdateKit {
     );
     _emit(Phase.available, version: release.version, update: update);
     return update;
-  });
+  }
 
   Future<void> _fetch(
     Uri url,
@@ -824,6 +827,7 @@ class UpdateKit {
       if ((offset == null && response.statusCode != 200) ||
           (response.contentLength ?? 0) > limit) {
         discardBody(response);
+        if (code == 404 || code == 410) throw _MissingFile(code, url);
         throw HttpException(
           'HTTP ${response.statusCode} or oversized response',
           uri: url,
@@ -900,7 +904,10 @@ class UpdateKit {
   }
 
   /// Supply the previous installer or current AppImage to reuse signed blocks.
-  Future<void> download(Update update, {File? reuseFrom}) => _run(() async {
+  Future<void> download(Update update, {File? reuseFrom}) =>
+      _run(() => _download(update, reuseFrom: reuseFrom));
+
+  Future<void> _download(Update update, {File? reuseFrom}) async {
     final release = await _verify(update._envelope);
     final state = await _read();
     _require(
@@ -938,7 +945,7 @@ class UpdateKit {
     state[update.kind == UpdateKind.module ? 'pending' : 'installer'] = id;
     await _write(state);
     _emit(Phase.ready, version: release.version, update: update);
-  });
+  }
 
   /// Validates stored modules and restores the previous one after an interrupted trial.
   Future<LoadedModule<T>?> boot<T>(

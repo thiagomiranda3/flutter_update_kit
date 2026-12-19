@@ -1,0 +1,231 @@
+// A failed delivery may switch transports only within the approved release.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  final patch = utf8.encode('patch');
+  final full = utf8.encode('full-installer');
+  Artifact asset(String name, List<int> bytes) =>
+      Artifact(name, bytes.length, sha256.convert(bytes).toString());
+  late SimpleKeyPair key;
+  late Directory root;
+  late UpdateKit kit;
+  late Update offer;
+  late String wire;
+  late String target;
+  late http.Response response;
+  late List<String> hits;
+  late List<AotFallbackReason> approvals;
+  late int nativeCalls;
+  late int stageCalls;
+  late FutureOr<bool> Function() approve;
+  late FutureOr<void> Function() onPatch;
+
+  Future<String> sign({
+    int sequence = 1,
+    int rollout = 100,
+    String abi = 'kit',
+  }) => Release(
+    app: 'demo',
+    channel: 'stable',
+    target: target,
+    version: '1.2.0',
+    sequence: sequence,
+    baseline: '1.0.0',
+    rollout: rollout,
+    abi: abi,
+    aot: asset('app.aot', patch),
+    sparkle: target.startsWith('macos'),
+    installer: target.startsWith('linux') ? asset('app.deb', full) : null,
+  ).sign(key);
+
+  Future<void> start({bool mac = false, String abi = 'kit'}) async {
+    target = mac ? 'macos-arm64' : 'linux-x64';
+    wire = await sign(abi: abi);
+    kit = UpdateKit(
+      app: 'demo',
+      target: target,
+      channel: 'stable',
+      current: '1.0.0',
+      abi: 'kit',
+      feed: Uri.https('updates.invalid', '/feed'),
+      cohort: 0,
+      retries: 0,
+      storage: root,
+      publicKey: base64Encode((await key.extractPublicKey()).bytes),
+      client: MockClient((request) async {
+        final path = request.url.path;
+        hits.add(path);
+        if (path == '/feed') return http.Response(wire, 200);
+        if (path == '/app.deb') return http.Response.bytes(full, 200);
+        expect(path, '/app.aot');
+        await onPatch();
+        return response;
+      }),
+    );
+    addTearDown(kit.dispose);
+    offer = (await kit.check())!;
+  }
+
+  Future<AotDelivery> deliver({
+    String running = '1.1.0',
+    Future<void> Function(Uint8List)? stage,
+  }) => kit.stageAotOrFallback(
+    offer,
+    runningVersion: running,
+    stage:
+        stage ??
+        (bytes) async {
+          stageCalls++;
+          expect(bytes, patch);
+        },
+    approveFallback: (native, reason) async {
+      approvals.add(reason);
+      expect(native.release.version, offer.release.version);
+      return await approve();
+    },
+    onSparkle: (native) async {
+      nativeCalls++;
+      expect(native.kind, UpdateKind.sparkle);
+    },
+  );
+
+  setUp(() async {
+    key = await Ed25519().newKeyPair();
+    root = await Directory.systemTemp.createTemp('fallback-');
+    addTearDown(() => root.delete(recursive: true));
+    hits = [];
+    approvals = [];
+    stageCalls = nativeCalls = 0;
+    approve = () => true;
+    onPatch = () {};
+    response = http.Response('', 404);
+  });
+
+  test(
+    'a compatible patch transfers once and never requests native approval',
+    () async {
+      await start();
+      response = http.Response.bytes(patch, 200);
+      expect(await deliver(), AotDelivery.patchStaged);
+      expect(stageCalls, 1);
+      expect(approvals, isEmpty);
+      expect(hits, ['/feed', '/app.aot']);
+      expect(await kit.pendingInstaller(), isNull);
+    },
+  );
+
+  test(
+    'a missing patch leads to a verified installer after explicit consent',
+    () async {
+      await start();
+      approve = () async {
+        expect(hits, ['/feed', '/app.aot', '/feed']);
+        await expectLater(kit.check(), throwsStateError);
+        return true;
+      };
+      expect(await deliver(), AotDelivery.installerStaged);
+      expect(approvals, [AotFallbackReason.unavailable]);
+      expect(hits, ['/feed', '/app.aot', '/feed', '/feed', '/app.deb']);
+      expect((await kit.pendingInstaller())!.version, '1.2.0');
+      expect(stageCalls + nativeCalls, 0);
+      expect(kit.lastEvent!.update!.stagedAot, isFalse);
+    },
+  );
+
+  test(
+    'an incompatible runner can decline before downloading anything',
+    () async {
+      await start(abi: 'other');
+      approve = () => false;
+      expect(await deliver(), AotDelivery.declined);
+      expect(approvals, [AotFallbackReason.incompatible]);
+      expect(hits, ['/feed', '/feed']);
+      expect(stageCalls + nativeCalls, 0);
+    },
+  );
+
+  test(
+    'transport retries exhausted on macOS request native flow exactly once',
+    () async {
+      await start(mac: true);
+      response = http.Response('', 503);
+      expect(await deliver(), AotDelivery.sparkleRequested);
+      expect(nativeCalls, 1);
+      expect(stageCalls, 0);
+      expect(approvals, [AotFallbackReason.transfer]);
+      expect(hits, ['/feed', '/app.aot', '/feed', '/feed']);
+    },
+  );
+
+  test(
+    'withdrawal during patch fetch prevents even the approval callback',
+    () async {
+      await start();
+      onPatch = () async {
+        wire = await sign(sequence: 2, rollout: 0);
+      };
+      expect(await deliver(), AotDelivery.changed);
+      expect(approvals, isEmpty);
+      expect(hits, ['/feed', '/app.aot', '/feed']);
+    },
+  );
+
+  test('a new sequence at the same version invalidates approval', () async {
+    await start(mac: true);
+    approve = () async {
+      wire = await sign(sequence: 2);
+      return true;
+    };
+    expect(await deliver(), AotDelivery.changed);
+    expect(nativeCalls, 0);
+    expect(approvals, hasLength(1));
+  });
+
+  test(
+    'cancel during consent cannot be cleared by a follow-up check',
+    () async {
+      await start();
+      approve = () {
+        kit.cancel();
+        return true;
+      };
+      await expectLater(
+        deliver(),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      expect(hits, ['/feed', '/app.aot', '/feed']);
+      expect(kit.lastEvent!.phase, Phase.cancelled);
+    },
+  );
+
+  test(
+    'never fall back after corruption, denied access, or runner dispatch',
+    () async {
+      await start();
+      await expectLater(deliver(running: '1.2.0'), throwsFormatException);
+      await expectLater(deliver(running: '1.3.0'), throwsFormatException);
+      expect(hits, ['/feed']);
+      response = http.Response('wrong', 200);
+      await expectLater(deliver(), throwsFormatException);
+      response = http.Response('', 403);
+      await expectLater(deliver(), throwsA(isA<HttpException>()));
+      response = http.Response.bytes(patch, 200);
+      await expectLater(
+        deliver(stage: (_) async => throw TimeoutException('runner')),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(approvals, isEmpty);
+      expect(hits, ['/feed', '/app.aot', '/app.aot', '/app.aot']);
+    },
+  );
+}
