@@ -1,9 +1,10 @@
 // Query only the control record of a previously authenticated DEB or RPM.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+
+import 'package_query.dart';
 
 /// Local package identity. Version includes a nonzero RPM epoch and release
 /// or the complete Debian version. Architecture uses the native package name.
@@ -54,7 +55,7 @@ Future<LinuxPackageIdentity?> linuxPackageIdentity(File package) async {
         FileSystemEntityType.file) {
       return null;
     }
-    final query = await Process.start(
+    final output = await queryPackage(
       rpm ? '/usr/bin/rpm' : '/usr/bin/dpkg-deb',
       rpm
           ? [
@@ -72,33 +73,8 @@ Future<LinuxPackageIdentity?> linuxPackageIdentity(File package) async {
             ],
       environment: {'LC_ALL': 'C'},
     );
-    var finished = false;
-    final exit = query.exitCode.whenComplete(() => finished = true);
-    void stop() {
-      if (!finished) query.kill(ProcessSignal.sigkill);
-    }
-
-    final timer = Timer(const Duration(seconds: 15), stop);
-    final output = <int>[];
-    try {
-      await Future.wait<void>([
-        query.stdin.close(),
-        query.stderr.drain<void>(),
-        query.stdout.forEach((bytes) {
-          if (output.length + bytes.length > 4096) {
-            stop();
-            throw const FormatException('Oversized package metadata');
-          }
-          output.addAll(bytes);
-        }),
-      ]);
-      if (await exit != 0) return null;
-      return parsePackageIdentity(ascii.decode(output), rpm: rpm);
-    } finally {
-      timer.cancel();
-      stop();
-      await exit;
-    }
+    if (output == null) return null;
+    return parsePackageIdentity(ascii.decode(output), rpm: rpm);
   } on IOException {
     return null;
   } on FormatException {
