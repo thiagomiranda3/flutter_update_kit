@@ -55,6 +55,11 @@ class PlatformOffer {
   /// Download snapshot at check time. A zero total means unknown.
   final int downloadedBytes, totalBytes;
 
+  /// Expected remaining response body bytes for a desktop installer.
+  /// Null when no estimate was requested. A server or cache miss can
+  /// still require the complete [totalBytes].
+  final int? estimatedDownloadBytes;
+
   /// Initial Play download progress, or null if there is no usable snapshot.
   double? get downloadFraction => phase == 'downloading' && totalBytes > 0
       ? (downloadedBytes / totalBytes).clamp(0.0, 1.0)
@@ -76,6 +81,7 @@ class PlatformOffer {
     this.stalenessDays,
     this.downloadedBytes = 0,
     this.totalBytes = 0,
+    this.estimatedDownloadBytes,
   });
 }
 
@@ -172,6 +178,10 @@ class DesktopFeed {
   /// with this option enabled. [previousInstaller] takes precedence.
   final bool reusePreviousInstaller;
 
+  /// Estimate remaining download bytes during a check. This may scan a
+  /// previous installer on a worker isolate before showing the offer.
+  final bool previewDownload;
+
   /// Optional trusted, absolute local Zstandard executable for signed frames.
   final String? zstdPath;
 
@@ -233,6 +243,7 @@ class DesktopFeed {
     this.channel = 'stable',
     this.previousInstaller,
     this.reusePreviousInstaller = false,
+    this.previewDownload = false,
     this.zstdPath,
     this.retries = 2,
     this.parallelism = 3,
@@ -272,6 +283,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     super.accessToken,
     super.previousInstaller,
     super.reusePreviousInstaller,
+    super.previewDownload,
     super.zstdPath,
     super.retries,
     super.parallelism,

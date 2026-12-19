@@ -171,6 +171,13 @@ retiring its signing key prevents reuse. An explicit `previousInstaller`
 overrides lookup. The final download still requires verification and
 the complete amount of staging space.
 
+Enable `previewDownload: true` to include `estimatedDownloadBytes` on
+a desktop offer before approval. The estimate may be zero for a fully
+reusable file. Null means no preview. `totalBytes` reports the full size
+and `downloadedBytes` reports the resumable prefix or verified complete
+file. The check can take longer because it reads any previous installer
+on a worker. The live example accepts `--dart-define=PREVIEW_DOWNLOAD=true`.
+
 ### GitHub Releases and authenticated feeds
 
 Use `GitHubDesktopFeed` with `PlatformUpdates` to select a release by tag on

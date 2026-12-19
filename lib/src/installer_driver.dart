@@ -14,6 +14,10 @@ class InstallerDriver extends PlatformDriver
 
   /// Optional reference file for differential transfer.
   final File? reuseFrom;
+
+  /// Read local transfer state when checking for an available installer.
+  final bool previewDownload;
+
   bool _downloading = false;
   bool _cancelled = false;
   PlatformOffer? _checked;
@@ -21,7 +25,11 @@ class InstallerDriver extends PlatformDriver
 
   /// Takes an idle, manual-only updater. Provide a previous installer or
   /// AppImage as [reuseFrom] to reuse matching blocks during download.
-  InstallerDriver(this._updater, {this.reuseFrom}) {
+  InstallerDriver(
+    this._updater, {
+    this.reuseFrom,
+    this.previewDownload = false,
+  }) {
     if (_updater.autoDownload || _updater.autoInstallOnAppQuit) {
       throw ArgumentError(
         'InstallerDriver requires manual download and install',
@@ -80,11 +88,19 @@ class InstallerDriver extends PlatformDriver
     if (value.kind != UpdateKind.installer) {
       throw StateError('Expected an installer feed');
     }
+    final estimate = previewDownload && !value.installerReady
+        ? await _updater.kit.estimateDownload(value, reuseFrom: reuseFrom)
+        : null;
     _approved = value;
     final r = value.release;
     return _checked = PlatformOffer(
       r.version,
       notes: r.notes,
+      totalBytes: r.installer!.size,
+      downloadedBytes: value.installerReady
+          ? r.installer!.size
+          : _updater.resumableBytes,
+      estimatedDownloadBytes: estimate?.bytes,
       phase: value.installerReady ? 'ready' : 'idle',
       mandatory: r.requiredAt(DateTime.now()),
       mandatoryAfter: r.mandatoryAfter,

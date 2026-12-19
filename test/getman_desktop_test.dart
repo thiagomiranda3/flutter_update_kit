@@ -54,6 +54,7 @@ void main() {
         publicKey: public,
         directory: temp.path,
         previousInstaller: previous.path,
+        previewDownload: true,
         prepareToQuit: () async {
           saves++;
           return false;
@@ -103,6 +104,10 @@ void main() {
         final offer = (await first.check())!;
         expect(offer.version, '1.14.0');
         expect(offer.phase, 'idle');
+        expect(offer.totalBytes, size + bytes.length);
+        expect(offer.estimatedDownloadBytes, bytes.length);
+        expect(offer.downloadedBytes, 0);
+        expect(reads, 0);
         expect(await first.apply(expected: offer), isFalse);
       } finally {
         first.dispose();
@@ -111,6 +116,8 @@ void main() {
       addTearDown(second.dispose);
       final restored = (await second.check())!;
       expect(restored.phase, 'ready');
+      expect(restored.estimatedDownloadBytes, isNull);
+      expect(restored.downloadedBytes, restored.totalBytes);
       expect(await second.apply(expected: restored), isFalse);
       expect(checks, 3);
       expect(saves, 2);

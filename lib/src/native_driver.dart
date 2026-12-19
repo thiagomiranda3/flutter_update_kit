@@ -103,5 +103,6 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
       autoDownload: false,
     ),
     reuseFrom: path == null ? null : File(path),
+    previewDownload: config.previewDownload,
   );
 }
