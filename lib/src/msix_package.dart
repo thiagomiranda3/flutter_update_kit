@@ -70,6 +70,7 @@ MsixPackageIdentity? parseMsixIdentity(String wire) {
 // through the environment. Never expand user paths as patterns or commands.
 const _readIdentity = r'''
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::OpenRead($env:KIT_CHECK_PATH)
 try {

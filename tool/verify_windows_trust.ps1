@@ -59,6 +59,7 @@ foreach ($size in 44, 50, 150) {
 & $builder pack /d $source.FullName /p $output
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the Windows fixture' }
 # Use only local inert metadata fixtures. Never install the test packages.
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $manifest = Get-Content -LiteralPath (Join-Path $source.FullName 'AppxManifest.xml') -Raw
 $fixtures = foreach ($case in 'duplicate', 'doctype', 'oversized') {
