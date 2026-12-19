@@ -189,6 +189,21 @@ void main() {
       1,
     );
   });
+  test('an unavailable encoder leaves no partial sidecar and respects existing files', () async {
+    final dir = await Directory.systemTemp.createTemp('kit-compress-');
+    addTearDown(() => dir.delete(recursive: true));
+    final source = await File('${dir.path}/app.exe').writeAsString('bytes');
+    final output = File('${source.path}.zst');
+    Future<Artifact> encode() =>
+        Artifact.fromFile(source, zstdPath: '${dir.path}/nonexistent-encoder');
+    await expectLater(encode(), throwsA(isA<ProcessException>()));
+    expect(await output.exists(), isFalse);
+    await output.writeAsString('previous');
+    await expectLater(encode(), throwsA(isA<FileSystemException>()));
+    expect(await output.readAsString(), 'previous');
+    expect(await source.readAsString(), 'bytes');
+  });
+
   final zstd = Platform.environment['KIT_TEST_ZSTD'];
   test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {
     final dir = await Directory.systemTemp.createTemp();

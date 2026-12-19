@@ -50,29 +50,43 @@ Future<void> _compressFrames(
 ) async {
   final output = File('${file.path}.zst');
   await output.create(exclusive: true);
-  final source = await file.open();
-  final sink = await output.open(mode: FileMode.write);
+  // Only clean up a file this invocation successfully created. A failed
+  // encoder must not leave a partial sidecar blocking the next attempt.
   try {
-    for (int i = 0; i < chunks.length; i++) {
-      final chunk = chunks[i];
-      final bytes = await source.read(chunk.size);
-      _require(
-        sha256.convert(bytes).toString() == chunk.digest,
-        'Input changed',
-      );
-      final compressed = await _zstd(executable, bytes);
-      await sink.writeFrom(compressed);
-      chunks[i] = ContentChunk(
-        chunk.size,
-        chunk.digest,
-        compressed.length,
-        sha256.convert(compressed).toString(),
-      );
+    final source = await file.open();
+    try {
+      final sink = await output.open(mode: FileMode.write);
+      try {
+        for (int i = 0; i < chunks.length; i++) {
+          final chunk = chunks[i];
+          final bytes = await source.read(chunk.size);
+          _require(
+            sha256.convert(bytes).toString() == chunk.digest,
+            'Input changed',
+          );
+          final compressed = await _zstd(executable, bytes);
+          await sink.writeFrom(compressed);
+          chunks[i] = ContentChunk(
+            chunk.size,
+            chunk.digest,
+            compressed.length,
+            sha256.convert(compressed).toString(),
+          );
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    } finally {
+      await source.close();
     }
-    await sink.flush();
-  } finally {
-    await sink.close();
-    await source.close();
+  } catch (_) {
+    try {
+      await output.delete();
+    } on FileSystemException {
+      // Preserve the encoding error when storage is no longer writable.
+    }
+    rethrow;
   }
 }
 

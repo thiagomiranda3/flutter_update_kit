@@ -116,6 +116,13 @@ class Artifact {
     bool fastCdc = false,
     String? zstdPath,
   }) async {
+    final initialSize = await file.length();
+    _require(
+      _filename.hasMatch(p.basename(file.path)) &&
+          initialSize > 0 &&
+          initialSize <= _installerLimit,
+      'Invalid artifact',
+    );
     final blocks = <String>[];
     final chunks = (fastCdc || zstdPath != null)
         ? await ContentChunk.scan(file)
