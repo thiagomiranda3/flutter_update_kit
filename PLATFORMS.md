@@ -72,6 +72,14 @@ reports Sparkle's classification. To make critical offers persistent, pass
 `require: (offer) => offer.critical` to `UpdatePrompt`. Sparkle retains
 the native installation and consent flow.
 
+A local sandboxed Getman dev pilot (`96a01116`, kit `05f7e20`) verified
+that a direct probe on build 203 reported version 1.13.1, build 204,
+without fetching an installer. The app's background check then fetched
+only the 1,244,982-byte delta. The full ZIP measured 44,785,726 bytes.
+A normal exit installed 204. A later explicit launch read the edited tab
+and the direct probe returned `current` despite Sparkle also reporting a
+no-update error event. The pilot used ad hoc signing and a loopback feed.
+
 Only embedded `plain-text` release notes up to 16 KiB are included in the
 Flutter prompt. Sparkle handles external notes and HTML in its own UI.
 Disposing a session stops Dart from waiting on its probe. It leaves the

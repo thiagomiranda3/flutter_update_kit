@@ -395,11 +395,21 @@ build/measure_receipt Base.app getman patch.bin "$AOT_PUBLIC_KEY" build/receipt.
 build/measure_receipt Base.app getman build/receipt.bin "$AOT_PUBLIC_KEY"
 ```
 
-The JSON output reports the authenticated sequence, reconstructed image
-size, time to read and verify the receipt in microseconds and process peak
-RSS in bytes. The probe never loads the image. It excludes temporary
+Each process reports the authenticated sequence, reconstructed image
+size and peak RSS in bytes. The first reports `stageMicroseconds` for
+reading, validating, reconstructing and writing the receipt. Subsequent
+invocations report `verifyMicroseconds` for reading and verifying it. The probe never loads the image. It excludes temporary
 framework creation, platform code validation, engine startup and rendering.
 Keep the receipt private and outside the application bundle.
+
+For the preparation step, a local macOS comparison of `3aad02e` and
+`87540d9` used a 2,059,946-byte patch and a 30,651,504-byte output image.
+After one warm-up per implementation, nine alternating pairs of optimized
+processes produced byte-identical receipts. Writing the prefix and image
+separately reduced median process peak RSS from 97.4 to 68.2 MiB. Median
+preparation time went from 80.2 to 76.5 ms. The new writer synchronizes
+the file before publishing it by rename. The test excludes the Flutter
+engine, method channel, journal commit and application launch.
 
 In one local comparison the previous and streaming verifiers used the same
 signed receipt, Getman code image, Flutter engine and a fixture runner.
