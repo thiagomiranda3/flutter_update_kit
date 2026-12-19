@@ -242,6 +242,11 @@ charges 16 KiB per request. A per-transfer window of up to 4 MiB of
 decoded data lets repeated chunks share pending or completed requests.
 The estimate accounts for eviction from that window. Progress counts
 every assembled occurrence and only counts network bytes once per request.
+`received` tracks assembly. `transferred` tracks accepted response body bytes
+across attempts for the file, including compressed data discarded before
+fallback. It may exceed `total`. Use `received / total` for progress when
+`total` is positive. Pause and ready events retain the transfer counters.
+A ready file reused entirely from disk reports zero network bytes.
 If ranges are unavailable or the estimated cost
 is too high, the client uses the complete artifact. Large maps fall back to
 the fixed 2 MiB format. Old clients ignore the new map and use the full file.

@@ -112,6 +112,14 @@ Future<Map<int, int>> _seedOffsets(
   };
 }
 
+// Meter accepted response body bytes before assembly, including discarded
+// ranges and compressed frames. A shared request contributes exactly once.
+class _TransferMeter {
+  final clock = Stopwatch()..start();
+  int transferred = 0;
+  int get speed => transferred * 1000000 ~/ max(1, clock.elapsedMicroseconds);
+}
+
 extension _Transfer on UpdateKit {
   Future<void> _retry(Future<void> Function() action, Uri url) async {
     for (int attempt = 0; ; attempt++) {
@@ -146,7 +154,7 @@ extension _Transfer on UpdateKit {
     }
   }
 
-  Future<void> _transfer(
+  Future<_TransferMeter> _transfer(
     Update update,
     String id,
     File destination,
@@ -165,8 +173,7 @@ extension _Transfer on UpdateKit {
         : null;
     final partial = _file('$id.part');
     final marker = _file('$id.validator');
-    final clock = Stopwatch()..start();
-    int transferred = 0;
+    final meter = _TransferMeter();
     var fullOnly = false;
     var preservePrefix = false;
 
@@ -199,26 +206,20 @@ extension _Transfer on UpdateKit {
       final output = await partial.open(
         mode: count == 0 ? FileMode.write : FileMode.append,
       );
-      Future<void> append(
-        List<int> bytes, {
-        bool local = false,
-        int? wireBytes,
-      }) async {
+      Future<void> append(List<int> bytes) async {
         if (_cancelled) throw http.RequestAbortedException(url);
         _require(count + bytes.length <= asset.size, 'Excess artifact bytes');
         if (count + bytes.length == asset.size) _canPause = false;
         await output.writeFrom(bytes);
         count += bytes.length;
         _canPause = alternate == null && tag != null && count < asset.size;
-        if (!local) transferred += wireBytes ?? bytes.length;
-        final elapsed = clock.elapsedMicroseconds;
         _emit(
           Phase.downloading,
           version: update.release.version,
           received: count,
           total: asset.size,
-          transferred: transferred,
-          bytesPerSecond: elapsed == 0 ? 0 : transferred * 1000000 ~/ elapsed,
+          transferred: meter.transferred,
+          bytesPerSecond: meter.speed,
         );
       }
 
@@ -229,6 +230,7 @@ extension _Transfer on UpdateKit {
               url,
               asset.size - count,
               append,
+              meter: meter,
               offset: count,
               size: asset.size,
               ifRange: tag,
@@ -240,13 +242,14 @@ extension _Transfer on UpdateKit {
               seed,
               compressed,
               verifiedCache,
+              meter,
               append,
             );
           } else if (!fullOnly &&
               seed != null &&
               asset.blocks.isNotEmpty &&
               await seed.exists()) {
-            await _reconstruct(asset, url, seed, append);
+            await _reconstruct(asset, url, seed, meter, append);
           }
         } on _RangeUnavailable {
           final wasResuming = tag != null;
@@ -263,6 +266,7 @@ extension _Transfer on UpdateKit {
             url,
             asset.size,
             append,
+            meter: meter,
             onHeaders: (headers) async {
               // A mirror may take over after headers but before any bytes.
               // Only its validator can describe the data about to be written.
@@ -307,6 +311,8 @@ extension _Transfer on UpdateKit {
 
     try {
       await _retry(attempt, url);
+      meter.clock.stop();
+      return meter;
     } catch (error) {
       if (preservePrefix) rethrow;
       if (_pauseRequested &&
@@ -315,7 +321,12 @@ extension _Transfer on UpdateKit {
           await _regularOrAbsent(partial)) {
         final received = await partial.length();
         if (received > 0 && received < asset.size) {
-          throw DownloadPaused._(update, received);
+          throw DownloadPaused._(
+            update,
+            received,
+            meter.transferred,
+            meter.speed,
+          );
         }
       }
       if (!_temporary(error) || !await marker.exists()) await erase();

@@ -132,8 +132,6 @@ class _ReuseWindow<T extends Object> {
   }
 }
 
-typedef _ChunkPiece = ({Uint8List bytes, int transferred});
-
 // Keep the updater, network adapters and shared Future window out of workers.
 Future<bool> _chunkMatches(Uint8List bytes, String expected) {
   if (bytes.length < ContentChunk.minimum) {
@@ -277,7 +275,8 @@ extension _ChunkTransfer on UpdateKit {
     File? seed,
     Uri? compressed,
     Set<String> verified,
-    Future<void> Function(List<int>, {bool local, int? wireBytes}) append,
+    _TransferMeter meter,
+    Future<void> Function(List<int>) append,
   ) async {
     final positions = <String, int>{};
     if (seed != null &&
@@ -324,7 +323,7 @@ extension _ChunkTransfer on UpdateKit {
       if (failed || _cancelled) throw http.RequestAbortedException(url);
     }
 
-    Future<_ChunkPiece> load(int i) async {
+    Future<Uint8List> load(int i) async {
       checkGroup();
       final c = asset.chunks[i];
       final offset = positions[c.digest];
@@ -334,7 +333,7 @@ extension _ChunkTransfer on UpdateKit {
           final path = (offset != null ? seed! : cache!).path;
           final data = await _readInWorker(_readChunk(path, c, offset));
           if (offset == null) verified.add(c.digest);
-          return (bytes: data, transferred: 0);
+          return data;
         } on FileSystemException {
           /* Re-fetch missing data. */
         } on FormatException {
@@ -349,6 +348,7 @@ extension _ChunkTransfer on UpdateKit {
             compressed,
             c.frameSize!,
             builder.add,
+            meter: meter,
             offset: frameOffsets[i],
             size: packed,
           );
@@ -361,7 +361,7 @@ extension _ChunkTransfer on UpdateKit {
           if (!await _chunkMatches(inflated, c.digest)) {
             throw const _RangeUnavailable();
           }
-          return (bytes: inflated, transferred: c.frameSize!);
+          return inflated;
         } on _TransientHttp {
           // Do not turn a rate limit into an immediate full download.
           rethrow;
@@ -375,6 +375,7 @@ extension _ChunkTransfer on UpdateKit {
         url,
         c.size,
         builder.add,
+        meter: meter,
         offset: offsets[i],
         size: asset.size,
       );
@@ -382,14 +383,14 @@ extension _ChunkTransfer on UpdateKit {
       if (!await _chunkMatches(data, c.digest)) {
         throw const _RangeUnavailable();
       }
-      return (bytes: data, transferred: c.size);
+      return data;
     }
 
     // Future.wait still joins every file read and decoder before cleanup.
     // Preserve the triggering error even if an aborted sibling settles first.
     late Object cause;
     late StackTrace trace;
-    Future<_ChunkPiece> guardedLoad(int i) async {
+    Future<Uint8List> guardedLoad(int i) async {
       try {
         return await load(i);
       } catch (error, stack) {
@@ -403,13 +404,9 @@ extension _ChunkTransfer on UpdateKit {
       }
     }
 
-    final window = _ReuseWindow<Future<_ChunkPiece>>();
-    Future<_ChunkPiece> shared(int index) {
-      final hit = window.lookup(asset.chunks[index], () => guardedLoad(index));
-      if (!hit.reused) return hit.value;
-      // Only the first occurrence counts towards network progress.
-      return hit.value.then((piece) => (bytes: piece.bytes, transferred: 0));
-    }
+    final window = _ReuseWindow<Future<Uint8List>>();
+    Future<Uint8List> shared(int index) =>
+        window.lookup(asset.chunks[index], () => guardedLoad(index)).value;
 
     for (int start = 0; start < asset.chunks.length; start += parallelism) {
       final group = await Future.wait([
@@ -421,11 +418,7 @@ extension _ChunkTransfer on UpdateKit {
           shared(i),
       ]);
       for (final piece in group) {
-        await append(
-          piece.bytes,
-          local: piece.transferred == 0,
-          wireBytes: piece.transferred,
-        );
+        await append(piece);
       }
     }
   }

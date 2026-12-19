@@ -318,6 +318,8 @@ void main() {
     await stage('1.5.0', [6, 4, 5, 3]);
     expect(ranges.length, 1);
     await stage('1.6.0', [4, 6, 3, 5]);
+    expect(host.lastEvent!.transferred, 0);
+    expect(host.lastEvent!.received, 4 * size);
     expect(ranges, isEmpty);
     // Even a previously verified hit of the expected length must be
     // checked again when starting another download.
@@ -517,6 +519,12 @@ void main() {
       await kit.download((await kit.check())!);
       expect(compressed, 1);
       expect(full, damage ? 1 : 0);
+      expect(kit.lastEvent!.received, asset.size);
+      expect(kit.lastEvent!.total, asset.size);
+      expect(
+        kit.lastEvent!.transferred,
+        payload.length + (damage ? asset.size : 0),
+      );
       expect((await kit.pendingInstaller())!.version, '1.0.1');
     }
   }, skip: zstd == null);

@@ -51,10 +51,21 @@ class DownloadPaused extends http.RequestAbortedException {
   /// Logical size of the incomplete file.
   final int received;
 
-  DownloadPaused._(this.update, this.received) : super();
+  /// Response body bytes consumed during this attempt and its average rate.
+  final int transferred, bytesPerSecond;
+
+  DownloadPaused._(
+    this.update,
+    this.received,
+    this.transferred,
+    this.bytesPerSecond,
+  ) : super();
 }
 
 /// Progress sample with assembled and transferred bytes tracked separately.
+/// For downloads and ready events, received is the logical file position.
+/// Transferred counts accepted response body bytes, including discarded
+/// attempts. It can exceed total after a retry or be zero for local reuse.
 typedef UpdateEvent = ({
   Phase phase,
   String? version,
@@ -354,6 +365,8 @@ class UpdateKit {
         update: pause.update,
         version: pause.update.release.version,
         received: pause.received,
+        transferred: pause.transferred,
+        bytesPerSecond: pause.bytesPerSecond,
         total: pause.update.artifact!.size,
       );
       rethrow;
@@ -800,6 +813,7 @@ class UpdateKit {
     Uri url,
     int limit,
     FutureOr<void> Function(List<int>) consume, {
+    _TransferMeter? meter,
     int? offset,
     int? size,
     String? ifRange,
@@ -816,6 +830,7 @@ class UpdateKit {
           limit,
           (bytes) {
             received = true;
+            if (meter != null) meter.transferred += bytes.length;
             return consume(bytes);
           },
           offset: offset,
@@ -1034,7 +1049,8 @@ class UpdateKit {
     Artifact asset,
     Uri url,
     File seed,
-    Future<void> Function(List<int>, {bool local}) append,
+    _TransferMeter meter,
+    Future<void> Function(List<int>) append,
   ) async {
     final Map<int, int> reusable;
     final RandomAccessFile input;
@@ -1064,7 +1080,7 @@ class UpdateKit {
             throw const _RangeUnavailable();
           }
           if (bytes.length != length) throw const _RangeUnavailable();
-          await append(bytes, local: true);
+          await append(bytes);
           i++;
         } else {
           while (i < asset.blocks.length && !reusable.containsKey(i)) {
@@ -1077,6 +1093,7 @@ class UpdateKit {
             url,
             end - start,
             append,
+            meter: meter,
             offset: start,
             size: asset.size,
           );
@@ -1131,9 +1148,9 @@ class UpdateKit {
     final asset = update.artifact!;
     final id = _id(release);
     final destination = _file('$id${p.extension(asset.name)}');
-    if (!await _valid(destination, asset)) {
-      await _transfer(update, id, destination, reuseFrom);
-    }
+    final meter = await _valid(destination, asset)
+        ? null
+        : await _transfer(update, id, destination, reuseFrom);
     if (_cancelled) throw http.RequestAbortedException(feed);
     await _replaceLocal(
       _file('$id.json'),
@@ -1145,7 +1162,15 @@ class UpdateKit {
     state['staged'] = release.version;
     state[update.kind == UpdateKind.module ? 'pending' : 'installer'] = id;
     await _write(state);
-    _emit(Phase.ready, version: release.version, update: update);
+    _emit(
+      Phase.ready,
+      version: release.version,
+      update: update,
+      total: asset.size,
+      received: asset.size,
+      transferred: meter?.transferred ?? 0,
+      bytesPerSecond: meter?.speed ?? 0,
+    );
   }
 
   /// Validates stored modules and restores the previous one after an interrupted trial.

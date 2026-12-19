@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Preserve byte and speed counters on pause and completion. Count discarded
+  ranges and compressed frames consumed before a full transfer.
+
 * Cancel outstanding FastCDC requests when a parallel range fails.
   Preserve the original failure and wait for cleanup before retrying.
 

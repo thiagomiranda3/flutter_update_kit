@@ -825,6 +825,7 @@ void main() {
           await expectLater(active, throwsA(isA<DownloadPaused>()));
           expect(client.lastEvent!.phase, Phase.cancelled);
           expect(client.lastEvent!.received, 2);
+          expect(client.lastEvent!.transferred, 2);
           expect(updater.canResumeDownload, isTrue);
           expect((await client.downloadCacheUsage()).temporaryFiles, 2);
         }
@@ -1280,6 +1281,10 @@ void main() {
         final last = progress.lastWhere((e) => e.phase == Phase.downloading);
         expect(last.received, 5);
         expect(last.transferred, changed ? 5 : 3);
+        expect(
+          progress.lastWhere((e) => e.phase == Phase.ready).transferred,
+          last.transferred,
+        );
         expect(last.bytesPerSecond, greaterThan(0));
         expect(
           dir

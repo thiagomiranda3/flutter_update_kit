@@ -104,6 +104,8 @@ void main() {
     );
     expect(calls, 1);
     expect(client.lastEvent!.phase, Phase.ready);
+    expect(client.lastEvent!.transferred, patch.size);
+    expect(client.lastEvent!.received, patch.size);
     expect(client.lastEvent!.update!.stagedAot, isTrue);
     expect(offer.stagedAot, isFalse);
     expect(await client.pendingInstaller(), isNull);

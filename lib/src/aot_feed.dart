@@ -183,8 +183,9 @@ extension CodePushFeed on UpdateKit {
       }
       // Narrow the catch to network transfer. Once the runner was called
       // it may already have committed, even if its response was lost.
+      final _TransferMeter meter;
       try {
-        await _transfer(update, id, file, null, alternate: patch);
+        meter = await _transfer(update, id, file, null, alternate: patch);
       } catch (error) {
         if (!fallback || _closed || _cancelled) rethrow;
         if (error is _MissingFile) return AotFallbackReason.unavailable;
@@ -199,6 +200,10 @@ extension CodePushFeed on UpdateKit {
       await stage(bytes);
       _emit(
         Phase.ready,
+        received: patch.size,
+        total: patch.size,
+        transferred: meter.transferred,
+        bytesPerSecond: meter.speed,
         version: release.version,
         update: Update._(
           release,
