@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Verify large transfer chunks off the calling isolate. Reuse each cache
+  verification within its own attempt and repair a changed seed by range.
+
 * Account for partial bytes in download space checks and recheck the full
   file budget when a server refuses resumption.
 * Defer a macOS AOT trial on resource pressure during preparation.

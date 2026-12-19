@@ -12,7 +12,11 @@ The Getman reference app lives on its dev branch.
 - [x] Watch for crashes after readiness during a probation period.
 - [x] Detect repeated failures and enter recovery when neither slot boots.
 - [ ] Verify platform signatures and available space before installing.
-- [ ] Test power loss, invalid archives, timeouts, early exits and failed migrations.
+- [x] Test early exits, readiness timeouts and failed profile migrations.
+  The [compiled Linux launcher](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50540448526/job/155946869538)
+  also recovered after abrupt termination with a migrated copy and a
+  truncated scratch journal. Both original and migrated data survived.
+- [ ] Test physical power loss and invalid distribution archives.
 
 ## 0.4 — Differential transfer
 
