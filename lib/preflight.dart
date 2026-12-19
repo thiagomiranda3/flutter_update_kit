@@ -67,10 +67,15 @@ Future<bool> windowsDistributionTrust(
   if (!RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(thumbprint)) {
     throw const FormatException('Invalid pinned certificate thumbprint');
   }
-  final result = await _windows(r'''$ErrorActionPreference='Stop'
-$s=Get-AuthenticodeSignature -LiteralPath $env:KIT_CHECK_PATH
-if ($s.Status -ne 'Valid') { exit 1 }
-$s.SignerCertificate.Thumbprint''', executable.absolute.path);
+  // Use a single command with explicit statement boundaries. The path is
+  // always data. Accept exactly one valid result with a matching certificate.
+  final result = await _windows(
+    r"$ErrorActionPreference='Stop'; "
+    r'$s=Get-AuthenticodeSignature -LiteralPath $env:KIT_CHECK_PATH; '
+    r"if ($s.Status -ne 'Valid' -or $null -eq $s.SignerCertificate) { exit 1 }; "
+    r'[Console]::Out.Write($s.SignerCertificate.Thumbprint)',
+    executable.absolute.path,
+  );
   return result.exitCode == 0 &&
       result.stdout.toString().trim().toUpperCase() == thumbprint.toUpperCase();
 }

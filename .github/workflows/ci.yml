@@ -52,6 +52,7 @@ jobs:
           dart pub global run fvm:main dart run tool/handoff.dart probe.exe
       - name: Verify Authenticode and reject an unsigned MSIX
         if: runner.os == 'Windows'
+        shell: powershell
         run: ./tool/verify_windows_trust.ps1
       - name: Exercise per-user Inno Setup and NSIS relaunch
         if: runner.os == 'Windows'

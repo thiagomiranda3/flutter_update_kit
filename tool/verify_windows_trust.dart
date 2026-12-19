@@ -17,9 +17,27 @@ Future<void> main(List<String> args) async {
   }
   final trusted = File(args[0]);
   final pin = args[1];
-  if (!await windowsDistributionTrust(trusted, pin.toLowerCase()) ||
-      await windowsDistributionTrust(trusted, '0' * 40)) {
-    throw StateError('Windows did not enforce the selected certificate');
+  if (!await trusted.exists()) throw StateError('Missing SDK tool');
+  final accepted = await windowsDistributionTrust(trusted, pin.toLowerCase());
+  final mismatch = await windowsDistributionTrust(trusted, '0' * 40);
+  if (!accepted || mismatch) {
+    final system = Platform.environment['SystemRoot']!;
+    final probe = await Process.run(
+      '$system'
+      r'\System32\WindowsPowerShell\v1.0\powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        r'$signature = Get-AuthenticodeSignature -LiteralPath $env:KIT_CHECK_PATH; '
+            r'$signature.Status; $signature.SignerCertificate.Thumbprint -eq $env:KIT_PIN',
+      ],
+      environment: {'KIT_CHECK_PATH': trusted.absolute.path, 'KIT_PIN': pin},
+    );
+    throw StateError(
+      'Windows pin check failed (accepted=$accepted, mismatch=$mismatch, '
+      'diagnostic=${probe.exitCode}, ${probe.stdout}, ${probe.stderr})',
+    );
   }
   final package = File(args[2]);
   final root = await Directory.systemTemp.createTemp('kit msix ');
