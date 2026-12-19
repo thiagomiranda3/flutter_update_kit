@@ -10,9 +10,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 Future<void> main(List<String> args) async {
-  if (!Platform.isWindows || args.length != 3) {
+  if (!Platform.isWindows || args.length != 6) {
     throw ArgumentError(
-      'Expected trusted EXE, certificate thumbprint and unsigned MSIX',
+      'Expected trusted EXE, certificate thumbprint and MSIX fixtures',
     );
   }
   final trusted = File(args[0]);
@@ -40,6 +40,24 @@ Future<void> main(List<String> args) async {
     );
   }
   final package = File(args[2]);
+  const expected = (
+    name: 'Kit.Fixture',
+    publisher: 'CN=Kit Fixture',
+    version: '2.0.0.0',
+    architecture: 'x64',
+  );
+  if (await msixPackageIdentity(package) != expected) {
+    throw StateError('Could not read the Windows SDK package identity');
+  }
+  for (final fixture in args.skip(3)) {
+    if (!await File(fixture).exists() ||
+        await msixPackageIdentity(File(fixture)) != null) {
+      throw StateError('Expected a rejected MSIX fixture');
+    }
+  }
+  stdout.writeln(
+    'Verified MSIX metadata and rejected duplicate, DTD and oversized manifests',
+  );
   final root = await Directory.systemTemp.createTemp('kit msix ');
   final key = await Ed25519().newKeyPair();
   final envelope = await Release(
@@ -68,6 +86,9 @@ Future<void> main(List<String> args) async {
     freeBytes: availableBytes,
     client: client,
     installerTrust: (file) async {
+      if (await msixPackageIdentity(file) != expected) {
+        throw StateError('Staged MSIX identity changed');
+      }
       verdict = await windowsDistributionTrust(file, pin);
       return false; // Never delegate to Explorer even if this probe fails.
     },

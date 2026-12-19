@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 export 'src/linux_package.dart' show LinuxPackageIdentity, linuxPackageIdentity;
+export 'src/msix_package.dart' show MsixPackageIdentity, msixPackageIdentity;
 
 Future<ProcessResult> _windows(String command, String path) {
   final system = Platform.environment['SystemRoot'];

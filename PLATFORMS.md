@@ -564,6 +564,32 @@ For example, the RPM version can be `2:1.2.3-1` and its architecture
 `x86_64`. Metadata checks supplement the signed feed. They do not establish
 a distribution signature.
 
+On Windows, `msixPackageIdentity` reads the declared
+[package identity](https://learn.microsoft.com/en-us/uwp/schemas/appxpackage/uapmanifestschema/element-f-identity)
+from a local application MSIX. Configure a trusted `windowsThumbprint`
+separately. An unsigned package can declare the same publisher and name.
+For a build pipeline that adds a zero revision to a stable app version,
+compare the full expected record.
+
+```dart
+verifyPackage: (path, version) async {
+  final identity = await msixPackageIdentity(File(path));
+  return identity == (
+    name: 'Example.Desktop',
+    publisher: 'CN=Example',
+    version: '$version.0',
+    architecture: 'x64',
+  );
+},
+```
+
+The helper reads one root `AppxManifest.xml` (up to 1 MiB) through Windows
+PowerShell without extracting files or opening App Installer. It expects
+the Windows 10 foundation namespace and an explicit architecture. It
+returns null on unsupported input, including bundles, resource packages,
+ambiguous manifests, DTDs and an unavailable reader. The same 15-second
+deadline and 4 KiB metadata output limit apply on Windows and Linux.
+
 Both `DesktopFeed` and `GitHubDesktopFeed` default to interactive EXE
 installation. For a compatible installer and prior user consent, pass
 `windowsInstaller: WindowsInstaller.inno` or `WindowsInstaller.nsis`.
@@ -588,7 +614,9 @@ registered handler. Only the system installer can confirm installation.
 The Windows test checks a signed SDK tool under its real certificate and
 a mismatched pin. It creates an unsigned MSIX with
 [MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool)
-and a signed test feed. The native trust callback must reject the staged
+and a signed test feed. It checks the package identity before and after
+staging and rejects duplicate, oversized and DTD-bearing manifests in
+separate fixtures. The native trust callback must reject the staged
 file before Explorer can open it. The probe never imports certificates or
 installs the package. A production MSIX still needs separate testing with
 a trusted publisher, App Installer and user consent.

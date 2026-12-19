@@ -58,5 +58,29 @@ foreach ($size in 44, 50, 150) {
 '@ | Set-Content -LiteralPath (Join-Path $source.FullName 'AppxManifest.xml') -Encoding utf8
 & $builder pack /d $source.FullName /p $output
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the Windows fixture' }
-dart pub global run fvm:main dart run tool/verify_windows_trust.dart $signedTool $thumbprint $output
+# Use only local inert metadata fixtures. Never install the test packages.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$manifest = Get-Content -LiteralPath (Join-Path $source.FullName 'AppxManifest.xml') -Raw
+$fixtures = foreach ($case in 'duplicate', 'doctype', 'oversized') {
+    $path = Join-Path $work.FullName "$case.msix"
+    $xml = switch ($case) {
+        'doctype' { $manifest.Replace('<Package xmlns=', '<!DOCTYPE Package><Package xmlns=') }
+        'oversized' { $manifest + (' ' * 1048576) }
+        default { $manifest }
+    }
+    $archive = [IO.Compression.ZipFile]::Open($path, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $names = @('AppxManifest.xml')
+        if ($case -eq 'duplicate') { $names += 'appxmanifest.xml' }
+        foreach ($name in $names) {
+            $stream = $archive.CreateEntry($name).Open()
+            try {
+                $bytes = [Text.Encoding]::UTF8.GetBytes($xml)
+                $stream.Write($bytes, 0, $bytes.Length)
+            } finally { $stream.Dispose() }
+        }
+    } finally { $archive.Dispose() }
+    $path
+}
+dart pub global run fvm:main dart run tool/verify_windows_trust.dart $signedTool $thumbprint $output @fixtures
 if ($LASTEXITCODE -ne 0) { throw 'Windows trust probe failed' }

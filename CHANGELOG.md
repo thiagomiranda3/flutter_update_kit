@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Inspect Windows MSIX name, version, architecture and declared publisher
+  using `msixPackageIdentity` before opening App Installer.
+
 * Compare package metadata with the signed release version at installer
   handoff using the optional `verifyPackage` policy.
 
