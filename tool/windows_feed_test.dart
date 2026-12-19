@@ -15,13 +15,28 @@ import 'package:path/path.dart' as p;
 void main() {
   test('shared Windows feed launches the approved installer profile', () async {
     final root = Directory(Platform.environment['KIT_TEST_DIR']!).absolute;
-    expect(p.isWithin(Directory.systemTemp.absolute.path, root.path), isTrue);
+    // Flutter may set a private TEMP for flutter_tester. Both processes
+    // receive the Actions runner's own explicit scratch root.
+    final scratch = Directory(Platform.environment['RUNNER_TEMP']!);
+    expect(
+      p.equals(
+        await scratch.resolveSymbolicLinks(),
+        p.dirname(await root.resolveSymbolicLinks()),
+      ),
+      isTrue,
+    );
+    expect(
+      await FileSystemEntity.type(root.path, followLinks: false),
+      FileSystemEntityType.directory,
+    );
     expect(await root.list().isEmpty, isTrue);
     final profile = WindowsInstaller.values.byName(
       Platform.environment['KIT_TEST_PROFILE']!,
     );
     expect(profile, isNot(WindowsInstaller.interactive));
-    final file = File('${profile.name}.exe');
+    final file = File(
+      p.join(Platform.environment['GITHUB_WORKSPACE']!, '${profile.name}.exe'),
+    );
     final key = await Ed25519().newKeyPair();
     final wire = await Release(
       app: 'fixture',
@@ -63,7 +78,7 @@ void main() {
     expect(steps, [
       'feed.json',
       'feed.json',
-      file.path,
+      p.basename(file.path),
       'save',
       'verify',
       'feed.json',

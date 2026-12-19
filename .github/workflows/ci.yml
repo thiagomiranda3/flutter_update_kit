@@ -76,7 +76,7 @@ jobs:
         run: |
           foreach ($profile in @("inno", "nsis")) {
             $env:KIT_TEST_PROFILE = $profile
-            $env:KIT_TEST_DIR = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+            $env:KIT_TEST_DIR = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetRandomFileName())
             New-Item -ItemType Directory -Path $env:KIT_TEST_DIR | Out-Null
             dart pub global run fvm:main flutter test --no-pub tool/windows_feed_test.dart
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
