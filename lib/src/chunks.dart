@@ -134,6 +134,19 @@ class _ReuseWindow<T extends Object> {
 
 typedef _ChunkPiece = ({Uint8List bytes, int transferred});
 
+// Keep the updater, network adapters and shared Future window out of workers.
+Future<bool> _chunkMatches(Uint8List bytes, String expected) {
+  if (bytes.length < ContentChunk.minimum) {
+    return Future.value(sha256.convert(bytes).toString() == expected);
+  }
+  final payload = TransferableTypedData.fromList([bytes]);
+  return Isolate.run(
+    () =>
+        sha256.convert(payload.materialize().asUint8List()).toString() ==
+        expected,
+  );
+}
+
 extension _ChunkTransfer on UpdateKit {
   Directory get _cache => Directory(
     p.join(
@@ -280,19 +293,15 @@ extension _ChunkTransfer on UpdateKit {
       final cache = cached[c.digest];
       if (offset != null || cache != null) {
         try {
-          final input = await (offset != null ? seed! : cache!).open();
-          try {
-            await input.setPosition(offset ?? 0);
-            final data = await input.read(c.size);
-            if (data.length == c.size &&
-                sha256.convert(data).toString() == c.digest) {
-              return (bytes: data, transferred: 0);
-            }
-          } finally {
-            await input.close();
-          }
+          final path = (offset != null ? seed! : cache!).path;
+          final data = await _readInWorker(
+            _readPayload(path, c.size, c.digest, offset: offset),
+          );
+          return (bytes: data, transferred: 0);
         } on FileSystemException {
           /* Re-fetch missing data. */
+        } on FormatException {
+          /* The seed or cache entry changed since the initial scan. */
         }
       }
       final builder = BytesBuilder(copy: false);
@@ -306,11 +315,11 @@ extension _ChunkTransfer on UpdateKit {
             size: packed,
           );
           final frame = builder.takeBytes();
-          if (sha256.convert(frame).toString() != c.frameDigest) {
+          if (!await _chunkMatches(frame, c.frameDigest!)) {
             throw const _RangeUnavailable();
           }
           final inflated = await _inflate(frame, c.size);
-          if (sha256.convert(inflated).toString() != c.digest) {
+          if (!await _chunkMatches(inflated, c.digest)) {
             throw const _RangeUnavailable();
           }
           return (bytes: inflated, transferred: c.frameSize!);
@@ -331,7 +340,7 @@ extension _ChunkTransfer on UpdateKit {
         size: asset.size,
       );
       final data = builder.takeBytes();
-      if (sha256.convert(data).toString() != c.digest) {
+      if (!await _chunkMatches(data, c.digest)) {
         throw const _RangeUnavailable();
       }
       return (bytes: data, transferred: c.size);
