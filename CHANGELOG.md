@@ -1,5 +1,7 @@
 ## Unreleased
 
+* Preflight profile copies, preserve retry eligibility after disk failures
+  and reject damaged launcher records before selecting a child process.
 * Recheck the App Store product before opening it and abort browser and
   storefront metadata requests on disposal or deadline.
 * Report Play update age and restore progress after resume, while keeping
@@ -13,7 +15,6 @@
 * Add foreground scheduling, desktop installer progress and download
   cancellation to the cross-platform prompt.
 * Verify the private runtime dependency graph and use it for the Wasm demo.
-
 * Add adaptive AOT transfer with relocated blocks, independent runner and
   feed signing keys, measured native fallback and signed delivery checks.
 * Retain the last good macOS image, expose loader status and allow rollback.

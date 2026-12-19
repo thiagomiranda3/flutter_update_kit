@@ -106,6 +106,15 @@ The Getman reference app lives on its dev branch.
 
 ## Verification notes
 
+- The launcher probe simulates insufficient profile space and a failed
+  snapshot. Both start the verified base, retain the original data and
+  allow a later retry. Six malformed journals stop before process launch.
+  The probe also runs a hung child and errors before and after readiness.
+  Test real power loss and distribution signatures separately.
+- A private runtime build resolves independently and drives the example's
+  Wasm build. The publisher probe exercises two temporary keys, failed
+  builds, invalid input, damaged output and fallback decisions offline.
+
 - In the isolated Getman dev parser experiment, the 30,651,504-byte image
   produced 13,677,649 bytes with same-offset XOR, 12,389,300 bytes as a
   compressed full image and 3,996,139 bytes with relocated blocks. Both

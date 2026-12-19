@@ -238,10 +238,14 @@ class BundleSupervisor {
   Future<void> verifySlot(BundleSlot slot) => _verify(slot);
 
   Future<void> _verify(BundleSlot slot) async {
-    final inventory = await _inventory(slot.root, app, slot.version, entry);
     if (platformCheck != null && !await platformCheck!(slot)) {
       throw const FormatException('Platform verification failed');
     }
+    await _verifyInventory(slot);
+  }
+
+  Future<void> _verifyInventory(BundleSlot slot) async {
+    final inventory = await _inventory(slot.root, app, slot.version, entry);
     if (!await Ed25519().verify(
       inventory,
       signature: Signature(base64Decode(slot.signature), publicKey: key),
@@ -316,7 +320,13 @@ class BundleSupervisor {
             state['trial'] = candidate.signature;
             await _save(state);
           }
-          child = await _launch(candidate, withData(data));
+          // Snapshotting a large profile can take time. Check the sealed
+          // files again after copying and before starting the child.
+          if (approved ||
+              store == null ||
+              await _usable(candidate, inventoryOnly: true)) {
+            child = await _launch(candidate, withData(data));
+          }
         }
         if (child != null) {
           final early = await child.exitCode
@@ -382,19 +392,55 @@ class BundleSupervisor {
   }
 
   Future<Map<String, dynamic>> _readJournal() async {
-    if (!await journal.exists()) return {};
+    final type = await FileSystemEntity.type(journal.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return {};
+    if (type != FileSystemEntityType.file || await journal.length() > 65536) {
+      throw const RecoveryRequired('Invalid activation journal');
+    }
+    bool signature(Object? value) =>
+        value is String &&
+        value.length == 88 &&
+        base64Decode(value).length == 64;
     try {
       final state = jsonDecode(await journal.readAsString());
-      if (state is Map<String, dynamic>) return state;
+      if (state is! Map<String, dynamic> || !signature(state['active'])) {
+        throw const RecoveryRequired('Missing active installation');
+      }
+      for (final slot in ['trial', 'rejected']) {
+        if (state.containsKey(slot) && !signature(state[slot])) {
+          throw const RecoveryRequired('Invalid journal slot');
+        }
+      }
+      for (final slot in ['profile', 'previousProfile']) {
+        final name = state[slot];
+        if (name != null &&
+            (name is! String ||
+                !RegExp(r'^trial-[a-zA-Z0-9_-]+$').hasMatch(name))) {
+          throw const RecoveryRequired('Invalid journal profile');
+        }
+      }
+      final failures = state['failures'];
+      if (failures != null &&
+          (failures is! Map<String, dynamic> ||
+              failures.length != 1 ||
+              !signature(failures.keys.single) ||
+              failures.values.single is! int ||
+              (failures.values.single as int) < 1)) {
+        throw const RecoveryRequired('Invalid journal failure count');
+      }
+      return state;
     } on FormatException {
-      // A partial journal must never select a new installation.
+      throw const RecoveryRequired('Unreadable activation journal');
     }
-    throw const RecoveryRequired('Unreadable activation journal');
   }
 
-  Future<bool> _usable(BundleSlot slot) async {
+  Future<bool> _usable(BundleSlot slot, {bool inventoryOnly = false}) async {
     try {
-      await _verify(slot);
+      if (inventoryOnly) {
+        await _verifyInventory(slot);
+      } else {
+        await _verify(slot);
+      }
       return true;
     } on FormatException {
       return false;

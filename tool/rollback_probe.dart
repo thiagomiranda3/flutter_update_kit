@@ -51,6 +51,37 @@ Future<void> main(List<String> args) async {
   }
 
   if (!first.contains('base-slot')) return;
+  final damaged = File('$storage/unusable.json');
+  final guarded = BundleSupervisor(
+    app: 'probe',
+    entry: entry,
+    journal: damaged,
+    key: await key.extractPublicKey(),
+    platformCheck: (_) async =>
+        throw StateError('Damaged state reached launch'),
+  );
+  for (final text in [
+    '{}',
+    '[]',
+    ' ' * 65537,
+    jsonEncode({'active': base.signature, 'trial': true}),
+    jsonEncode({'active': base.signature, 'previousProfile': '../lost'}),
+    jsonEncode({
+      'active': base.signature,
+      'failures': {candidate.signature: '1'},
+    }),
+  ]) {
+    await damaged.writeAsString(text);
+    try {
+      await guarded.run(base, candidate);
+      throw StateError('Damaged journal accepted');
+    } on RecoveryRequired {
+      if (await damaged.readAsString() != text) {
+        throw StateError('Journal was overwritten');
+      }
+    }
+  }
+  stdout.writeln('Rejected malformed recovery journals before launch');
   for (final scenario in [
     'late',
     'healthy',
