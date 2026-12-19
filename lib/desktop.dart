@@ -48,7 +48,7 @@ class FlutterUpdateKit {
     File? reuseFrom,
     void Function(Object)? onError,
   }) async {
-    if (checkInterval != null && checkInterval <= Duration.zero) {
+    if (checkInterval != null && checkInterval.inMilliseconds < 1) {
       throw ArgumentError.value(checkInterval);
     }
     final session = FlutterUpdateKit._(

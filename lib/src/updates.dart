@@ -147,6 +147,7 @@ class UpdateKit {
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
   Timer? _timer;
+  int _scheduleId = 0;
   Completer<void>? _abort;
   bool _cancelled = false;
   bool _canPause = false;
@@ -418,40 +419,60 @@ class UpdateKit {
   /// Stops scheduling and releases owned resources. A supplied HTTP client stays open.
   void dispose() {
     _closed = true;
-    _timer?.cancel();
+    stop();
     cancel();
     if (_ownsClient) _client.close();
     unawaited(_events.close());
   }
 
+  /// Waits [every] after each completed check and optional transfer.
   /// Periodic failures go to events. Manual checks still throw to the caller.
   void schedule({
     Duration every = const Duration(hours: 6),
     bool immediately = true,
     bool autoDownload = false,
   }) {
-    if (_closed || every <= Duration.zero) throw StateError('Invalid schedule');
+    if (_closed || every.inMilliseconds < 1) {
+      throw StateError('Invalid schedule');
+    }
     stop();
+    final id = _scheduleId;
     Future<void> tick() async {
-      if (_busy || _closed || _trial != null) return;
+      if (_closed || id != _scheduleId) return;
       try {
+        if (_busy || _trial != null) return;
         final update = await check();
         if (autoDownload &&
+            id == _scheduleId &&
+            !_closed &&
+            !_cancelled &&
             update != null &&
             update.kind != UpdateKind.sparkle) {
           await download(update);
         }
       } catch (_) {
         /* reported by _run */
+      } finally {
+        if (!_closed && id == _scheduleId) {
+          _timer = Timer(every, () => unawaited(tick()));
+        }
       }
     }
 
-    _timer = Timer.periodic(every, (_) => unawaited(tick()));
-    if (immediately) unawaited(tick());
+    if (immediately) {
+      unawaited(tick());
+    } else {
+      _timer = Timer(every, () => unawaited(tick()));
+    }
   }
 
-  /// Stops the recurring check timer without cancelling the current request.
-  void stop() => _timer?.cancel();
+  /// Stops future checks and prevents a pending check from starting a
+  /// transfer. Use [cancel] to abort work that has already started.
+  void stop() {
+    _scheduleId++;
+    _timer?.cancel();
+    _timer = null;
+  }
 
   File _file(String name) => File(p.join(_root.path, name));
   File get _state => _file('state.json');

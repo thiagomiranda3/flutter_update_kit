@@ -361,6 +361,59 @@ void main() {
     });
   }
 
+  for (final replace in [true, false]) {
+    test(
+      'a stopped schedule cannot start a late automatic download (replace=$replace)',
+      () async {
+        await publish('2.0.0');
+        final requested = Completer<void>();
+        final metadata = Completer<http.Response>();
+        final scheduled = host(
+          client: MockClient((request) async {
+            hits.add(request.url.pathSegments.last);
+            if (!requested.isCompleted) requested.complete();
+            return metadata.future;
+          }),
+        );
+        final checked = scheduled.events.firstWhere(
+          (event) => event.phase == Phase.available,
+        );
+        scheduled.schedule(autoDownload: true);
+        await requested.future;
+        if (replace) {
+          scheduled.schedule(immediately: false);
+        } else {
+          scheduled.stop();
+        }
+        metadata.complete(http.Response.bytes(server['update.json']!, 200));
+        await checked;
+        await Future<void>.delayed(Duration.zero);
+        expect(hits, ['update.json']);
+        expect(scheduled.lastEvent?.phase, Phase.available);
+        expect(await scheduled.pendingInstaller(), isNull);
+        scheduled.stop();
+      },
+    );
+  }
+
+  test(
+    'reject sub-millisecond polling that would spin without a delay',
+    () async {
+      const short = Duration(microseconds: 999);
+      expect(() => kit.schedule(every: short), throwsStateError);
+      await expectLater(
+        FlutterUpdateKit.initialize(
+          kit: kit,
+          checkInterval: short,
+          prepareToQuit: () async => false,
+          quit: () async {},
+        ),
+        throwsArgumentError,
+      );
+      expect(hits, isEmpty);
+    },
+  );
+
   test('renewed installer policy cannot reuse earlier approval', () async {
     const target = 'windows-x64';
     final installer = host(abi: 'native', target: target);
