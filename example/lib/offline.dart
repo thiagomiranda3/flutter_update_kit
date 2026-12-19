@@ -118,8 +118,8 @@ class _DemoState extends State<Demo> {
 
   @override
   void dispose() {
-    unawaited(widget.session.close());
-    unawaited(widget.root.delete(recursive: true));
+    final root = widget.root;
+    unawaited(widget.session.close().then((_) => root.delete(recursive: true)));
     super.dispose();
   }
 

@@ -193,6 +193,7 @@ class UpdateKit {
   bool _pauseRequested = false;
   bool _closed = false;
   bool _busy = false;
+  Completer<void>? _draining;
   String? _trial;
 
   /// Pins release identity and verification keys. Supply either feed or github.
@@ -426,6 +427,8 @@ class UpdateKit {
       _pauseRequested = false;
       _canPause = false;
       _busy = false;
+      _draining?.complete();
+      _draining = null;
     }
   }
 
@@ -463,11 +466,22 @@ class UpdateKit {
 
   /// Stops scheduling and releases owned resources. A supplied HTTP client stays open.
   void dispose() {
+    if (_closed) return;
     _closed = true;
     stop();
     cancel();
     if (_ownsClient) _client.close();
     unawaited(_events.close());
+  }
+
+  /// Disposes immediately, then waits for the operation lock to be released.
+  /// Await this before deleting or reusing the kit's storage. Operation
+  /// failures stay on their original futures. Host callbacks must return
+  /// before shutdown can settle, so use [dispose] inside such callbacks.
+  Future<void> close() {
+    dispose();
+    if (!_busy) return Future<void>.value();
+    return (_draining ??= Completer<void>()).future;
   }
 
   /// Waits at least [every] after each completed check and optional transfer.

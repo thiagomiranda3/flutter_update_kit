@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Await storage cleanup with `UpdateKit.close()` or desktop session
+  `close()`. Repeated shutdown requests wait for the same active operation.
+
 * Opt into `confirmLargerDownload` on signed desktop feeds to obtain fresh
   consent before switching from an estimated patch to the full installer.
   Use `useDifferential: false` to skip local reconstruction on a retry.

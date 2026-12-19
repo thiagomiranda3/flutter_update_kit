@@ -113,6 +113,13 @@ A malformed or contradictory activation journal raises `FormatException` before 
 
 Use `kit.events` for progress and status. The available and ready events include the signed offer in `event.update`. Use `kit.schedule(autoDownload: true)` for an immediate check and six-hour polling, `stop()` to stop polling, `cancel()` to abort a transfer, `skip(version)` to suppress one automatic offer and `dispose()` on shutdown. A manual check still respects compatibility, rollout and version rules. Network failures leave confirmed modules usable. Keep an embedded fallback for the first boot and any unusable cache.
 
+Use `await kit.close()` or `await session.close()` before deleting the
+storage directory or opening another updater over it. These stop new
+operations immediately and wait for the current one to release its files,
+including rollback after a failed presentation. Finish any callbacks first.
+From inside an active kit callback, request disposal synchronously and
+await shutdown from the owner after that callback returns.
+
 For a resumable full transfer, call `updater.pauseDownload()` while
 `updater.canPauseDownload` is true. A false result leaves the transfer
 running. An accepted pause keeps the partial bytes and validator. The

@@ -1487,6 +1487,63 @@ void main() {
     expect(calls, 1);
   });
 
+  for (final desktop in [true, false]) {
+    test(
+      'shutdown waits for trial rejection and presentation restoration, desktop=$desktop',
+      () async {
+        await publish('2.0.0');
+        await stage(kit);
+        final session = desktop
+            ? await FlutterUpdateKit.initialize(
+                kit: kit,
+                immediately: false,
+                prepareToQuit: () async => false,
+                quit: () async {},
+              )
+            : null;
+        Future<void> close() => session?.close() ?? kit.close();
+        final presented = Completer<void>();
+        final resume = Completer<void>();
+        final restoring = Completer<void>();
+        final restored = Completer<void>();
+        final activation = expectLater(
+          kit.activateModule(
+            decode: utf8.decode,
+            present: (_) async {
+              presented.complete();
+              await resume.future;
+            },
+            restore: () async {
+              restoring.complete();
+              await restored.future;
+            },
+          ),
+          throwsA(isA<http.RequestAbortedException>()),
+        );
+        await presented.future;
+        var done = false;
+        final closing = close().then((_) => done = true);
+        final again = close();
+        await expectLater(kit.check(), throwsStateError);
+        expect(done, isFalse);
+        resume.complete();
+        await restoring.future;
+        expect(done, isFalse);
+        restored.complete();
+        await again;
+        await closing;
+        await activation;
+        expect(done, isTrue);
+        final reopened = host();
+        final status = await reopened.recoveryStatus();
+        expect(status.trial, isNull);
+        expect(status.active, isNull);
+        expect(status.pending, isNull);
+        expect(await boot(reopened), isNull);
+      },
+    );
+  }
+
   test('auto download, no duplicate bytes and offline EVC execution', () async {
     final bytes = compileModule({
       'patch': {

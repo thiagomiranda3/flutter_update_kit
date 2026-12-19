@@ -25,6 +25,7 @@ class FlutterUpdateKit {
   bool _checking = false;
   bool _paused = false;
   bool _closed = false;
+  Future<void>? _closing;
 
   FlutterUpdateKit._(
     this.updater,
@@ -123,11 +124,13 @@ class FlutterUpdateKit {
   Future<bool> onExitRequested() => updater.onExitRequested();
 
   /// Cancels scheduling, closes diagnostics and disposes the underlying kit.
-  Future<void> close() async {
-    if (_closed) return;
+  /// Waits for the active kit operation to release storage. Do not await
+  /// this inside an operation callback. See [UpdateKit.close].
+  Future<void> close() => _closing ??= _shutdown();
+
+  Future<void> _shutdown() async {
     _closed = true;
     _timer?.cancel();
-    await diagnostics.close();
-    updater.kit.dispose();
+    await Future.wait([diagnostics.close(), updater.kit.close()]);
   }
 }
