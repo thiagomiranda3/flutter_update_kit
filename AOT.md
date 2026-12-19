@@ -233,7 +233,14 @@ means the patch was ineligible. Check the executing version before
 offering a full build. A patched host can already be up to date. Exceptions include
 cancellation, revocation, network errors and rejection by the runner.
 Surface the error and recheck policy before requesting a native fallback.
-A local policy check cannot detect a server change until a refresh occurs.
+By default the local policy reflects the last verified check. Set
+`recheckAot: true` on UpdateKit to require an online check immediately before
+the code transfer and again before handing it to the runner. Both checks
+require the complete approved release, including its sequence. A changed or
+withdrawn offer results in `AotDelivery.changed` from `stageAotOrFallback`
+or a `StateError` from `stageAot`. Unreachable feeds and signature errors
+propagate. No native fallback is dispatched after a failed recheck.
+This cannot detect changes published after the final response.
 Staging does not start or confirm code. Keep checking for rollback after
 restart and confirm only after the new process is healthy.
 

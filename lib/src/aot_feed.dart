@@ -90,36 +90,25 @@ extension CodePushFeed on UpdateKit {
           _version(runningVersion) < _version(release.version),
       'Expected a newer code patch offer',
     );
-    final reason = await _tryAot(update, runningVersion, stage, fallback: true);
+    final attempt = await _tryAot(
+      update,
+      runningVersion,
+      stage,
+      fallback: true,
+    );
+    if (attempt.changed) return AotDelivery.changed;
+    final reason = attempt.reason;
     if (reason == null) return AotDelivery.patchStaged;
 
-    void checkCancellation() {
-      if (_closed || _cancelled) throw http.RequestAbortedException(feed);
-    }
-
-    Future<Update?> refresh() async {
-      checkCancellation();
-      final next = await _check(manual: true);
-      checkCancellation();
-      if (next == null ||
-          next.kind != update.kind ||
-          !next.release._sameRelease(release)) {
-        return null;
-      }
-      await _checkAotSelection(next, next.release);
-      checkCancellation();
-      return next;
-    }
-
-    final native = await refresh();
+    final native = await _refreshAot(update);
     if (native == null) return AotDelivery.changed;
     if (native.kind == UpdateKind.sparkle && onSparkle == null) {
       throw StateError('Bind onSparkle for native fallback');
     }
     final approved = await approveFallback(native, reason);
-    checkCancellation();
+    _checkAotCancellation();
     if (!approved) return AotDelivery.declined;
-    final fresh = await refresh();
+    final fresh = await _refreshAot(update);
     if (fresh == null) return AotDelivery.changed;
     if (fresh.kind == UpdateKind.sparkle) {
       await onSparkle!(fresh);
@@ -138,10 +127,34 @@ extension CodePushFeed on UpdateKit {
     Update update, {
     required String runningVersion,
     required Future<void> Function(Uint8List bytes) stage,
-  }) => _run(
-    () async =>
-        await _tryAot(update, runningVersion, stage, fallback: false) == null,
-  );
+  }) => _run(() async {
+    final attempt = await _tryAot(
+      update,
+      runningVersion,
+      stage,
+      fallback: false,
+    );
+    if (attempt.changed) throw StateError('AOT offer changed. Check again');
+    return attempt.reason == null;
+  });
+
+  void _checkAotCancellation() {
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+  }
+
+  Future<Update?> _refreshAot(Update expected) async {
+    _checkAotCancellation();
+    final next = await _check(manual: true, restoreInstaller: false);
+    _checkAotCancellation();
+    if (next == null ||
+        next.kind != expected.kind ||
+        !next.release._sameRelease(expected.release)) {
+      return null;
+    }
+    await _checkAotSelection(next, next.release);
+    _checkAotCancellation();
+    return next;
+  }
 
   Future<void> _checkAotSelection(Update update, Release release) async {
     final state = await _read();
@@ -158,7 +171,7 @@ extension CodePushFeed on UpdateKit {
     );
   }
 
-  Future<AotFallbackReason?> _tryAot(
+  Future<({bool changed, AotFallbackReason? reason})> _tryAot(
     Update update,
     String runningVersion,
     Future<void> Function(Uint8List bytes) stage, {
@@ -166,32 +179,44 @@ extension CodePushFeed on UpdateKit {
   }) async {
     final release = await _verify(update._envelope);
     final compatible = canStageAot(update, runningVersion: runningVersion);
-    if (!compatible && !fallback) return AotFallbackReason.incompatible;
+    const incompatible = (
+      changed: false,
+      reason: AotFallbackReason.incompatible,
+    );
+    const changed = (changed: true, reason: null);
+    if (!compatible && !fallback) return incompatible;
     await _checkAotSelection(update, release);
-    if (!compatible) return AotFallbackReason.incompatible;
+    if (!compatible) return incompatible;
+    final selected = recheckAot ? await _refreshAot(update) : update;
+    if (selected == null) return changed;
     final patch = release.aot!;
     final id = 'aot-${patch.digest}';
     final file = _file('$id.aot');
     try {
       if (fallback &&
-          update._assets.isNotEmpty &&
-          !update._assets.containsKey(patch.name)) {
-        return AotFallbackReason.unavailable;
+          selected._assets.isNotEmpty &&
+          !selected._assets.containsKey(patch.name)) {
+        return (changed: false, reason: AotFallbackReason.unavailable);
       }
       // Narrow the catch to network transfer. Once the runner was called
       // it may already have committed, even if its response was lost.
       final _TransferMeter meter;
       try {
-        meter = await _transfer(update, id, file, null, alternate: patch);
+        meter = await _transfer(selected, id, file, null, alternate: patch);
       } catch (error) {
         if (!fallback || _closed || _cancelled) rethrow;
-        if (error is _MissingFile) return AotFallbackReason.unavailable;
-        if (_temporary(error)) return AotFallbackReason.transfer;
+        if (error is _MissingFile) {
+          return (changed: false, reason: AotFallbackReason.unavailable);
+        }
+        if (_temporary(error)) {
+          return (changed: false, reason: AotFallbackReason.transfer);
+        }
         rethrow;
       }
       final bytes = await _readInWorker(
         _readPayload(file.path, patch.size, patch.digest),
       );
+      if (recheckAot && await _refreshAot(selected) == null) return changed;
       _require(await _allowedAot(release), 'AOT policy changed');
       if (_cancelled || _closed) throw http.RequestAbortedException(feed);
       await stage(bytes);
@@ -211,7 +236,7 @@ extension CodePushFeed on UpdateKit {
           stagedAot: true,
         ),
       );
-      return null;
+      return (changed: false, reason: null);
     } finally {
       try {
         if (await file.exists()) await file.delete();

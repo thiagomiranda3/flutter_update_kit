@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Add optional online AOT release checks before transfer and staging.
+  Budget only missing patch bytes on a validated resume.
+
 * Stream Windows and Linux AOT reconstruction into the trial slot with
   bounded source and output windows. Retain full bundle verification.
 

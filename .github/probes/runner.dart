@@ -64,11 +64,15 @@ Future<void> main() async {
   );
   final wire = await release.sign(signer);
   var missing = true;
+  var feedRequests = 0;
   var patchRequests = 0;
   var nativeRequests = 0;
   final transport = MockClient((request) async {
     final path = request.url.pathSegments.last;
-    if (path == 'update.json') return http.Response(wire, 200);
+    if (path == 'update.json') {
+      feedRequests++;
+      return http.Response(wire, 200);
+    }
     if (path == 'code.aot') {
       patchRequests++;
       return missing ? http.Response('', 404) : http.Response.bytes(patch, 200);
@@ -88,6 +92,7 @@ Future<void> main() async {
     feed: Uri.https('updates.invalid', '/update.json'),
     freeBytes: availableBytes,
     client: transport,
+    recheckAot: true,
   );
   late final BundleSlot staged;
   try {
@@ -119,6 +124,7 @@ Future<void> main() async {
     if (await deliver() != AotDelivery.patchStaged ||
         kit.lastEvent?.update?.stagedAot != true ||
         await kit.pendingInstaller() != null ||
+        feedRequests != 6 ||
         patchRequests != 2 ||
         nativeRequests != 1) {
       throw StateError('Unexpected code or installer transfer');

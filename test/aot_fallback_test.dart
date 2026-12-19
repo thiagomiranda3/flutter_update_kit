@@ -48,7 +48,11 @@ void main() {
     installer: target.startsWith('linux') ? asset('app.deb', full) : null,
   ).sign(key);
 
-  Future<void> start({bool mac = false, String abi = 'kit'}) async {
+  Future<void> start({
+    bool mac = false,
+    String abi = 'kit',
+    bool online = false,
+  }) async {
     target = mac ? 'macos-arm64' : 'linux-x64';
     wire = await sign(abi: abi);
     kit = UpdateKit(
@@ -60,6 +64,7 @@ void main() {
       feed: Uri.https('updates.invalid', '/feed'),
       cohort: 0,
       retries: 0,
+      recheckAot: online,
       storage: root,
       publicKey: base64Encode((await key.extractPublicKey()).bytes),
       client: MockClient((request) async {
@@ -110,6 +115,52 @@ void main() {
     onPatch = () {};
     response = http.Response('', 404);
   });
+
+  for (final change in ['before', 'during', 'none']) {
+    test('online patch staging rechecks exact policy: $change', () async {
+      await start(online: true);
+      response = http.Response.bytes(patch, 200);
+      if (change == 'before') wire = await sign(sequence: 2);
+      if (change == 'during') {
+        onPatch = () async {
+          wire = await sign(sequence: 2, rollout: 0);
+        };
+      }
+      expect(
+        await deliver(),
+        change == 'none' ? AotDelivery.patchStaged : AotDelivery.changed,
+      );
+      expect(stageCalls, change == 'none' ? 1 : 0);
+      expect(approvals, isEmpty);
+      expect(nativeCalls, 0);
+      expect(hits, [
+        '/feed',
+        '/feed',
+        if (change != 'before') ...['/app.aot', '/feed'],
+      ]);
+      expect((await kit.downloadCacheUsage()).temporaryFiles, 0);
+    });
+  }
+
+  test(
+    'direct staging reports a changed release separately from incompatibility',
+    () async {
+      await start(mac: true, online: true);
+      response = http.Response.bytes(patch, 200);
+      onPatch = () async {
+        wire = await sign(sequence: 2);
+      };
+      await expectLater(
+        kit.stageAot(
+          offer,
+          runningVersion: '1.0.0',
+          stage: (_) async => fail('No staging after a policy change'),
+        ),
+        throwsStateError,
+      );
+      expect(hits, ['/feed', '/feed', '/app.aot', '/feed']);
+    },
+  );
 
   test(
     'a compatible patch transfers once and never requests native approval',

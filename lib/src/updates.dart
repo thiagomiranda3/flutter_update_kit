@@ -121,6 +121,10 @@ class UpdateKit {
   /// download and after handoff preflight. Leave off for offline installs.
   final bool recheckInstallers;
 
+  /// Require the same signed release online before code transfer and
+  /// again before runner staging. Disabled for legacy offline workflows.
+  final bool recheckAot;
+
   /// Optional platform signature check before installer handoff.
   final Future<bool> Function(File)? installerTrust;
 
@@ -184,6 +188,7 @@ class UpdateKit {
     this.reserveBytes = 0,
     this.installerTrust,
     this.recheckInstallers = false,
+    this.recheckAot = false,
     this.accessToken,
     this.presign,
     this.cohort,
