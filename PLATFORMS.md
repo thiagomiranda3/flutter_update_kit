@@ -18,6 +18,15 @@ the user as `expected` when saving or asking for confirmation asynchronously.
 If a newer check supersedes that object, present the current offer again.
 The built-in prompt handles this automatically.
 
+## Foreground checks
+
+`UpdatePrompt` checks on mount, resume and relevant store events. Pass
+`checkInterval: const Duration(hours: 6)` for recurring foreground checks.
+The interval starts after the previous operation finishes. Pausing the app,
+saving work and applying an update suspend the timer. Removing the prompt
+cancels it. Dismissing an optional version continues to hide that version
+when the next check runs.
+
 ## Prompt localization and download state
 
 Pass `labels: UpdatePromptLabels.ptBR` to `UpdatePrompt` for Brazilian

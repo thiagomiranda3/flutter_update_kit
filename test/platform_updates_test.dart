@@ -183,6 +183,77 @@ void main() {
     expect(await session.apply(expected: fresh), isTrue);
   });
 
+  testWidgets(
+    'checks only in foreground and reschedules when interval changes',
+    (tester) async {
+      final driver = _Driver();
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      Widget prompt(int? seconds) => MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            checkInterval: seconds == null ? null : Duration(seconds: seconds),
+            child: const Text('Host'),
+          ),
+        ),
+      );
+      await tester.pumpWidget(prompt(10));
+      await tester.pump();
+      expect(driver.checks, 1);
+      await tester.tap(find.text('Later'));
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pump();
+      expect(driver.checks, 2);
+      expect(find.text('Update 2'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(minutes: 5));
+      expect(driver.checks, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(driver.checks, 3);
+      await tester.pumpWidget(prompt(20));
+      await tester.pump(const Duration(seconds: 12));
+      expect(driver.checks, 3);
+      await tester.pump(const Duration(seconds: 8));
+      expect(driver.checks, 4);
+      await tester.pumpWidget(prompt(null));
+      await tester.pump(const Duration(minutes: 5));
+      expect(driver.checks, 4);
+      await tester.pumpWidget(prompt(10));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 5));
+      expect(driver.checks, 4);
+    },
+  );
+
+  testWidgets('a slow save cannot be superseded by a timer', (tester) async {
+    final driver = _Driver();
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    final saved = Completer<bool>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            checkInterval: const Duration(seconds: 5),
+            beforeApply: () => saved.future,
+            child: const Text('Host'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Update'));
+    await tester.pump(const Duration(minutes: 2));
+    expect(driver.checks, 1);
+    saved.complete(true);
+    await tester.pump();
+    expect(driver.starts, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a concurrent refresh during save requires a new tap', (
     tester,
   ) async {

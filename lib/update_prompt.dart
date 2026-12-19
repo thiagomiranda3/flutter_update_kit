@@ -60,6 +60,10 @@ class UpdatePrompt extends StatefulWidget {
   /// Strings chosen by the host for the current application locale.
   final UpdatePromptLabels labels;
 
+  /// Optional delay after each operation before another foreground check.
+  /// Null checks only on mount, resume and store events.
+  final Duration? checkInterval;
+
   /// Local host policy that can require an eligible update.
   final bool Function(PlatformOffer)? require;
 
@@ -75,6 +79,7 @@ class UpdatePrompt extends StatefulWidget {
     required this.updates,
     required this.child,
     this.require,
+    this.checkInterval,
     this.onError,
     this.beforeApply,
     this.labels = const UpdatePromptLabels(),
@@ -92,10 +97,33 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   bool _retry = false;
   double? _fraction;
   int _generation = 0;
+  Timer? _timer;
+  bool _foreground = true;
+
+  void _validateInterval() {
+    final interval = widget.checkInterval;
+    if (interval != null && interval.inMilliseconds < 1) {
+      throw ArgumentError.value(
+        interval,
+        'checkInterval',
+        'Expected at least 1 ms',
+      );
+    }
+  }
+
+  void _schedule() {
+    _timer?.cancel();
+    final interval = widget.checkInterval;
+    if (!_foreground || _busy || interval == null) return;
+    _timer = Timer(interval, () => unawaited(_check()));
+  }
 
   @override
   void initState() {
     super.initState();
+    _validateInterval();
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
     _bind();
   }
@@ -103,10 +131,16 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(UpdatePrompt oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.updates != widget.updates) _bind();
+    _validateInterval();
+    if (oldWidget.updates != widget.updates) {
+      _bind();
+    } else if (oldWidget.checkInterval != widget.checkInterval) {
+      _schedule();
+    }
   }
 
   void _bind() {
+    _timer?.cancel();
     _generation++;
     unawaited(_sub?.cancel());
     _offer = null;
@@ -140,18 +174,22 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_check());
+    _foreground = state == AppLifecycleState.resumed;
+    _timer?.cancel();
+    if (_foreground) unawaited(_check());
   }
 
   bool _required(PlatformOffer value) =>
       value.mandatory || value.resume || (widget.require?.call(value) ?? false);
   Future<void> _check() async {
+    _timer?.cancel();
+    if (!mounted || !_foreground) return;
     if (_busy) {
       _refresh = true;
       return;
     }
     final generation = _generation;
-    _busy = true;
+    setState(() => _busy = true);
     try {
       final offer = await widget.updates.check();
       if (!mounted || generation != _generation) return;
@@ -179,10 +217,14 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     if (_refresh) {
       _refresh = false;
       unawaited(_check());
+    } else {
+      _schedule();
     }
   }
 
   Future<void> _apply(PlatformOffer offer) async {
+    if (_busy || !_foreground) return;
+    _timer?.cancel();
     final generation = _generation;
     setState(() => _busy = true);
     try {
@@ -223,6 +265,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_sub?.cancel());
     super.dispose();
