@@ -13,7 +13,10 @@ import 'package:http/testing.dart';
 
 void main() {
   final patch = utf8.encode('patch');
-  final full = utf8.encode('full-installer');
+  late Uint8List full;
+  late Artifact installer;
+  File? previous;
+  var compare = false;
   Artifact asset(String name, List<int> bytes) =>
       Artifact(name, bytes.length, sha256.convert(bytes).toString());
   late SimpleKeyPair key;
@@ -45,7 +48,7 @@ void main() {
     abi: abi,
     aot: asset('app.aot', patch),
     sparkle: target.startsWith('macos'),
-    installer: target.startsWith('linux') ? asset('app.deb', full) : null,
+    installer: target.startsWith('linux') ? installer : null,
   ).sign(key);
 
   Future<void> start({
@@ -71,7 +74,19 @@ void main() {
         final path = request.url.path;
         hits.add(path);
         if (path == '/feed') return http.Response(wire, 200);
-        if (path == '/app.deb') return http.Response.bytes(full, 200);
+        if (path == '/app.deb') {
+          if (request.headers['range'] != null) {
+            const start = Artifact.blockSize;
+            final range = '$start-${full.length - 1}';
+            expect(request.headers['range'], 'bytes=$range');
+            return http.Response.bytes(
+              full.sublist(start),
+              206,
+              headers: {'content-range': 'bytes $range/${full.length}'},
+            );
+          }
+          return http.Response.bytes(full, 200);
+        }
         expect(path, '/app.aot');
         await onPatch();
         return response;
@@ -87,6 +102,8 @@ void main() {
   }) => kit.stageAotOrFallback(
     offer,
     runningVersion: running,
+    reuseFrom: previous,
+    preferSmallerTransfer: compare,
     stage:
         stage ??
         (bytes) async {
@@ -108,6 +125,10 @@ void main() {
     key = await Ed25519().newKeyPair();
     root = await Directory.systemTemp.createTemp('fallback-');
     addTearDown(() => root.delete(recursive: true));
+    full = utf8.encode('full-installer');
+    installer = asset('app.deb', full);
+    previous = null;
+    compare = false;
     hits = [];
     approvals = [];
     stageCalls = nativeCalls = 0;
@@ -115,6 +136,92 @@ void main() {
     onPatch = () {};
     response = http.Response('', 404);
   });
+
+  for (final scenario in [
+    'default',
+    'resumed',
+    'smaller',
+    'tie',
+    'larger',
+    'declined',
+    'withdrawn',
+    'missing',
+  ]) {
+    test('compare a patch with remaining installer bytes: $scenario', () async {
+      final tail = switch (scenario) {
+        'tie' => patch.length,
+        'larger' => patch.length + 1,
+        _ => patch.length - 1,
+      };
+      const prefix = Artifact.blockSize;
+      full = Uint8List(prefix + tail)..fillRange(prefix, prefix + tail, 42);
+      previous = await File('${root.path}/old.deb')
+          .writeAsBytes(Uint8List(prefix));
+      installer = Artifact(
+        'app.deb',
+        full.length,
+        sha256.convert(full).toString(),
+        blocks: [
+          sha256.convert(Uint8List(prefix)).toString(),
+          sha256.convert(full.sublist(prefix)).toString(),
+        ],
+      );
+      await start();
+      if (scenario == 'resumed') {
+        response = http.Response.bytes(
+          patch.sublist(0, 3),
+          200,
+          headers: {'etag': '"code"'},
+        );
+        await expectLater(
+          kit.stageAot(
+            offer,
+            runningVersion: '1.1.0',
+            stage: (_) async => fail('truncated'),
+          ),
+          throwsA(isA<http.ClientException>()),
+        );
+        response = http.Response.bytes(
+          patch.sublist(3),
+          206,
+          headers: {'etag': '"code"', 'content-range': 'bytes 3-4/5'},
+        );
+      } else {
+        response = http.Response.bytes(patch, 200);
+      }
+      compare = scenario != 'default';
+      if (scenario == 'missing') await previous!.delete();
+      if (scenario == 'declined') approve = () => false;
+      if (scenario == 'withdrawn') wire = await sign(sequence: 2, rollout: 0);
+      final expected = switch (scenario) {
+        'larger' ||
+        'default' ||
+        'missing' ||
+        'resumed' => AotDelivery.patchStaged,
+        'declined' => AotDelivery.declined,
+        'withdrawn' => AotDelivery.changed,
+        _ => AotDelivery.installerStaged,
+      };
+      expect(await deliver(), expected);
+      final staged = expected == AotDelivery.installerStaged;
+      final code = expected == AotDelivery.patchStaged;
+      expect(stageCalls, code ? 1 : 0);
+      expect(approvals, [
+        if (staged || scenario == 'declined') AotFallbackReason.incompatible,
+      ]);
+      expect(hits, [
+        '/feed',
+        if (scenario == 'resumed') '/app.aot',
+        code ? '/app.aot' : '/feed',
+        if (staged) ...['/feed', '/app.deb'],
+      ]);
+      if (scenario == 'resumed') expect(kit.lastEvent!.transferred, 2);
+      if (staged) {
+        expect(kit.lastEvent!.transferred, tail);
+        expect((await kit.pendingInstaller())!.version, '1.2.0');
+      }
+    });
+  }
 
   for (final change in ['before', 'during', 'none']) {
     test('online patch staging rechecks exact policy: $change', () async {

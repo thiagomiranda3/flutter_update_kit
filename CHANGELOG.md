@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Opt into `preferSmallerTransfer` on `stageAotOrFallback` to compare
+  remaining patch and installer bytes before requesting native consent.
+
 * Preview remaining bytes and requests with `kit.estimateDownload` for
   eligible modules and installers, including paused and cached downloads.
 

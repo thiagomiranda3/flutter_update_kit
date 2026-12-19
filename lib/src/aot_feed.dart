@@ -75,6 +75,12 @@ extension CodePushFeed on UpdateKit {
   /// and must still validate the build offered by the appcast. Cancelling
   /// releases the kit while [approveFallback] is pending. The host owns
   /// dismissing any open prompt. Late decisions are ignored.
+  ///
+  /// Set [preferSmallerTransfer] to compare remaining bytes with the native
+  /// installer, including [reuseFrom], cache and resumable prefixes. On a
+  /// tie or smaller installer, ask for native approval with reason
+  /// [AotFallbackReason.incompatible]. The host should allow for a full
+  /// download if ranges fail. Sparkle chooses its own download strategy.
   Future<AotDelivery> stageAotOrFallback(
     Update update, {
     required String runningVersion,
@@ -83,6 +89,7 @@ extension CodePushFeed on UpdateKit {
     approveFallback,
     Future<void> Function(Update native)? onSparkle,
     File? reuseFrom,
+    bool preferSmallerTransfer = false,
   }) => _run(() async {
     final release = update.release;
     _require(
@@ -97,6 +104,8 @@ extension CodePushFeed on UpdateKit {
       runningVersion,
       stage,
       fallback: true,
+      preferSmallerTransfer: preferSmallerTransfer,
+      reuseFrom: reuseFrom,
     );
     if (attempt.changed) return AotDelivery.changed;
     final reason = attempt.reason;
@@ -188,6 +197,8 @@ extension CodePushFeed on UpdateKit {
     String runningVersion,
     Future<void> Function(Uint8List bytes) stage, {
     required bool fallback,
+    bool preferSmallerTransfer = false,
+    File? reuseFrom,
   }) async {
     final release = await _verify(update._envelope);
     final compatible = canStageAot(update, runningVersion: runningVersion);
@@ -199,10 +210,16 @@ extension CodePushFeed on UpdateKit {
     if (!compatible && !fallback) return incompatible;
     await _checkAotSelection(update, release);
     if (!compatible) return incompatible;
-    final selected = recheckAot ? await _refreshAot(update) : update;
-    if (selected == null) return changed;
     final patch = release.aot!;
     final id = 'aot-${patch.digest}';
+    if (preferSmallerTransfer && update.kind == UpdateKind.installer) {
+      final native = await _estimateDownload(update, release, reuseFrom);
+      final saved = await _savedBytes(id, patch);
+      _checkAotCancellation();
+      if (native.bytes <= patch.size - saved) return incompatible;
+    }
+    final selected = recheckAot ? await _refreshAot(update) : update;
+    if (selected == null) return changed;
     final file = _file('$id.aot');
     try {
       if (fallback &&

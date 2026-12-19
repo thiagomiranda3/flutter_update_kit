@@ -354,6 +354,19 @@ if (offer != null &&
 }
 ```
 
+Windows and Linux hosts may opt into `preferSmallerTransfer: true` on
+`stageAotOrFallback`. With a compatible patch the kit compares the remaining
+patch bytes to its local installer estimate, including any `reuseFrom`
+file, shared chunks and resumable prefixes. If the installer is smaller or
+ties, the kit requests separate approval with
+`AotFallbackReason.incompatible`, the existing relative size reason.
+Declining ends the attempt. The default keeps preferring a compatible
+patch smaller than the complete installer. Sparkle is unaffected.
+
+An estimate assumes working range requests and intact local data.
+Download rechecks the files after approval and can fall back to the full
+installer. Only offer that choice when a full download is acceptable.
+
 The host should compare `compiledVersion` to the offered version before
 asking for approval. The helper rejects older or equal versions. It keeps
 one operation in flight through the callbacks, so use independent UI and
