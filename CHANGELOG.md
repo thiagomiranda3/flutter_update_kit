@@ -1,5 +1,7 @@
 ## Unreleased
 
+* Match AOT blocks across single-byte shifts, verify runner permissions,
+  preflight disk space and reconstruct Windows and Linux patches in an isolate.
 * Preflight profile copies, preserve retry eligibility after disk failures
   and reject damaged launcher records before selecting a child process.
 * Recheck the App Store product before opening it and abort browser and

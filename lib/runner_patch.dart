@@ -4,6 +4,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -71,8 +72,15 @@ Future<Uint8List> buildRunnerPatch({
   final before = await _files(installed), after = await _files(updated);
   if (!before.containsKey(entry) ||
       entry == name ||
+      before[name] == null ||
+      after[name] == null ||
+      before[name] == 'dir' ||
+      after[name] == 'dir' ||
       before[name] == after[name]) {
     throw const FormatException('Missing runner or unchanged code');
+  }
+  if (before[name]!.split(':').first != after[name]!.split(':').first) {
+    throw const FormatException('AOT permission changes need a native release');
   }
   for (final item in {...before.keys, ...after.keys}) {
     if (item != name && before[item] != after[item]) {
@@ -135,6 +143,8 @@ class _Bounded implements Sink<List<int>> {
 /// Rebuilds a fresh candidate in a private staging directory on the launcher's
 /// filesystem. Supply the exact expected version from trusted release policy.
 /// Both complete bundle signatures are verified. No code is launched here.
+/// Supply [freeBytes] to check the staging volume against the full copy size
+/// before decoding. The copied AOT file may temporarily be larger than its replacement.
 Future<BundleSlot> stageRunnerPatch({
   required BundleSupervisor supervisor,
   required BundleSlot base,
@@ -142,6 +152,7 @@ Future<BundleSlot> stageRunnerPatch({
   required String target,
   required String version,
   required Uint8List patch,
+  Future<int> Function(Directory directory)? freeBytes,
 }) async {
   if (Platform.isIOS || Platform.isAndroid) {
     throw UnsupportedError('Desktop only');
@@ -165,7 +176,7 @@ Future<BundleSlot> stageRunnerPatch({
     throw const FormatException('Invalid publisher signature');
   }
   final info = jsonDecode(utf8.decode(header)) as Map<String, dynamic>;
-  final payload = patch.sublist(end + 1);
+
   final size = info['size'] as int;
   final offset = info['offset'] as int;
   if (info['format'] != _prefix ||
@@ -182,7 +193,7 @@ Future<BundleSlot> stageRunnerPatch({
       offset > size ||
       !['xor', 'shift', 'full', 'blocks'].contains(info['codec']) ||
       (info['codec'] == 'blocks' && offset != 0) ||
-      sha256.convert(payload).toString() != info['digest']) {
+      info['digest'] is! String) {
     throw const FormatException('Mismatched or corrupt patch');
   }
   final source = await base.root.resolveSymbolicLinks();
@@ -191,22 +202,30 @@ Future<BundleSlot> stageRunnerPatch({
     throw ArgumentError('Stage outside the application bundle');
   }
   await supervisor.verifySlot(base);
-  final old = await _code(base.root, name);
-  final blocks = info['codec'] == 'blocks';
-  final out = _Bounded(blocks ? blockStreamSize(size) : size);
-  ZLibDecoder(raw: true).startChunkedConversion(out)
-    ..add(payload)
-    ..close();
-  out.close();
-  final code = blocks ? decodeAotBlocks(old, out.bytes, size) : out.bytes;
-  if (!blocks && info['codec'] != 'full') {
-    for (var i = 0; i < size; i++) {
-      final j = i < offset ? i : i - (size - old.length);
-      if (j >= 0 && j < old.length && (i < offset || j >= offset)) {
-        out.bytes[i] ^= old[j];
+  if (freeBytes != null) {
+    var budget = await freeBytes(staging);
+    await for (final file in base.root.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (file is! File) continue;
+      final length = await file.length();
+      final isImage = p.relative(file.path, from: base.root.path) == name;
+      budget -= isImage && size > length ? size : length;
+      if (budget < 0) {
+        throw const FileSystemException('Insufficient runner staging space');
       }
     }
   }
+  final code = await _decodeRunner(
+    TransferableTypedData.fromList([Uint8List.sublistView(patch, end + 1)]),
+    info['digest'],
+    base.root.absolute.path,
+    name,
+    info['codec'],
+    size,
+    offset,
+  );
   final root = await staging.createTemp('trial-');
   try {
     await for (final node in base.root.list(
@@ -233,3 +252,37 @@ Future<BundleSlot> stageRunnerPatch({
     rethrow;
   }
 }
+
+// Keep callbacks, open handles and the supervisor out of the worker isolate.
+// Isolate.run transfers its resulting byte buffer back when the worker exits.
+Future<Uint8List> _decodeRunner(
+  TransferableTypedData transfer,
+  String digest,
+  String basePath,
+  String name,
+  String codec,
+  int size,
+  int offset,
+) => Isolate.run(() async {
+  final payload = transfer.materialize().asUint8List();
+  if (sha256.convert(payload).toString() != digest) {
+    throw const FormatException('Mismatched or corrupt patch');
+  }
+  final old = await _code(Directory(basePath), name);
+  final blocks = codec == 'blocks';
+  final out = _Bounded(blocks ? blockStreamSize(size) : size);
+  ZLibDecoder(raw: true).startChunkedConversion(out)
+    ..add(payload)
+    ..close();
+  out.close();
+  final code = blocks ? decodeAotBlocks(old, out.bytes, size) : out.bytes;
+  if (!blocks && codec != 'full') {
+    for (var i = 0; i < size; i++) {
+      final j = i < offset ? i : i - (size - old.length);
+      if (j >= 0 && j < old.length && (i < offset || j >= offset)) {
+        out.bytes[i] ^= old[j];
+      }
+    }
+  }
+  return code;
+});

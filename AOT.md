@@ -132,17 +132,21 @@ private, writable staging directory outside the base and journal.
 final trial = await stageRunnerPatch(
   supervisor: supervisor, base: installed, staging: stagingDirectory,
   target: 'linux', version: '1.0.1', patch: downloadedBytes,
+  freeBytes: availableBytes, // from preflight.dart
 );
 final outcome = await supervisor.run(installed, trial);
 ```
 
 The standard runner reads the reconstructed library in a fresh, verified
-copy of the application tree. Local disk usage includes that copy. The
+copy of the application tree. Local disk usage includes that copy.
+The optional space check accounts for every copied file and the larger
+of the old and new code images. The patch digest, decompression and
+reconstruction run in a worker isolate. The
 launcher checks both complete inventories, including the platform trust
 callback configured on the supervisor. Keep both slots available and call
 `reportHealthy()` after startup. The launcher owns rollback and probation.
-Production validation on signed Windows and Linux distribution builds,
-integration with the automatic feed and storage cleanup remain separate.
+Production validation on signed Windows and Linux distribution builds
+and long-term cleanup of application slots remain open.
 
 ## Opt in to a signed release feed
 

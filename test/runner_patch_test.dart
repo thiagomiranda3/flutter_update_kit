@@ -85,7 +85,35 @@ void main() {
           data[0] ^= 1;
           await expectLater(stage(data), throwsFormatException);
         }
+        final bytes = await build();
+        final requiredSpace = source.length + 'identical native runner'.length;
+        Future<BundleSlot> limited(int available) => stageRunnerPatch(
+          supervisor: supervisor,
+          base: slot,
+          staging: root,
+          target: target,
+          version: '1.0.1',
+          patch: bytes,
+          freeBytes: (dir) async {
+            expect(dir.path, root.path);
+            return available;
+          },
+        );
+        final oldCount = await root.list().length;
+        await expectLater(
+          limited(requiredSpace - 1),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await root.list().length, oldCount);
+        expect((await limited(requiredSpace)).version, '1.0.1');
         expect(File(p.join(base.path, name)).readAsBytesSync(), source);
+        if (!Platform.isWindows) {
+          final path = p.join(next.path, name);
+          final result = await Process.run('chmod', ['755', path]);
+          expect(result.exitCode, 0);
+          await expectLater(build(), throwsFormatException);
+          await Process.run('chmod', ['644', path]);
+        }
         File(p.join(next.path, entry)).writeAsStringSync('changed');
         await expectLater(build(), throwsFormatException);
       },

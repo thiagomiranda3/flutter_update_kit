@@ -2,6 +2,7 @@
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/preflight.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
@@ -25,6 +26,7 @@ Future<void> main() async {
     current: '1.0.0',
     version: '1.0.1',
     signer: key,
+    adaptive: true,
   );
   final staging = await Directory('build').absolute.createTemp('probe-');
   final supervisor = BundleSupervisor(
@@ -40,6 +42,7 @@ Future<void> main() async {
     target: target,
     version: '1.0.1',
     patch: patch,
+    freeBytes: availableBytes,
   );
   final process = await Process.start(
     p.join(staged.root.path, entry),
