@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/aot_patch.dart';
+import 'package:flutter_update_kit/aot_plan.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
@@ -83,10 +84,15 @@ Future<void> main(List<String> args) async {
     );
     final release = await Release.verify(await manifest.readAsString(), key);
     final assets = [manifest.path];
-    for (final artifact in [release.module, release.installer].nonNulls) {
+    for (final artifact in [
+      release.module,
+      release.installer,
+      release.aot,
+    ].nonNulls) {
       final file = File(p.join(manifest.parent.path, artifact.name));
       if (await FileSystemEntity.type(file.path, followLinks: false) !=
               FileSystemEntityType.file ||
+          await file.length() != artifact.size ||
           (await Artifact.fromFile(file)).digest != artifact.digest) {
         throw const FormatException('Cannot publish damaged asset');
       }
@@ -200,8 +206,8 @@ Future<void> main(List<String> args) async {
     }
     stderr.writeln(report);
     if (result.delivery == Delivery.unchanged) return;
-    if (config['module'] != null) {
-      throw ArgumentError('pack selects the module');
+    if (config['module'] != null || config['aot'] != null) {
+      throw ArgumentError('pack selects the module or AOT payload');
     }
     output = Directory(config['out']);
     if (await output.exists()) {
@@ -234,6 +240,63 @@ Future<void> main(List<String> args) async {
           );
   }
 
+  final secrets = await stdin
+      .transform(utf8.decoder)
+      .transform(const LineSplitter())
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList();
+  final build = config['aotBuild'] as Map<String, dynamic>?;
+  if (secrets.length != (build == null ? 1 : 2) ||
+      (build != null && output == null)) {
+    throw ArgumentError(
+      'Supply a manifest seed, plus a separate runner seed only for an AOT build',
+    );
+  }
+  final key = await Ed25519().newKeyPairFromSeed(base64Decode(secrets.first));
+  if (build != null) {
+    final runnerKey = await Ed25519().newKeyPairFromSeed(
+      base64Decode(secrets.last),
+    );
+    if ((await runnerKey.extractPublicKey()) ==
+        (await key.extractPublicKey())) {
+      throw ArgumentError('Use separate keys for the feed and runner');
+    }
+    if (config['module'] == null) {
+      final installer = config['installer'] as String?;
+      final nativeBytes = build['nativeBytes'] as int?;
+      final size = installer == null ? null : await File(installer).length();
+      final candidate = await planAot(
+        target: config['target'],
+        installed: Directory(build['installed']),
+        updated: Directory(build['updated']),
+        entry: build['entry'],
+        app: config['app'],
+        current: config['baseline'],
+        version: config['version'],
+        sequence: config['sequence'],
+        signer: runnerKey,
+        adaptive: build['adaptive'] == true,
+        nativeBytes: size != null && (nativeBytes == null || nativeBytes > size)
+            ? size
+            : nativeBytes,
+      );
+      final bytes = candidate.patch;
+      stderr.writeln(
+        jsonEncode({
+          'delivery': bytes == null ? 'native' : 'aot',
+          'reason': candidate.reason,
+          'patchBytes': bytes?.length,
+        }),
+      );
+      if (bytes != null) {
+        final file = await File(p.join(output!.path, 'code.aot'))
+            .create(exclusive: true);
+        await file.writeAsBytes(bytes, flush: true);
+        config['aot'] = file.path;
+      }
+    }
+  }
   final release = Release(
     app: config['app'],
     channel: config['channel'],
@@ -250,11 +313,10 @@ Future<void> main(List<String> args) async {
         : DateTime.parse(config['mandatoryAfter']),
     baseline: config['baseline'],
     module: await asset('module'),
+    aot: await asset('aot'),
     installer: await asset('installer'),
     sparkle: config['sparkle'] ?? false,
   );
-  final secret = await stdin.transform(utf8.decoder).join();
-  final key = await Ed25519().newKeyPairFromSeed(base64Decode(secret.trim()));
   final envelope = await release.sign(key);
   if (output == null) {
     stdout.writeln(envelope);

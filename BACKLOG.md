@@ -82,7 +82,7 @@ The Getman reference app lives on its dev branch.
   and [Windows](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50523484422/job/155893792151)
   probes. Both reconstructed the signed candidate and rasterized a frame.
 - [ ] Test signed distribution builds with platform trust checks enabled.
-- [ ] Integrate compatible patches into the release planner and verified feed.
+- [x] Integrate compatible patches into the release planner and verified feed.
   Use a whole-app update for native changes or incompatible builds.
 
 ## Cross-platform release and package quality

@@ -177,3 +177,56 @@ Surface the error and recheck policy before requesting a native fallback.
 A local policy check cannot detect a server change until a refresh occurs.
 Staging does not start or confirm code. Keep checking for rollback after
 restart and confirm only after the new process is healthy.
+
+## One-step publishing plan
+
+In the repository checkout, add an `aotBuild` object to a normal `build`
+configuration. Keep source snapshots separate from the compiled bundles.
+For example, this Linux configuration expects the unpacked releases and
+a separate complete AppImage. Replace the sample paths and identifiers.
+
+```json
+{
+  "app": "demo",
+  "channel": "stable",
+  "target": "linux-x64",
+  "version": "1.1.0",
+  "baseline": "1.0.0",
+  "abi": "demo-linux-x64-runner-v2",
+  "sequence": 17,
+  "base": "src-before",
+  "next": "src-after",
+  "out": "release",
+  "installer": "packages/demo.AppImage",
+  "aotBuild": {
+    "installed": "bundle-before",
+    "updated": "bundle-after",
+    "entry": "demo"
+  }
+}
+```
+
+With this option, the CLI reads **two distinct** base64 seeds on separate
+lines from stdin, first the feed key, then the runner key. Keep private key
+files outside the checkout and never include them in release snapshots.
+
+```sh
+{ cat /secure/feed.key; echo; cat /secure/runner.key; } |
+  fvm dart run bin/update_kit.dart build release.json
+fvm dart run bin/update_kit.dart verify release/update.json "$FEED_PUBLIC_KEY"
+```
+
+The source planner first prefers eligible overlays or registered modules.
+For native changes the bundle planner attempts a signed code-only file.
+It retains the native delivery alone if the host changes or the patch would
+cost at least as much as the installer. Set `aotBuild.nativeBytes` to a
+smaller measured native download cost when there is a differential installer.
+On macOS use `"sparkle": true` instead of the installer field, point both
+bundle paths to .app directories, omit entry and enable `"adaptive": true`
+only inside `aotBuild` for hosts with a version 2 decoder.
+
+Publish all files returned by verify. The optional patch is included in
+the draft. Promotion to a different semantic version drops the patch,
+since a new code identity requires a new attestation. For separated signing
+jobs, the `sign` command accepts an existing `aot` file path with a single
+feed seed. The consuming runner still authenticates that file independently.
