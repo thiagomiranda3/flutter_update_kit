@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Check local DEB and RPM names, versions and architectures during
+  installer approval with `linuxPackageIdentity` in `preflight.dart`.
+
 * Await storage cleanup with `UpdateKit.close()` or desktop session
   `close()`. Repeated shutdown requests wait for the same active operation.
 

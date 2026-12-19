@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+export 'src/linux_package.dart' show LinuxPackageIdentity, linuxPackageIdentity;
+
 Future<ProcessResult> _windows(String command, String path) {
   final system = Platform.environment['SystemRoot'];
   if (system == null) throw UnsupportedError('Windows system root unavailable');

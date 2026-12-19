@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/preflight.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
@@ -89,9 +90,26 @@ Future<void> main(List<String> args) async {
         : http.Response.bytes(await file.readAsBytes(), 200),
   );
   final broken = Platform.isLinux && p.basename(file.path) == 'broken.AppImage';
+  final extension = p.extension(file.path);
+  final package = Platform.isLinux && ['.rpm', '.deb'].contains(extension);
+  var allowIdentity = false;
+  Future<bool> checkPackage(File staged) async {
+    final identity = await linuxPackageIdentity(staged);
+    final expected = (
+      name: 'kit-fixture',
+      version: extension == '.rpm' ? '2.0.0-1' : '2.0.0',
+      architecture: Platform.environment['KIT_PACKAGE_ARCH']!,
+    );
+    if (identity != expected) {
+      throw StateError('Expected $expected, read $identity');
+    }
+    return identity?.name == (allowIdentity ? 'kit-fixture' : 'other-app');
+  }
+
   const reserve = 4096;
   var free = asset.size + reserve + 2;
   final kit = UpdateKit(
+    installerTrust: package ? checkPackage : null,
     reserveBytes: broken ? reserve : 0,
     freeBytes: broken ? (_) async => free : null,
     app: 'fixture',
@@ -131,6 +149,23 @@ Future<void> main(List<String> args) async {
       },
     );
     final offer = (await updater.checkForUpdates())!;
+    if (package) {
+      final list = await File(p.join(root.path, 'list$extension'))
+          .writeAsString('${file.path}\n');
+      if (await linuxPackageIdentity(list) != null) {
+        throw StateError('Expected rejection of a package list');
+      }
+      try {
+        await kit.launchInstaller(expected: offer.release);
+        throw StateError('Unexpected handoff for a different app');
+      } on FormatException catch (error) {
+        if (!error.message.contains('native trust policy')) rethrow;
+      }
+      allowIdentity = true;
+      stdout.writeln(
+        'Verified $extension metadata and rejected the wrong application',
+      );
+    }
     if (broken) {
       final image = File(Platform.environment['APPIMAGE']!);
       try {
@@ -201,7 +236,6 @@ Future<void> main(List<String> args) async {
     for (int i = 0; i < 150 && !await signal.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    final package = ['.rpm', '.deb'].contains(p.extension(file.path));
     final expected = exit == null
         ? (package ? asset.digest : 'ok')
         : jsonEncode(

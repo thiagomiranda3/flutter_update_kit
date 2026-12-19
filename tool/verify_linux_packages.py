@@ -180,8 +180,13 @@ def main():
         profile = desktop(root, fixtures)
         for original, source in zip(originals, fixtures, strict=True):
             install_and_launch(root, original, "1.0.0", before)
+            architecture = {
+                ".deb": "amd64" if flutter else "all",
+                ".rpm": "x86_64" if flutter else "noarch",
+            }[source.suffix]
             subprocess.run([*fvm, "dart", "run", "tool/handoff.dart", source], check=True,
-                           env=dict(os.environ, KIT_PACKAGE_PROFILE=str(profile)), timeout=90)
+                           env=dict(os.environ, KIT_PACKAGE_PROFILE=str(profile),
+                                    KIT_PACKAGE_ARCH=architecture), timeout=90)
             received = profile / f"received{source.suffix}"
             if received.read_bytes() != source.read_bytes():
                 raise RuntimeError("Package changed after handoff")

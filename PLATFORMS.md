@@ -503,6 +503,28 @@ cancellation aborts handoff. Installation rechecks the file against the
 signed descriptor after these callbacks. The low-level `UpdateKit` API
 accepts `freeBytes` and `installerTrust` directly for custom environments.
 
+On Linux, import `dart:io` and
+`package:flutter_update_kit/preflight.dart` in the native adapter. To
+reject packages for another application or architecture, add a callback
+to the feed. Use the names expected by the target distribution.
+
+```dart
+verifyInstaller: (path) async {
+  final identity = await linuxPackageIdentity(File(path));
+  return identity?.name == 'example-app' &&
+      identity?.architecture == 'amd64';
+},
+```
+
+The helper queries [dpkg-deb](https://manpages.debian.org/bookworm/dpkg/dpkg-deb.1.en.html)
+or [rpm](https://rpm.org/docs/6.0.x/man/rpm.8) for a single local package.
+It returns null when the tool or package is unavailable, the command
+exceeds 15 seconds, or metadata cannot be parsed. `identity.version`
+includes the Debian revision or RPM release and any nonzero RPM epoch.
+For example, the RPM version can be `2:1.2.3-1` and its architecture
+`x86_64`. Metadata checks supplement the signed feed. They do not establish
+a distribution signature.
+
 Both `DesktopFeed` and `GitHubDesktopFeed` default to interactive EXE
 installation. For a compatible installer and prior user consent, pass
 `windowsInstaller: WindowsInstaller.inno` or `WindowsInstaller.nsis`.
@@ -514,7 +536,9 @@ the Windows system installer.
 ### Desktop installer verification in CI
 
 The Linux test builds minimal DEB and RPM fixtures, signs a private feed
-and stages each file. It runs [xdg-open](https://manpages.debian.org/testing/xdg-utils/xdg-open.1.en.html)
+and stages each file. It checks the package name, architecture and version,
+rejects an application mismatch and refuses package list files before
+running [xdg-open](https://manpages.debian.org/testing/xdg-utils/xdg-open.1.en.html)
 in a disposable desktop profile with a private D-Bus session and virtual
 display. A temporary handler checks the staged path, file extension, bytes
 and digest. In disposable package roots, the test installs version 1.0.0,
