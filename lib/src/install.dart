@@ -14,7 +14,8 @@ extension DesktopInstallation on UpdateKit {
     if (id == null) return null;
     final release = await _cached(id);
     if (!await _permitted(release, activating: true)) return null;
-    final asset = release.installer!;
+    final asset = release.installer;
+    if (asset == null) throw const FormatException('Missing installer');
     final file = _file('$id${p.extension(asset.name)}');
     _require(
       _version(release.version) > _version(state['floor'] ?? current) &&
@@ -33,7 +34,7 @@ extension DesktopInstallation on UpdateKit {
   }) => _run(() async {
     final staged = await _installer();
     if (staged == null) throw StateError('No staged installer');
-    if (expected != null && _id(expected) != _id(staged.release)) {
+    if (expected != null && !expected._sameRelease(staged.release)) {
       throw StateError('Installer changed while preparing to quit');
     }
     final trust = installerTrust;
@@ -53,8 +54,7 @@ extension DesktopInstallation on UpdateKit {
       _require(
         current != null &&
             current.file.path == staged.file.path &&
-            current.release.sequence == staged.release.sequence &&
-            _id(current.release) == _id(staged.release),
+            current.release._sameRelease(staged.release),
         'Staged installer changed during preflight',
       );
     }

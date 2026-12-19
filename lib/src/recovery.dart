@@ -44,11 +44,7 @@ extension UpdateRecovery on UpdateKit {
       throw StateError('Missing selection or trial in progress');
     }
     final release = await _cached(id);
-    if (_id(expected) != id ||
-        expected.sequence != release.sequence ||
-        expected.channel != channel ||
-        expected.target != target ||
-        expected.app != app) {
+    if (!expected._sameRelease(release)) {
       throw StateError('Selection changed after approval');
     }
     return id;

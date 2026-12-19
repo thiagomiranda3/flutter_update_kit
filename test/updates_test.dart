@@ -200,6 +200,106 @@ void main() {
     },
   );
 
+  test('renewed installer policy cannot reuse earlier approval', () async {
+    const target = 'windows-x64';
+    final installer = host(abi: 'native', target: target);
+    await publish('2.0.0', target: target, installer: 'app.exe');
+    await stage(installer);
+    final approved = (await installer.pendingInstaller())!;
+    var prepares = 0;
+    final updater = AutoUpdater(
+      installer,
+      autoDownload: false,
+      prepareToQuit: () async {
+        prepares++;
+        return false;
+      },
+      quit: () async => fail('Must not quit'),
+    );
+    // Identical version and payload with a different rollout.
+    await publish('2.0.0', target: target, installer: 'app.exe', rollout: 90);
+    await stage(installer);
+    await expectLater(installer.discardStaged(approved), throwsStateError);
+    await expectLater(
+      updater.quitAndInstall(expected: approved),
+      throwsStateError,
+    );
+    expect(prepares, 0);
+    final fresh = (await installer.pendingInstaller())!;
+    expect(fresh.rollout, 90);
+    final normal = updater.quitAndInstall(expected: fresh);
+    expect(await updater.quitAndInstall(expected: approved), isFalse);
+    expect(await normal, isFalse);
+    expect(prepares, 1);
+  });
+
+  test(
+    'rejects a replacement during prepareToQuit before native trust UI',
+    () async {
+      const target = 'windows-x64';
+      var trust = 0;
+      final installer = UpdateKit(
+        app: 'demo',
+        target: target,
+        channel: 'stable',
+        abi: 'native',
+        current: '1.0.0',
+        storage: dir,
+        publicKey: public,
+        cohort: 0,
+        feed: Uri.parse('${base}update.json'),
+        installerTrust: (_) async {
+          trust++;
+          return false;
+        },
+        client: MockClient(
+          (r) async =>
+              http.Response.bytes(server[r.url.pathSegments.last]!, 200),
+        ),
+      );
+      addTearDown(installer.dispose);
+      await publish('2.0.0', target: target, installer: 'app.exe');
+      await stage(installer);
+      final updater = AutoUpdater(
+        installer,
+        prepareToQuit: () async {
+          await publish('2.0.0', target: target, installer: 'other.exe');
+          await stage(installer);
+          return true;
+        },
+        quit: () async => fail('Must not quit'),
+      );
+      await expectLater(updater.quitAndInstall(), throwsStateError);
+      expect(trust, 0);
+      expect(
+        (await installer.pendingInstaller())?.installer?.name,
+        'other.exe',
+      );
+    },
+  );
+
+  test(
+    'a recheck of the same version invalidates the displayed offer',
+    () async {
+      const target = 'windows-x64';
+      await publish('2.0.0', target: target, installer: 'app.exe');
+      final installer = host(abi: 'native', target: target);
+      final updater = AutoUpdater(
+        installer,
+        autoDownload: false,
+        prepareToQuit: () async => false,
+        quit: () async => fail('Must not quit'),
+      );
+      final driver = InstallerDriver(updater);
+      final offer = (await driver.check())!;
+      await publish('2.0.0', target: target, installer: 'other.exe');
+      await updater.checkForUpdates();
+      await expectLater(driver.apply(offer, immediate: true), throwsStateError);
+      expect(await installer.pendingInstaller(), isNull);
+      expect(hits, ['update.json', 'update.json']);
+    },
+  );
+
   test('discard a staged installer without launching it', () async {
     final installer = host(abi: 'native', target: 'windows-x64');
     await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');

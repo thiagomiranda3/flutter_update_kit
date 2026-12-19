@@ -140,7 +140,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
         : (event?.phase == Phase.available ? 'Download' : 'Check for updates');
     Future<void> action() async {
       if (ready && offer?.kind == UpdateKind.installer) {
-        await updater.quitAndInstall();
+        await updater.quitAndInstall(expected: offer!.release);
       } else if (ready) {
         await widget.activate?.call();
       } else if (event?.phase == Phase.available) {

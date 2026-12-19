@@ -16,6 +16,7 @@ class InstallerDriver extends PlatformDriver implements DownloadControl {
   bool _downloading = false;
   bool _cancelled = false;
   PlatformOffer? _checked;
+  Update? _approved;
 
   /// Takes an idle, manual-only updater. Provide a previous installer or
   /// AppImage as [reuseFrom] to reuse matching blocks during download.
@@ -56,11 +57,13 @@ class InstallerDriver extends PlatformDriver implements DownloadControl {
   @override
   Future<PlatformOffer?> check() async {
     _checked = null;
+    _approved = null;
     final value = await _updater.checkForUpdates();
     if (value == null) return null;
     if (value.kind != UpdateKind.installer) {
       throw StateError('Expected an installer feed');
     }
+    _approved = value;
     final r = value.release;
     return _checked = PlatformOffer(
       r.version,
@@ -71,8 +74,10 @@ class InstallerDriver extends PlatformDriver implements DownloadControl {
 
   @override
   Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
-    if (!identical(_checked, offer) ||
-        _updater.available?.release.version != offer.version) {
+    final approved = _approved;
+    if (approved == null ||
+        !identical(_checked, offer) ||
+        !identical(_updater.available, approved)) {
       throw StateError('Stale installer');
     }
     _downloading = true;
@@ -86,7 +91,7 @@ class InstallerDriver extends PlatformDriver implements DownloadControl {
       _downloading = false;
     }
     if (_cancelled) return false;
-    return _updater.quitAndInstall();
+    return _updater.quitAndInstall(expected: approved.release);
   }
 
   @override

@@ -26,9 +26,7 @@ extension CodePushFeed on UpdateKit {
   Future<bool> _allowedAot(Release release) async {
     final policy = await _policy();
     return policy != null &&
-        policy.sequence == release.sequence &&
-        policy.version == release.version &&
-        policy.aot?.digest == release.aot?.digest &&
+        policy._sameRelease(release) &&
         !policy.revoked.contains(release.version) &&
         await installationCohort() < policy.rollout;
   }

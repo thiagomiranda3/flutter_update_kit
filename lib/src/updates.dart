@@ -509,8 +509,7 @@ class UpdateKit {
       return false;
     }
     return !activating ||
-        (latest.version == release.version &&
-            latest.sequence == release.sequence &&
+        (latest._sameRelease(release) &&
             await installationCohort() < latest.rollout);
   }
 

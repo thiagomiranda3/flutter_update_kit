@@ -39,6 +39,7 @@ class AutoUpdater {
   Future<Update?>? _check;
   Future<void>? _download;
   Future<bool>? _install;
+  Release? _expected;
   String? _downloading;
   bool _handedOff = false;
   Update? _offer;
@@ -115,7 +116,8 @@ class AutoUpdater {
 
   /// Explicit restart after user approval. Returns false on veto or no
   /// staged installer. The quit hook runs only after successful handoff.
-  Future<bool> quitAndInstall() => _begin(true);
+  /// Pass [expected] to bind consent to the release displayed by the host.
+  Future<bool> quitAndInstall({Release? expected}) => _begin(true, expected);
 
   /// Invoke from the application's final exit guard after other vetoes.
   /// Returns true when the host may exit. It never calls quit recursively.
@@ -127,15 +129,28 @@ class AutoUpdater {
     return _begin(false);
   }
 
-  Future<bool> _begin(bool restart) {
+  Future<bool> _begin(bool restart, [Release? expected]) {
     if (_handedOff) return Future.value(true);
     if (_check != null || _download != null) return Future.value(false);
-    return _install ??= _perform(restart).whenComplete(() => _install = null);
+    if (_install != null) {
+      if (expected != null && _expected?._sameRelease(expected) != true) {
+        return Future.value(false);
+      }
+      return _install!;
+    }
+    _expected = expected;
+    return _install = _perform(restart, expected).whenComplete(() {
+      _expected = null;
+      _install = null;
+    });
   }
 
-  Future<bool> _perform(bool restart) async {
+  Future<bool> _perform(bool restart, Release? expected) async {
     final staged = await kit.pendingInstaller();
     if (staged == null) return !restart;
+    if (expected != null && !expected._sameRelease(staged)) {
+      throw StateError('Staged installer differs from approval');
+    }
     if (!await prepareToQuit()) return false;
     await kit.launchInstaller(
       restart: restart,

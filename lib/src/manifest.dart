@@ -387,28 +387,32 @@ class Release {
     _require(!sparkle || target.startsWith('macos-'), 'Sparkle requires macOS');
   }
 
+  // Storage IDs deliberately survive policy revisions. Consent and
+  // activation instead compare every recognized signed release field.
+  bool _sameRelease(Release other) => _payload() == other._payload();
+
+  String _payload() => jsonEncode({
+    'app': app,
+    'channel': channel,
+    'target': target,
+    'version': version,
+    'notes': notes,
+    'rollout': rollout,
+    'abi': abi,
+    'baseline': baseline,
+    'mandatory': mandatory,
+    'sequence': sequence,
+    'mandatoryAfter': mandatoryAfter?.toUtc().toIso8601String(),
+    'revoked': revoked.toList()..sort(),
+    'module': module,
+    'installer': installer,
+    if (aot != null) 'aot': aot,
+    'sparkle': sparkle,
+  });
+
   /// Signs an envelope with the publisher's private Ed25519 key.
   Future<String> sign(KeyPair key) async {
-    final payload = utf8.encode(
-      jsonEncode({
-        'app': app,
-        'channel': channel,
-        'target': target,
-        'version': version,
-        'notes': notes,
-        'rollout': rollout,
-        'abi': abi,
-        'baseline': baseline,
-        'mandatory': mandatory,
-        'sequence': sequence,
-        'mandatoryAfter': mandatoryAfter?.toUtc().toIso8601String(),
-        'revoked': revoked.toList()..sort(),
-        'module': module,
-        'installer': installer,
-        if (aot != null) 'aot': aot,
-        'sparkle': sparkle,
-      }),
-    );
+    final payload = utf8.encode(_payload());
     final signature = await Ed25519().sign([
       ..._prefix,
       ...payload,
