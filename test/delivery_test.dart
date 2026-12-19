@@ -128,6 +128,62 @@ void main() {
     expect((await plan(next, next)).delivery, Delivery.unchanged);
   });
 
+  for (final status in [403, 429]) {
+    test(
+      'GitHub $status observes the server reset despite a skewed local clock',
+      () async {
+        final remote = DateTime.utc(2020);
+        var calls = 0;
+        final kit = host(
+          github: true,
+          client: MockClient((r) async {
+            calls++;
+            return http.Response(
+              '',
+              status,
+              headers: {
+                'X-RateLimit-Remaining': '0',
+                'X-RateLimit-Reset':
+                    '${remote.millisecondsSinceEpoch ~/ 1000 + 300}',
+                'Date': HttpDate.format(remote),
+                'Retry-After': '1',
+              },
+            );
+          }),
+        );
+        expect(kit.feedRetryAt, isNull);
+        for (var i = 0; i < 2; i++) {
+          await expectLater(kit.check(), throwsA(isA<HttpException>()));
+        }
+        expect(calls, 1);
+        expect(kit.feedRetryAt!.isUtc, isTrue);
+        expect(
+          kit.feedRetryAt!.difference(DateTime.now()).inSeconds,
+          inInclusiveRange(295, 300),
+        );
+      },
+    );
+  }
+
+  test('GitHub secondary cooldown does not reinterpret an ordinary permission denial', () async {
+    var calls = 0;
+    final kit = host(
+      github: true,
+      client: MockClient((r) async {
+        calls++;
+        return http.Response('', calls == 1 ? 403 : 429);
+      }),
+    );
+    await expectLater(kit.check(), throwsA(isA<HttpException>()));
+    expect(kit.feedRetryAt, isNull);
+    await expectLater(kit.check(), throwsA(isA<HttpException>()));
+    expect(
+      kit.feedRetryAt!.difference(DateTime.now()).inSeconds,
+      inInclusiveRange(55, 60),
+    );
+    expect(calls, 2);
+  });
+
   test(
     'private GitHub selects across pages and pins the matching asset IDs',
     () async {

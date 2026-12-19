@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Respect GitHub quota reset times and expose the primary feed's
+  retry deadline. Stop superseded schedules before starting a transfer.
+
 * Let the desktop host defer automatic transfers with a bounded,
   cancellable policy callback while retaining explicit downloads.
 

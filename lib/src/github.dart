@@ -2,6 +2,39 @@
 // GitHub metadata never supplies hostnames, commands or keys to the client.
 part of 'core.dart';
 
+// Primary limits use absolute UTC seconds. Estimate the wait from the
+// response date when available, even if the device clock runs fast.
+DateTime? _githubRetryAt(
+  Map<String, String> headers,
+  int status,
+  DateTime now,
+  DateTime? retry,
+) {
+  final exhausted = headers['x-ratelimit-remaining']?.trim() == '0';
+  if (!exhausted) {
+    return retry ??
+        (status == 429 ? now.add(const Duration(minutes: 1)) : null);
+  }
+  final raw = headers['x-ratelimit-reset']?.trim() ?? '';
+  if (RegExp(r'^[0-9]{1,16}$').hasMatch(raw)) {
+    var reference = now;
+    final date = headers['date'];
+    if (date != null && date.length <= 64) {
+      try {
+        reference = HttpDate.parse(date);
+      } on Object {
+        // Fall back to the local clock.
+      }
+    }
+    final seconds = int.parse(raw) - reference.millisecondsSinceEpoch ~/ 1000;
+    if (seconds > 0) {
+      final reset = now.add(Duration(seconds: min(seconds, 86400)));
+      if (retry == null || reset.isAfter(retry)) return reset;
+    }
+  }
+  return retry ?? now.add(const Duration(minutes: 1));
+}
+
 extension _GitHubSource on GitHubReleases {
   Uri _asset(String tag) => Uri.https(
     'github.com',

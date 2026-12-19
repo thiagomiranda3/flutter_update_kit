@@ -143,6 +143,13 @@ class UpdateKit {
   final _cooldowns = <String, DateTime>{};
   final _requests = <Completer<void>>{};
 
+  /// Earliest UTC retry time requested by the primary feed origin, or null
+  /// if no active cooldown is known. Resets when the instance is replaced.
+  DateTime? get feedRetryAt {
+    final until = _cooldowns[feed.origin];
+    return until != null && until.isAfter(DateTime.now()) ? until : null;
+  }
+
   /// Maximum wait for network operations.
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
@@ -1006,7 +1013,13 @@ class UpdateKit {
       };
       final code = response.statusCode;
       final now = DateTime.now().toUtc();
-      final resume = _retryAfter(headers['retry-after'], now);
+      var resume = _retryAfter(headers['retry-after'], now);
+      if (github != null &&
+          !redirected &&
+          url.origin == feed.origin &&
+          (code == 403 || code == 429)) {
+        resume = _githubRetryAt(headers, code, now, resume);
+      }
       if (code == 429 ||
           (code == 403 && github != null && resume != null) ||
           code == 408 ||
