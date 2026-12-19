@@ -131,6 +131,16 @@ The Getman reference app lives on its dev branch.
 
 ## Verification notes
 
+- A follow-up Getman dev pilot (host `5fa4000d`, kit `f1bd694`) ran the
+  signed feed with a simulated gateway issuing fresh temporary URLs.
+  Eight GET authorizations were checked across three signed sequences.
+  The 302 and 303 patches measured 2,399,545 and 2,407,392 bytes for a
+  31,094,288 byte baseline AOT image. The eight launches preserved the
+  edited tab through both crashes and a damaged confirmed image. The
+  original executable, engine and bundled AOT bytes remained intact.
+  Signing was ad hoc and payloads came from loopback. Live bucket
+  transport and notarized distribution remain separate tests.
+
 - A Getman dev release pilot with kit `792f532` used separate disposable
   runner and feed keys. In eight sandboxed macOS launches, the original
   host ran code revisions 301, 302 and 303. The HTTP test adapter simulated
