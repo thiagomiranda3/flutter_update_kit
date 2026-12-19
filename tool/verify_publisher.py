@@ -2,6 +2,7 @@
 import base64
 import json
 from pathlib import Path
+import random
 import subprocess
 import sys
 import tempfile
@@ -107,6 +108,43 @@ def verify(root):
           "Unexpected seed or patch in native release")
     run("verify", output / "update.json", public)
     output.rename(root / "differential")
+
+    configure()
+    auto = json.loads(configuration.read_text())
+    auto["autoMapFrom"] = str(seed)
+    configuration.write_text(json.dumps(auto))
+    result = run("build", configuration, data=feed + runner)
+    selected, delivery = map(json.loads, result.stderr.splitlines()[-2:])
+    check(selected["installerMap"] == "fixed" and delivery["installerBytes"] == 4
+          and delivery["delivery"] == "native", "Automatic map lost the native saving")
+    check({f.name for f in output.iterdir()} == {"update.json", installer.name},
+          "Unexpected seed in automatic output")
+    run("verify", output / "update.json", public)
+    output.rename(root / "auto-fixed")
+
+    simple = dict(app="demo", channel="stable", target="linux-x64", version="1.1.0",
+                  sequence=5, autoMapFrom=str(seed), installer=str(installer))
+    for invalid in (dict(autoMapFrom=str(installer)), dict(fastCdc=True),
+                    dict(zstdPath="not-used"), dict(autoMapFrom=str(root / "missing"))):
+        configuration.write_text(json.dumps({**simple, **invalid}))
+        run("sign", configuration, data=feed, success=False)
+    configuration.write_text(json.dumps(simple))
+    stable = random.Random(79).randbytes(12 * 1024 * 1024)
+    seed.write_bytes(stable)
+    for name, contents in [("fastcdc", b"inserted" + stable), ("full", b"unrelated")]:
+        installer.write_bytes(contents)
+        result = run("sign", configuration, data=feed)
+        report = json.loads(result.stderr)
+        check(report["installerMap"] == name, f"Expected {name} map")
+        selected = json.loads(base64.b64decode(json.loads(result.stdout)["data"]))["installer"]
+        check(("fastcdc1" in selected) == (name == "fastcdc") and "blocks" not in selected,
+              "Signed map differs from planner")
+        check(str(seed).encode() not in result.stdout + result.stderr, "Exposed previous path")
+        check(report["plans"][name]["manifestBytes"] == len(result.stdout.strip()),
+              "Incorrect signed manifest size")
+        manifest = root / f"auto-{name}.json"
+        manifest.write_bytes(result.stdout)
+        run("verify", manifest, public)
     installer.write_bytes(b"z" * 60000)
 
     for case in ("compatible", "cheaper", "native"):

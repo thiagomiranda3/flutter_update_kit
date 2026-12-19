@@ -138,6 +138,26 @@ Compare the two JSON rows, including manifest size. A small source change
 can alter every compressed block. Measure finished packages before
 choosing fixed blocks or FastCDC. Nothing is installed or uploaded.
 
+### Choose a range map automatically
+
+Set `"autoMapFrom": "private/previous.exe"` beside `installer` in the
+JSON input to `build` or `sign`. Supply a different file from the new
+installer. Keep it outside the release directory. This option compares
+a complete download, aligned blocks and FastCDC for clients with that
+previous file. It leaves existing explicit map settings unchanged when
+omitted. Omit `fastCdc`, `zstdPath` and `aotBuild.previousInstaller` when
+using automatic selection.
+
+The publisher reports `installerMap` and `plans` as JSON on stderr. It
+ranks viable choices by estimated body bytes plus signed manifest size
+plus 16 KiB per request. The request penalty models latency and does
+not count toward transferred bytes. The manifest budget applies before
+selection and again after adding a code patch. An extra patch can push
+the final release over budget, in which case the complete installer is
+retained without a map. The optional AOT planner compares the chosen
+installer's body bytes against the patch size. Clients with a different
+baseline may see different savings.
+
 ## Build, inspect and promote
 
 ```sh

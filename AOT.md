@@ -440,7 +440,9 @@ For native changes the bundle planner attempts a signed code-only file.
 It retains the native delivery alone if the host changes or the patch would
 cost at least as much as the installer. Set `aotBuild.nativeBytes` to a
 smaller measured native download cost when there is a differential installer.
-For automatic comparison, set `aotBuild.previousInstaller` to the path
+For a [choice of installer maps](MIGRATION.md#choose-a-range-map-automatically),
+set `autoMapFrom` at the top level. To keep a specific map and measure
+its transfer for the AOT decision, set `aotBuild.previousInstaller` to the path
 of the exact previous installer or AppImage used as the seed by your
 clients. Keep it separate from the current installer and outside the
 release output. A missing seed or self-comparison stops the build.

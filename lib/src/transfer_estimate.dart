@@ -2,6 +2,10 @@
 // shares the downloader's range policy and never opens a network connection.
 part of 'core.dart';
 
+/// Estimated overhead per GET in equivalent bytes for comparing transfer
+/// strategies. Excluded from reported downloaded bytes.
+const transferRequestCost = 16 * 1024;
+
 /// Expected body bytes and GET count for one artifact, excluding retries
 /// and metadata. Differential includes resuming from a saved prefix.
 typedef TransferEstimate = ({int bytes, int requests, bool differential});
@@ -62,7 +66,7 @@ TransferEstimate _estimateChunks(
   }
   // Use the same 16 KiB request penalty for selection only. Never count
   // that penalty as transferred bytes.
-  if (bytes + requests * 16384 >= asset.size) return _fullTransfer(asset);
+  if (bytes + requests * transferRequestCost >= asset.size) return _fullTransfer(asset);
   return (bytes: bytes, requests: requests, differential: true);
 }
 

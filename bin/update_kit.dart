@@ -296,6 +296,20 @@ Future<void> main(List<String> args) async {
   }
   final config =
       jsonDecode(await File(args.last).readAsString()) as Map<String, dynamic>;
+  if (args.first != 'plan' && config['autoMapFrom'] != null) {
+    final previous = config['autoMapFrom'];
+    final installer = config['installer'];
+    if (previous is! String ||
+        installer is! String ||
+        config['fastCdc'] == true ||
+        config['zstdPath'] != null ||
+        config['aotBuild']?['previousInstaller'] != null ||
+        await FileSystemEntity.identical(previous, installer)) {
+      throw ArgumentError(
+        'autoMapFrom requires a separate installer and no other map strategy',
+      );
+    }
+  }
   if (args.first == 'sign') return _writeRelease(config, null);
 
   final next = Directory(config['next']);
@@ -377,7 +391,9 @@ Future<void> _writeRelease(
             zstdPath: field == 'installer' ? config['zstdPath'] : null,
             fastCdc: config['fastCdc'] == true && field == 'installer',
             differential:
-                config['differential'] == true && field == 'installer',
+                (config['differential'] == true ||
+                    config['autoMapFrom'] != null) &&
+                field == 'installer',
           );
   }
 
@@ -390,9 +406,9 @@ Future<void> _writeRelease(
     );
   }
   final key = await _signer(secrets.first);
-  final installer = await asset('installer');
+  var installer = await asset('installer');
   final module = await asset('module');
-  Release describe(Artifact? code) => Release(
+  Release describe(Artifact? code, {Artifact? candidate}) => Release(
     app: config['app'],
     channel: config['channel'],
     target: config['target'],
@@ -409,9 +425,21 @@ Future<void> _writeRelease(
     baseline: config['baseline'],
     module: module,
     aot: code,
-    installer: installer,
+    installer: candidate ?? installer,
     sparkle: config['sparkle'] ?? false,
   );
+  final manualPatch = await asset('aot');
+  TransferEstimate? automatic;
+  if (config['autoMapFrom'] case final String previous) {
+    final choice = await _chooseMap(
+      installer!,
+      File(config['installer']),
+      File(previous),
+      (asset) => describe(manualPatch, candidate: asset),
+    );
+    installer = choice.asset;
+    automatic = choice.estimate;
+  }
   if (build != null) {
     final runnerKey = await _signer(secrets.last);
     if ((await runnerKey.extractPublicKey()) ==
@@ -420,8 +448,8 @@ Future<void> _writeRelease(
     }
     if (config['module'] == null) {
       final nativeBytes = build['nativeBytes'] as int?;
-      var size = installer?.size;
-      TransferEstimate? estimate;
+      var size = automatic?.bytes ?? installer?.size;
+      TransferEstimate? estimate = automatic;
       if (build['previousInstaller'] case final String path) {
         if (installer == null) {
           throw ArgumentError('Expected a separate previous installer');
@@ -469,7 +497,7 @@ Future<void> _writeRelease(
       }
     }
   }
-  final release = describe(await asset('aot'));
+  final release = describe(manualPatch ?? await asset('aot'));
   final selected = _fit(release);
   final envelope = await selected.sign(key);
   if (output != null &&
@@ -484,4 +512,48 @@ Future<void> _writeRelease(
     await File(p.join(output.path, 'update.json'))
         .writeAsString(envelope, flush: true);
   }
+}
+
+// Compare only publishable descriptors. Use body bytes for the AOT decision
+// and include manifest size and request overhead when choosing a range map.
+Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
+  Artifact fixed,
+  File installer,
+  File seed,
+  Release Function(Artifact) describe,
+) async {
+  final chunks = await Artifact.fromFile(installer, fastCdc: true);
+  if (fixed.digest != chunks.digest || fixed.size != chunks.size) {
+    throw const FileSystemException('Installer changed during planning');
+  }
+  final full = Artifact(fixed.name, fixed.size, fixed.digest);
+  final plans = <String, Object>{};
+  int? best;
+  late ({Artifact asset, TransferEstimate estimate}) winner;
+  late String strategy;
+  for (final (name, asset) in [
+    ('full', full),
+    ('fixed', fixed),
+    if (chunks.chunks.isNotEmpty) ('fastcdc', chunks),
+  ]) {
+    final release = describe(asset);
+    final manifest = release.signedManifestBytes;
+    if (manifest > Release.maxManifestBytes) continue;
+    final estimate = await asset.estimateTransfer(reuseFrom: seed);
+    final cost =
+        estimate.bytes + estimate.requests * transferRequestCost + manifest;
+    plans[name] = {
+      'bodyBytes': estimate.bytes,
+      'requests': estimate.requests,
+      'manifestBytes': manifest,
+    };
+    if (best == null || cost < best) {
+      best = cost;
+      strategy = name;
+      winner = (asset: asset, estimate: estimate);
+    }
+  }
+  if (best == null) throw const FormatException('Manifest too large');
+  stderr.writeln(jsonEncode({'installerMap': strategy, 'plans': plans}));
+  return winner;
 }
