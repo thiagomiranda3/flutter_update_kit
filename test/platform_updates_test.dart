@@ -909,10 +909,20 @@ void main() {
       expect(find.text('Mais tarde'), findsNothing);
       final progress = find.byType(LinearProgressIndicator);
       expect(tester.widget<LinearProgressIndicator>(progress).value, isNull);
+      expect(find.textContaining('%'), findsNothing);
       driver.emit('downloading', 2, 5);
       await tester.pump();
       await tester.pump();
       expect(tester.widget<LinearProgressIndicator>(progress).value, 0.4);
+      expect(find.text('40%'), findsOneWidget);
+      expect(
+        tester.widget<LinearProgressIndicator>(progress).semanticsValue,
+        '40%',
+      );
+      driver.emit('downloading', 999, 1000);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('99%'), findsOneWidget);
       driver.emit('downloading', 9, 5);
       await tester.pump();
       await tester.pump();
@@ -953,6 +963,7 @@ void main() {
         final element = tester.element(find.text('Original'));
         await tester.pump();
         expect(find.text('Update 2'), findsOneWidget);
+        expect(find.semantics.byLabel('Original'), findsNothing);
         expect(find.text('Later'), mandatory ? findsNothing : findsOneWidget);
         await tester.tap(find.text('Update'));
         await tester.pump();
@@ -962,6 +973,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(driver.starts, 1);
         expect(tester.element(find.text('Original')), same(element));
+        expect(find.semantics.byLabel('Original'), findsOneWidget);
         expect(find.text('Update 2'), findsNothing);
       },
     );

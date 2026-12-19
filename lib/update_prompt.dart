@@ -310,12 +310,21 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         cancellable ||
         (offer?.phase == 'downloading' && offer?.resume != true) ||
         offer?.phase == 'installing';
+    final value = cancellable || offer?.phase == 'downloading'
+        ? _fraction
+        : null;
+    final percentage = value == null
+        ? null
+        : '${MaterialLocalizations.of(context).formatDecimal((100 * value).floor())}%';
     return PopScope(
       canPop: !required,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ExcludeFocus(excluding: visible, child: widget.child),
+          ExcludeSemantics(
+            excluding: visible,
+            child: ExcludeFocus(excluding: visible, child: widget.child),
+          ),
           if (visible) ...[
             ModalBarrier(
               dismissible: !required && !_busy,
@@ -331,13 +340,14 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(labels.inProgress),
+                          ExcludeSemantics(child: Text(labels.inProgress)),
                           LinearProgressIndicator(
                             semanticsLabel: labels.inProgress,
-                            value: cancellable || offer.phase == 'downloading'
-                                ? _fraction
-                                : null,
+                            semanticsValue: percentage,
+                            value: value,
                           ),
+                          if (percentage != null)
+                            ExcludeSemantics(child: Text(percentage)),
                         ],
                       )
                     : Text(
