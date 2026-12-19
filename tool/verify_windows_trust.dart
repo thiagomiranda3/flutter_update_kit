@@ -1,0 +1,84 @@
+// CI probe for Authenticode pinning and untrusted MSIX staging.
+// No executable is launched and no certificate or package is installed.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/preflight.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+Future<void> main(List<String> args) async {
+  if (!Platform.isWindows || args.length != 3) {
+    throw ArgumentError(
+      'Expected trusted EXE, certificate thumbprint and unsigned MSIX',
+    );
+  }
+  final trusted = File(args[0]);
+  final pin = args[1];
+  if (!await windowsDistributionTrust(trusted, pin.toLowerCase()) ||
+      await windowsDistributionTrust(trusted, '0' * 40)) {
+    throw StateError('Windows did not enforce the selected certificate');
+  }
+  final package = File(args[2]);
+  final root = await Directory.systemTemp.createTemp('kit msix ');
+  final key = await Ed25519().newKeyPair();
+  final envelope = await Release(
+    app: 'fixture',
+    channel: 'stable',
+    target: 'windows-x64',
+    version: '2.0.0',
+    sequence: 1,
+    installer: await Artifact.fromFile(package),
+  ).sign(key);
+  final client = MockClient(
+    (r) async => r.url.path == '/update.json'
+        ? http.Response(envelope, 200)
+        : http.Response.bytes(await package.readAsBytes(), 200),
+  );
+  bool? verdict;
+  final kit = UpdateKit(
+    app: 'fixture',
+    channel: 'stable',
+    target: 'windows-x64',
+    current: '1.0.0',
+    abi: 'installer',
+    feed: Uri.https('updates.invalid', '/update.json'),
+    storage: root,
+    publicKey: base64Encode((await key.extractPublicKey()).bytes),
+    freeBytes: availableBytes,
+    client: client,
+    installerTrust: (file) async {
+      verdict = await windowsDistributionTrust(file, pin);
+      return false; // Never delegate to Explorer even if this probe fails.
+    },
+  );
+  try {
+    final offer = (await kit.check())!;
+    await kit.download(offer);
+    final staged = (await kit.pendingInstaller())!;
+    if (!staged.installer!.name.endsWith('.msix')) {
+      throw StateError('Missing MSIX');
+    }
+    try {
+      await kit.launchInstaller(expected: staged);
+      throw StateError('Unexpected handoff');
+    } on FormatException {
+      if (verdict != false || kit.lastEvent?.phase != Phase.failed) {
+        throw StateError('Expected a native trust rejection');
+      }
+    }
+    await kit.discardStaged(staged);
+    if (await kit.pendingInstaller() != null) {
+      throw StateError('MSIX still staged');
+    }
+    stdout.writeln(
+      'Verified Authenticode pinning and blocked an unsigned MSIX before handoff',
+    );
+  } finally {
+    kit.dispose();
+    client.close();
+    await root.delete(recursive: true);
+  }
+}
