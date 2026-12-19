@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Release a cancelled AOT fallback immediately while a host prompt is
+  pending. Ignore late answers and errors from the old prompt.
+
 * Show localizable disk and network failures in UpdatePanel. Disable
   repeated checks during server cooldowns without issuing extra requests.
 

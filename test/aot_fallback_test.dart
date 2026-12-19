@@ -242,6 +242,38 @@ void main() {
     expect(approvals, hasLength(1));
   });
 
+  for (final mac in [false, true]) {
+    test('cancel releases a blocked fallback approval, mac=$mac', () async {
+      await start(mac: mac);
+      final entered = Completer<void>();
+      final answer = Completer<bool>();
+      approve = () {
+        entered.complete();
+        return answer.future;
+      };
+      final delivery = deliver();
+      await entered.future;
+      kit.cancel();
+      await expectLater(
+        delivery.timeout(const Duration(seconds: 2)),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      expect(kit.lastEvent!.phase, Phase.cancelled);
+      final replacement = await kit.check();
+      expect(replacement, isNotNull);
+      if (mac) {
+        answer.complete(true);
+      } else {
+        answer.completeError(StateError('Prompt no longer mounted'));
+      }
+      await Future<void>.delayed(Duration.zero);
+      expect(nativeCalls, 0);
+      expect(stageCalls, 0);
+      expect(hits, ['/feed', '/app.aot', '/feed', '/feed']);
+      expect(kit.lastEvent!.update, same(replacement));
+    });
+  }
+
   test(
     'cancel during consent cannot be cleared by a follow-up check',
     () async {

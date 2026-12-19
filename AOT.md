@@ -299,6 +299,12 @@ restart and confirm only after the new process is healthy.
 
 ### Recover a missing code patch on desktop
 
+While the fallback confirmation is open, `kit.cancel()` releases the
+operation with `RequestAbortedException` even if the host never returns
+a decision. Dismiss any dialog owned by your app. A late acceptance or
+error cannot revive the transfer or replace a newer check. Once a runner
+or native installer takes control, its own lifecycle applies.
+
 On the main branch, use `stageAotOrFallback` for an approved, newer offer
 with a patch. Keep the ordinary download scheduler disabled for this kit.
 In this macOS example the host supplies the confirmation dialogs and the

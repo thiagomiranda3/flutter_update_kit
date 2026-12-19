@@ -72,7 +72,9 @@ extension CodePushFeed on UpdateKit {
   /// space and runner errors propagate. The same signed release must still be
   /// eligible before and after approval. Keep callbacks independent of this
   /// kit, which is locked until completion. [onSparkle] owns native consent
-  /// and must still validate the build offered by the appcast.
+  /// and must still validate the build offered by the appcast. Cancelling
+  /// releases the kit while [approveFallback] is pending. The host owns
+  /// dismissing any open prompt. Late decisions are ignored.
   Future<AotDelivery> stageAotOrFallback(
     Update update, {
     required String runningVersion,
@@ -105,7 +107,17 @@ extension CodePushFeed on UpdateKit {
     if (native.kind == UpdateKind.sparkle && onSparkle == null) {
       throw StateError('Bind onSparkle for native fallback');
     }
-    final approved = await approveFallback(native, reason);
+    final abort = Completer<void>();
+    _requests.add(abort);
+    final bool approved;
+    try {
+      approved = await Future.any([
+        abort.future.then((_) => false),
+        Future<bool>.sync(() => approveFallback(native, reason)),
+      ]);
+    } finally {
+      _requests.remove(abort);
+    }
     _checkAotCancellation();
     if (!approved) return AotDelivery.declined;
     final fresh = await _refreshAot(update);
