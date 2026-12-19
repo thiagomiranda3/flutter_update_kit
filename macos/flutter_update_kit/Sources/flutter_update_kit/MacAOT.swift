@@ -66,7 +66,13 @@ public final class MacAOT {
         let patch = try decode(data, staged: false)
         let next = try state.staging(patch.sequence)
         try (patch.receipt + patch.executable).write(to: slot(patch.sequence), options: .atomic)
-        try save(next)
+        do {
+            try save(next)
+        } catch {
+            // This sequence is strictly newer than every retained selection.
+            try? files.removeItem(at: slot(patch.sequence))
+            throw error
+        }
         prune()
     }
 
@@ -80,7 +86,7 @@ public final class MacAOT {
         }
     }
 
-    private func load(_ sequence: UInt64) throws -> FlutterDartProject {
+    private func prepare(_ sequence: UInt64) throws -> Bundle {
         let bytes = try AOTPatch.read(slot(sequence), limit: AOTPatch.limit + AOTPatch.maxPrefix)
         let patch = try decode(bytes, staged: true)
         guard patch.sequence == sequence else { throw AOTError.corrupt }
@@ -88,6 +94,10 @@ public final class MacAOT {
         // resources and materialize only authenticated bytes on each boot.
         let copy = root.appendingPathComponent("launch-\(UUID().uuidString)/App.framework")
         try files.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: false)
+        var complete = false
+        defer {
+            if !complete { try? files.removeItem(at: copy.deletingLastPathComponent()) }
+        }
         try files.copyItem(at: framework, to: copy)
         let binary = copy.appendingPathComponent("Versions/A/App")
         try patch.executable.write(to: binary, options: .atomic)
@@ -99,6 +109,11 @@ public final class MacAOT {
               let bundle = Bundle(url: copy),
               bundle.executableURL?.resolvingSymlinksInPath() == binary.resolvingSymlinksInPath()
         else { throw AOTError.corrupt }
+        complete = true
+        return bundle
+    }
+
+    private func load(_ bundle: Bundle) throws -> FlutterDartProject {
         try bundle.loadAndReturnError()
         return FlutterDartProject(precompiledDartBundle: bundle)
     }
@@ -110,19 +125,26 @@ public final class MacAOT {
         }
         defer { prune() }
         if let candidate = state.pending {
-            // Consume before loading code. A crash leaves only the old
-            // confirmed slot selectable by the next process.
-            try save(state.consumingTrial())
             do {
-                let project = try load(candidate)
+                guard let bundle = try state.prepareTrial(candidate, prepare: {
+                    try prepare(candidate)
+                }, commit: save) else {
+                    NSLog("Update Kit deferred AOT preparation after a resource failure")
+                    return nil
+                }
+                let project = try load(bundle)
                 running = candidate
                 trial = candidate
                 return project
-            } catch { NSLog("Update Kit rejected AOT trial: %@", String(describing: error)) }
+            } catch {
+                // A failed journal write must prevent the handoff.
+                if state.pending != nil { throw error }
+                NSLog("Update Kit rejected AOT trial: %@", String(describing: error))
+            }
         }
         while let active = state.confirmed {
             do {
-                let project = try load(active)
+                let project = try load(prepare(active))
                 running = active
                 return project
             }

@@ -90,10 +90,12 @@ them in memory. Measure latency, memory and transfer size for each build.
 The loader checks the signature and base before decoding. It writes a
 receipt plus the reconstructed executable in Application Support, then
 atomically records the pending sequence. Only one process owns the store.
-At boot, it consumes the pending sequence before attempting to load it.
-It revalidates the signed receipt and executable, copies resources from
-the installed framework, verifies the reconstructed framework with macOS
-and asks Flutter to use that bundle. It never edits the installed app.
+At boot, it revalidates the signed receipt and executable, copies resources
+from the installed framework and verifies the reconstructed framework with
+macOS. Disk, memory or descriptor pressure during preparation leaves the
+pending patch available for a later launch. Invalid receipts consume their
+trial. The loader commits the journal before loading any candidate code
+and asking Flutter to use that bundle. It never edits the installed app.
 Each launch recreates a temporary framework. The next owner removes it.
 
 If the trial exits before confirmation, the next launch chooses the last

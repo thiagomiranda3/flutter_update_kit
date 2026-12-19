@@ -9,9 +9,7 @@ struct AOTLedger: Codable {
     var previous: UInt64?
 
     // Transient resource pressure is not evidence of a bad receipt.
-    // A failed trial is already consumed. Only keep a confirmed selection.
-    func recoveringConfirmed(_ number: UInt64, after error: Error) throws -> Self? {
-        guard confirmed == number, pending == nil else { throw AOTError.stale }
+    private static func resourceFailure(_ error: Error) -> Bool {
         var cause: NSError? = error as NSError
         let temporary = [ENOSPC, EDQUOT, ENOMEM, EMFILE, ENFILE, EBUSY, EAGAIN]
         // Foundation can wrap a POSIX error. Bound traversal of nested errors.
@@ -19,15 +17,37 @@ struct AOTLedger: Codable {
             guard let current = cause else { break }
             if current.domain == NSCocoaErrorDomain &&
                 current.code == CocoaError.fileWriteOutOfSpace.rawValue {
-                return nil
+                return true
             }
             if current.domain == NSPOSIXErrorDomain &&
                 temporary.contains(where: { Int($0) == current.code }) {
-                return nil
+                return true
             }
             cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
         }
-        return try withdrawing(number)
+        return false
+    }
+
+    func recoveringConfirmed(_ number: UInt64, after error: Error) throws -> Self? {
+        guard confirmed == number, pending == nil else { throw AOTError.stale }
+        return Self.resourceFailure(error) ? nil : try withdrawing(number)
+    }
+
+    // Preparation validates a candidate and materializes files without loading
+    // any executable code. Commit before handing the bundle to the loader.
+    func prepareTrial<T>(_ number: UInt64, prepare: () throws -> T,
+                         commit: (Self) throws -> Void) throws -> T? {
+        guard pending == number else { throw AOTError.stale }
+        let prepared: T
+        do {
+            prepared = try prepare()
+        } catch {
+            if Self.resourceFailure(error) { return nil }
+            try commit(consumingTrial())
+            throw error
+        }
+        try commit(consumingTrial())
+        return prepared
     }
 
     func validated() throws -> Self {

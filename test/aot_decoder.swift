@@ -27,9 +27,32 @@ struct DecoderProbe {
         let wrapped = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
                               userInfo: [NSUnderlyingErrorKey: POSIXError(.ENOSPC)])
         for failure: Error in [diskFull, wrapped, POSIXError(.ENOMEM)] {
+            let postponed: Int? = try waiting.prepareTrial(3, prepare: { throw failure },
+                commit: { _ in fatalError("Consumed trial during resource pressure") })
+            precondition(postponed == nil && waiting.pending == 3)
             let deferred = try next.recoveringConfirmed(4, after: failure)
             precondition(deferred == nil && next.confirmed == 4 && next.previous == 3)
         }
+        var order: [String] = []
+        let ready = try waiting.prepareTrial(3, prepare: {
+            order.append("prepare")
+            return 42
+        }, commit: { record in
+            precondition(record.pending == nil && record.confirmed == 2 && record.highest == 3)
+            order.append("commit")
+        })
+        precondition(ready == 42 && order == ["prepare", "commit"])
+        do {
+            _ = try waiting.prepareTrial(3, prepare: { 42 }, commit: { _ in throw diskFull })
+            fatalError("Exposed executable after failed journal commit")
+        } catch let error as CocoaError where error.code == .fileWriteOutOfSpace {}
+        var consumed = false
+        do {
+            let _: Int? = try waiting.prepareTrial(3, prepare: { throw AOTError.corrupt },
+                commit: { consumed = $0.pending == nil })
+            fatalError("Accepted corrupt trial")
+        } catch AOTError.corrupt {}
+        precondition(consumed)
         let damaged = try next.recoveringConfirmed(4, after: AOTError.corrupt)
         precondition(damaged?.confirmed == 3 && damaged?.highest == 4)
         let reverted = try next.withdrawing(4)
