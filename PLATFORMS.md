@@ -122,3 +122,15 @@ Keep the full checkout as the publisher. The export omits CLI executables,
 the planner, macOS publisher and interpreted modules. It retains the native
 plugins, store sessions, browser support, signed desktop feeds and overlays.
 Regenerate at each upgrade. Use a repository checkout for this export.
+
+### Desktop install checks
+
+The Windows and Linux adapter configured with `DesktopFeed` checks free
+space before download and handoff. Set `windowsThumbprint` on Windows to
+pin the publisher certificate in addition to the feed signature. The native
+check also requires a valid Authenticode result. Use `verifyInstaller` for
+an additional asynchronous host policy. It receives the absolute path of
+the staged file and must return true to proceed. A veto, failed check or
+cancellation aborts handoff. Installation rechecks the file against the
+signed descriptor after these callbacks. The low-level `UpdateKit` API
+accepts `freeBytes` and `installerTrust` directly for custom environments.

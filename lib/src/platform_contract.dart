@@ -91,6 +91,14 @@ class DesktopFeed {
   /// Called after a successful handoff.
   final Future<void> Function() quit;
 
+  /// Pinned Authenticode certificate thumbprint for Windows installers.
+  /// When provided, the native verifier must also accept the signature.
+  final String? windowsThumbprint;
+
+  /// Optional additional local trust policy. Receives the absolute path
+  /// of the staged installer. This runs before a final integrity check.
+  final Future<bool> Function(String path)? verifyInstaller;
+
   /// Pins the desktop feed and lifecycle callbacks.
   const DesktopFeed({
     required this.url,
@@ -101,6 +109,8 @@ class DesktopFeed {
     required this.prepareToQuit,
     required this.quit,
     this.channel = 'stable',
+    this.windowsThumbprint,
+    this.verifyInstaller,
   });
 }
 

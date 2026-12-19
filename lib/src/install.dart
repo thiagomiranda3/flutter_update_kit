@@ -45,6 +45,20 @@ extension DesktopInstallation on UpdateKit {
         await free(staged.file.parent) < staged.release.installer!.size) {
       throw const FileSystemException('Insufficient install space');
     }
+    // Preflight may wait for native policy UI or application callbacks.
+    // Discard a handoff superseded or cancelled during that time.
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+    if (free != null || trust != null) {
+      final current = await _installer();
+      _require(
+        current != null &&
+            current.file.path == staged.file.path &&
+            current.release.sequence == staged.release.sequence &&
+            _id(current.release) == _id(staged.release),
+        'Staged installer changed during preflight',
+      );
+    }
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
     _emit(Phase.installing, version: staged.release.version);
     final extension = p.extension(staged.file.path);
     if (Platform.isWindows &&
@@ -107,6 +121,7 @@ extension DesktopInstallation on UpdateKit {
           throw FileSystemException('Cannot make AppImage executable');
         }
         await current.copy(backup.path);
+        if (_closed || _cancelled) throw http.RequestAbortedException(feed);
         await replacement.rename(path);
         try {
           if (restart) {

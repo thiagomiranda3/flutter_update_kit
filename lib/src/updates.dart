@@ -676,7 +676,11 @@ class UpdateKit {
   }
 
   Future<bool> _valid(File file, Artifact asset) async {
-    if (!await file.exists() || await file.length() != asset.size) return false;
+    if (await FileSystemEntity.type(file.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await file.length() != asset.size) {
+      return false;
+    }
     final path = file.path;
     final digest = asset.digest;
     if (asset.size < 1024 * 1024) return _hashFile(path, digest);

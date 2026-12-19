@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../flutter_update_kit.dart';
 import '../macos.dart';
+import '../preflight.dart';
 import 'platform_contract.dart';
 import 'store_driver.dart';
 
@@ -31,6 +32,12 @@ PlatformDriver createDriver(
   if ((platform == 'linux' || platform == 'windows') &&
       desktop != null &&
       desktop.target.startsWith('$platform-')) {
+    if (desktop.windowsThumbprint case final thumbprint?) {
+      if (platform != 'windows' ||
+          !RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(thumbprint)) {
+        throw ArgumentError('Expected a Windows Authenticode thumbprint');
+      }
+    }
     return _Desktop(version, desktop);
   }
   throw UnsupportedError('Configure a matching signed feed for $platform');
@@ -49,6 +56,16 @@ class _Desktop extends PlatformDriver {
           storage: Directory(config.directory),
           publicKey: config.publicKey,
           feed: config.url,
+          freeBytes: availableBytes,
+          installerTrust: (file) async {
+            final thumbprint = config.windowsThumbprint;
+            if (thumbprint != null &&
+                !await windowsDistributionTrust(file, thumbprint)) {
+              return false;
+            }
+            return await config.verifyInstaller?.call(file.absolute.path) ??
+                true;
+          },
         ),
         prepareToQuit: config.prepareToQuit,
         quit: config.quit,

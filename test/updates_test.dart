@@ -629,6 +629,50 @@ void main() {
   );
 
   test(
+    'installer handoff rechecks bytes and cancellation after preflight',
+    () async {
+      await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');
+      var cancel = true;
+      late UpdateKit updater;
+      updater = UpdateKit(
+        app: 'demo',
+        target: 'windows-x64',
+        channel: 'stable',
+        abi: 'preflight',
+        current: '1.0.0',
+        storage: dir,
+        publicKey: public,
+        feed: Uri.https('example.org', '/update.json'),
+        installerTrust: (file) async {
+          if (cancel) {
+            updater.cancel();
+          } else {
+            final data = await file.readAsBytes();
+            data[0] ^= 1;
+            await file.writeAsBytes(data);
+          }
+          return true;
+        },
+        client: MockClient(
+          (r) async =>
+              http.Response.bytes(server[r.url.pathSegments.last]!, 200),
+        ),
+      );
+      addTearDown(updater.dispose);
+      await stage(updater);
+      await expectLater(
+        updater.launchInstaller(),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      expect(updater.lastEvent!.phase, Phase.cancelled);
+      cancel = false;
+      await expectLater(updater.launchInstaller(), throwsFormatException);
+      expect(updater.lastEvent!.phase, Phase.failed);
+      await expectLater(updater.pendingInstaller(), throwsFormatException);
+    },
+  );
+
+  test(
     'aggregate guard pauses unhealthy releases and rejects old signing keys',
     () async {
       await publish('1.2.0');
