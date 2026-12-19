@@ -43,8 +43,8 @@ before choosing same-offset XOR (v1), shifted XOR, relocated blocks or a compres
 code image (v2). None of these choices can replace native host changes.
 
 5. Fetch the patch as bounded bytes from a trusted location and call
-   `await MacAotUpdates.stage(bytes)`. The prototype leaves transport and
-   scheduling to the host. Choose an increasing sequence for each attempt,
+   `await MacAotUpdates.stage(bytes)`. The [signed feed](#opt-in-to-a-signed-release-feed) can handle transport.
+   The host controls scheduling. Choose an increasing sequence for each attempt,
    including retries. Close and reopen the app to try it.
 
 For a disposable sandboxed host, resolve the path to the app before
@@ -115,7 +115,9 @@ From the Getman dev checkout run
 The pilot uses disposable keys, loopback transport and an isolated sandbox.
 The test changes only Getman's version parser in a disposable checkout.
 It identifies the executing code from the prefixes the parser accepts.
-The release planner and public feeds do not select these patches yet.
+For distribution planning, see [signed feeds](#opt-in-to-a-signed-release-feed)
+and [the build configuration](#one-step-publishing-plan). The pilot stages
+the patch directly to isolate loader behavior from network transport.
 
 ## Experimental Windows and Linux code-only slots
 
