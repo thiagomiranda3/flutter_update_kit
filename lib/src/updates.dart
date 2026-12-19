@@ -252,9 +252,7 @@ class UpdateKit {
       return int.parse(raw);
     }
     final bucket = Random.secure().nextInt(100);
-    final pending = await File('${file.path}.tmp')
-        .writeAsString('$bucket', flush: true);
-    await pending.rename(file.path);
+    await _replaceLocal(file, File('${file.path}.tmp'), utf8.encode('$bucket'));
     return bucket;
   }
 
@@ -298,6 +296,7 @@ class UpdateKit {
     _cancelled = false;
     try {
       await _root.create(recursive: true);
+      await _requireDirectory(_root);
       return await body();
     } catch (e) {
       _emit(
@@ -423,20 +422,7 @@ class UpdateKit {
     _validateJournal(state);
     final bytes = utf8.encode(jsonEncode(state));
     _require(bytes.length <= _journalLimit, 'Oversized journal');
-    final staged = _file('state.tmp');
-    // An interrupted write leaves a disposable sibling. Never write through
-    // it, even if something replaced it with a link to a different file.
-    final type = await FileSystemEntity.type(staged.path, followLinks: false);
-    if (type != FileSystemEntityType.notFound) {
-      _require(
-        type == FileSystemEntityType.file,
-        'Invalid journal temporary file',
-      );
-      await staged.delete();
-    }
-    await staged.create(exclusive: true);
-    await staged.writeAsBytes(bytes, flush: true);
-    await staged.rename(_state.path);
+    await _replaceLocal(_state, _file('state.tmp'), bytes);
     // Only remove immutable objects after publishing the replacement journal.
     try {
       await for (final item in _root.list(followLinks: false)) {
@@ -484,9 +470,7 @@ class UpdateKit {
   Future<Release?> _policy() async => (await _readPolicy())?.release;
 
   Future<void> _storePolicy(String name, String wire) async {
-    final pending = await _file('$name.pending')
-        .writeAsString(wire, flush: true);
-    await pending.rename(_file(name).path);
+    await _replaceLocal(_file(name), _file('$name.pending'), utf8.encode(wire));
   }
 
   // The two signed copies normally have identical bytes. A crash may split
@@ -943,10 +927,11 @@ class UpdateKit {
       await _transfer(update, id, destination, reuseFrom);
     }
     if (_cancelled) throw http.RequestAbortedException(feed);
-    await (await _file('$id.tmp').writeAsString(
-      update._envelope,
-      flush: true,
-    )).rename(_file('$id.json').path);
+    await _replaceLocal(
+      _file('$id.json'),
+      _file('$id.tmp'),
+      utf8.encode(update._envelope),
+    );
     state.remove('pending');
     state.remove('installer');
     state['staged'] = release.version;

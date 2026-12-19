@@ -138,17 +138,22 @@ extension _Transfer on UpdateKit {
     Future<void> attempt() async {
       String? tag;
       var count = 0;
-      if (await partial.exists() &&
-          await marker.exists() &&
-          await marker.length() <= 520) {
-        final raw = await marker.readAsString();
-        tag = _validator({'etag': raw, 'last-modified': raw});
-        count = await partial.length();
+      final resumable = await _regularOrAbsent(partial);
+      final hasMarker = await _regularOrAbsent(marker);
+      if (resumable && hasMarker && await marker.length() <= 520) {
+        try {
+          final raw = utf8.decode(await marker.readAsBytes());
+          tag = _validator({'etag': raw, 'last-modified': raw});
+          count = await partial.length();
+        } on FormatException {
+          // A torn validator is a cache miss. Restart at byte zero.
+        }
       }
       if (tag == null || count <= 0 || count >= asset.size) {
         count = 0;
         tag = null;
         await erase();
+        await partial.create(exclusive: true);
       }
       final output = await partial.open(
         mode: count == 0 ? FileMode.write : FileMode.append,
@@ -206,6 +211,7 @@ extension _Transfer on UpdateKit {
             onHeaders: (headers) async {
               final validator = _validator(headers);
               if (validator != null) {
+                await marker.create(exclusive: true);
                 await marker.writeAsString(validator, flush: true);
               }
             },

@@ -711,6 +711,54 @@ void main() {
     },
   );
 
+  test('restart from zero after a truncated resume record', () async {
+    await publish('2.0.0');
+    final requests = <Map<String, String>>[];
+    final next = host(
+      retries: 0,
+      client: MockClient((r) async {
+        if (r.url.path.endsWith('.json')) {
+          return http.Response.bytes(server['update.json']!, 200);
+        }
+        requests.add(r.headers);
+        final data = server['main.evc']!;
+        return http.Response.bytes(
+          requests.length == 1 ? data.take(2).toList() : data,
+          200,
+          headers: {'etag': '"ok"'},
+        );
+      }),
+    );
+    final offer = (await next.check())!;
+    await expectLater(
+      next.download(offer),
+      throwsA(isA<http.ClientException>()),
+    );
+    final marker = dir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((f) => f.path.endsWith('.validator'));
+    await marker.writeAsBytes([0xff, 0xfe]);
+    await next.download(offer);
+    expect(requests.length, 2);
+    expect(requests.last.containsKey('range'), isFalse);
+    expect(await marker.exists(), isFalse);
+    expect(await boot(next), '2.0.0');
+  });
+
+  test('a linked storage namespace cannot redirect app writes', () async {
+    await kit.skip('1.1.0');
+    final from = dir.listSync().whereType<Directory>().single;
+    final retained = await from.rename('${dir.path}/retained');
+    final external = await dir.createTemp('unrelated');
+    final link = await Link(from.path).create(external.path);
+    await expectLater(kit.skip('1.2.0'), throwsA(isA<FileSystemException>()));
+    expect(await external.list().toList(), isEmpty);
+    await link.delete();
+    await retained.rename(from.path);
+    await kit.skip('1.3.0');
+  }, skip: Platform.isWindows);
+
   for (final changed in [true, false]) {
     test(
       'resumable download across restart, validator changed = $changed',
@@ -1048,7 +1096,7 @@ void main() {
     final unrelated = await File('${dir.path}/keep').writeAsString('preserve');
     final link = await Link('${file.parent.path}/state.tmp')
         .create(unrelated.path);
-    await expectLater(kit.skip('1.2.0'), throwsFormatException);
+    await expectLater(kit.skip('1.2.0'), throwsA(isA<FileSystemException>()));
     expect(await unrelated.readAsString(), 'preserve');
     expect(await file.readAsString(), valid);
     await link.delete();

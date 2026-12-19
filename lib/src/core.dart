@@ -18,6 +18,7 @@ import 'package:pub_semver/pub_semver.dart';
 
 import 'response_body.dart';
 
+part 'local_files.dart';
 part 'manifest.dart';
 part 'aot_feed.dart';
 part 'updates.dart';

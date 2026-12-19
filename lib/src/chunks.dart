@@ -136,6 +136,7 @@ extension _ChunkTransfer on UpdateKit {
     if (cacheBytes == 0) return {};
     final dir = _cache;
     if (!await dir.exists()) return {};
+    await _requireDirectory(dir);
     return {
       await for (final node in dir.list(followLinks: false))
         if (node is File && _digest.hasMatch(p.basename(node.path)))
@@ -191,8 +192,11 @@ extension _ChunkTransfer on UpdateKit {
         await input.setPosition(start);
         final bytes = await input.read(c.size);
         final temp = File(p.join(dir.path, '.${c.digest}.tmp'));
-        await temp.writeAsBytes(bytes, flush: true);
-        files[c.digest] = await temp.rename(p.join(dir.path, c.digest));
+        files[c.digest] = await _replaceLocal(
+          File(p.join(dir.path, c.digest)),
+          temp,
+          bytes,
+        );
         lengths[c.digest] = c.size;
         used += c.size;
         order.add(c.digest);
