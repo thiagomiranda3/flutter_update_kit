@@ -1,3 +1,17 @@
+## Unreleased
+
+* Add adaptive AOT transfer with relocated blocks, independent runner and
+  feed signing keys, measured native fallback and signed delivery checks.
+* Retain the last good macOS image, expose loader status and allow rollback.
+* Add offline recovery snapshots, explicit module rollback and staged
+  withdrawal. Check for revocation and changed bytes before confirmation.
+* Generate typed service adapters for named functions with per-method boot
+  probes, contract-aware planning and compiled fallback methods.
+* Pin user consent to a checked offer, recheck browser and Play versions,
+  and support localized prompts with Play progress and recovery after errors.
+* Add Windows certificate pinning and free space checks to DesktopFeed and
+  revalidate the installer after host callbacks.
+
 ## 0.3.0-dev.1
 
 Development preview. See MIGRATION.md before enabling automatic deployment.
