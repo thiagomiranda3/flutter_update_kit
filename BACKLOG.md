@@ -16,7 +16,11 @@ The Getman reference app lives on its dev branch.
   The [compiled Linux launcher](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50540448526/job/155946869538)
   also recovered after abrupt termination with a migrated copy and a
   truncated scratch journal. Both original and migrated data survived.
-- [ ] Test physical power loss and invalid distribution archives.
+- [x] Check malformed macOS ZIP layouts, changed appcast bytes, damaged
+  deltas and full archives. Rebuild a Flutter release with Sparkle using
+  disposable signing keys and verify its files, modes and signatures.
+- [ ] Test physical power loss and invalid production distribution packages
+  with the platform installers.
 
 ## 0.4 — Differential transfer
 
