@@ -163,6 +163,11 @@ Future<void> main(List<String> args) async {
     notes: config['notes'] ?? '',
     abi: config['abi'],
     mandatory: config['mandatory'] ?? false,
+    sequence: config['sequence'] ?? 0,
+    revoked: Set<String>.from(config['revoked'] ?? const []),
+    mandatoryAfter: config['mandatoryAfter'] == null
+        ? null
+        : DateTime.parse(config['mandatoryAfter']),
     baseline: config['baseline'],
     module: await asset('module'),
     installer: await asset('installer'),

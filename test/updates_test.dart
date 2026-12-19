@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/logic.dart';
@@ -499,6 +500,95 @@ void main() {
     expect(await logic.invoke<int>({'value': 0}, () => -1), -1);
     expect(logic.disabled, isTrue);
     expect(await logic.invoke<int>({'value': 3}, () => -2), -2);
+  });
+
+  test(
+    'signed release controls persist offline and disallow policy replay',
+    () async {
+      await publish('1.1.0');
+      final older = utf8.decode(server['update.json']!);
+      final first = await Release.verify(older, await key.extractPublicKey());
+      final promoted = first.promote(
+        toChannel: 'beta',
+        toVersion: '1.1.0',
+        nextSequence: 1,
+      );
+      expect(promoted.module?.digest, first.module?.digest);
+      await kit.skip('1.1.0');
+      Future<void> issue(
+        int seq, {
+        int rollout = 100,
+        Set<String> revoked = const {},
+      }) async {
+        final release = Release(
+          app: 'demo',
+          target: 'macos-arm64',
+          channel: 'stable',
+          abi: 'A',
+          version: '1.1.0',
+          module: first.module,
+          sequence: seq,
+          rollout: rollout,
+          revoked: revoked,
+          mandatoryAfter: rollout == 100 ? DateTime.utc(2020) : null,
+        );
+        server['update.json'] = utf8.encode(await release.sign(key));
+      }
+
+      await issue(1);
+      final stale = (await kit.check())!;
+      await issue(2, rollout: 0);
+      expect(await kit.check(), isNull);
+      await expectLater(kit.download(stale), throwsFormatException);
+      await issue(3);
+      await stage(kit);
+      expect(await boot(kit), '1.1.0');
+      await kit.confirm();
+      await issue(4, revoked: {'1.1.0'});
+      expect(await kit.check(), isNull);
+      expect(await boot(host()), isNull);
+      server['update.json'] = utf8.encode(older);
+      await expectLater(host().check(), throwsFormatException);
+      await issue(5);
+      await expectLater(kit.check(), throwsFormatException);
+    },
+  );
+
+  test('trusted public mirrors and redacted local diagnostics', () async {
+    await publish('1.1.0');
+    final calls = <String>[];
+    final updater = UpdateKit(
+      app: 'demo',
+      target: 'macos-arm64',
+      channel: 'stable',
+      abi: 'A',
+      current: '1.0.0',
+      storage: dir,
+      publicKey: public,
+      feed: Uri.https('primary.example', '/updates/update.json'),
+      mirrors: [Uri.https('backup.example', '/secondary/')],
+      client: MockClient((r) async {
+        calls.add(r.url.host);
+        if (r.url.host == 'primary.example') {
+          return http.Response('unavailable', 503);
+        }
+        expect(r.headers.containsKey('authorization'), isFalse);
+        return http.Response.bytes(server[r.url.pathSegments.last]!, 200);
+      }),
+    );
+    addTearDown(updater.dispose);
+    final diagnostics = UpdateDiagnostics(updater);
+    await stage(updater);
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, [
+      'primary.example',
+      'backup.example',
+      'primary.example',
+      'backup.example',
+    ]);
+    expect(diagnostics.exportJson(), isNot(contains('example')));
+    expect(diagnostics.snapshot().last['phase'], 'ready');
+    await diagnostics.close();
   });
 
   test('a hung EVC worker times out, recovers last good logic and unblocks the caller', () async {

@@ -1,5 +1,6 @@
 // Bounded diagnostics deliberately omit request paths, tokens and raw errors.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
@@ -28,5 +29,6 @@ class UpdateDiagnostics {
     });
   }
   List<Map<String, Object?>> snapshot() => List.unmodifiable(_entries);
+  String exportJson() => jsonEncode({'schema': 1, 'events': snapshot()});
   Future<void> close() => _listener.cancel();
 }

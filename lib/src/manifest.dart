@@ -131,6 +131,35 @@ class Release {
   final int rollout;
   final String? abi, baseline;
   final bool mandatory;
+  final DateTime? mandatoryAfter;
+  final int sequence;
+  final Set<String> revoked;
+
+  bool requiredAt(DateTime now) =>
+      mandatory || (mandatoryAfter != null && !now.isBefore(mandatoryAfter!));
+
+  Release promote({
+    required String toChannel,
+    required String toVersion,
+    required int nextSequence,
+    int rollout = 100,
+  }) => Release(
+    app: app,
+    channel: toChannel,
+    target: target,
+    version: toVersion,
+    notes: notes,
+    abi: abi,
+    baseline: baseline,
+    module: module,
+    installer: installer,
+    sparkle: sparkle,
+    sequence: nextSequence,
+    rollout: rollout,
+    mandatory: mandatory,
+    mandatoryAfter: mandatoryAfter,
+    revoked: revoked,
+  );
   final Artifact? module, installer;
   final bool sparkle;
 
@@ -144,15 +173,25 @@ class Release {
     this.abi,
     this.baseline,
     this.mandatory = false,
+    this.sequence = 0,
+    this.mandatoryAfter,
+    Set<String> revoked = const {},
     this.module,
     this.installer,
     this.sparkle = false,
-  }) {
+  }) : revoked = Set.unmodifiable(revoked) {
+    _require(
+      sequence >= 0 && (revoked.isEmpty || sequence > 0),
+      'Revocations need a signed sequence',
+    );
+    for (final version in revoked) {
+      _version(version);
+    }
     if (baseline != null) {
       _require(_version(baseline!) < _version(version), "Invalid baseline");
     }
     _require(
-      !mandatory || rollout == 100,
+      (!mandatory && mandatoryAfter == null) || rollout == 100,
       "Mandatory updates require full rollout",
     );
     final parsed = _version(version);
@@ -204,6 +243,9 @@ class Release {
         'abi': abi,
         'baseline': baseline,
         'mandatory': mandatory,
+        'sequence': sequence,
+        'mandatoryAfter': mandatoryAfter?.toUtc().toIso8601String(),
+        'revoked': revoked.toList()..sort(),
         'module': module,
         'installer': installer,
         'sparkle': sparkle,
@@ -247,6 +289,11 @@ class Release {
       abi: fields['abi'],
       baseline: fields['baseline'],
       mandatory: fields['mandatory'] ?? false,
+      sequence: fields['sequence'] ?? 0,
+      mandatoryAfter: fields['mandatoryAfter'] == null
+          ? null
+          : DateTime.parse(fields['mandatoryAfter']),
+      revoked: Set<String>.from(fields['revoked'] ?? const []),
       module: read('module'),
       installer: read('installer'),
       sparkle: fields['sparkle'],

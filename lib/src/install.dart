@@ -12,6 +12,7 @@ extension DesktopInstallation on UpdateKit {
     final id = state['installer'];
     if (id == null) return null;
     final release = await _cached(id);
+    if (!await _permitted(release, activating: true)) return null;
     final asset = release.installer!;
     final file = _file('$id${p.extension(asset.name)}');
     _require(

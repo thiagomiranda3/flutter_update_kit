@@ -32,6 +32,7 @@ typedef LoadedModule<T> = ({T value, String version, bool trial});
 class UpdateKit {
   final String app, channel, target, current, abi;
   final Uri feed;
+  final List<Uri> mirrors;
   final GitHubReleases? github;
   final Directory _root;
   final SimplePublicKey _key;
@@ -60,6 +61,7 @@ class UpdateKit {
     required this.current,
     required this.abi,
     Uri? feed,
+    List<Uri> mirrors = const [],
     this.github,
     required Directory storage,
     required String publicKey,
@@ -73,7 +75,8 @@ class UpdateKit {
     this.cacheBytes = 0,
     this.timeout = const Duration(seconds: 30),
     http.Client? client,
-  }) : feed =
+  }) : mirrors = List.unmodifiable(mirrors),
+       feed =
            feed ??
            github?._api ??
            (throw ArgumentError('Choose an HTTPS feed or GitHub Releases')),
@@ -108,6 +111,22 @@ class UpdateKit {
        _client = client ?? http.Client(),
        _ownsClient = client == null {
     _version(current);
+    _require(
+      mirrors.isEmpty ||
+          (github == null &&
+              accessToken == null &&
+              mirrors.length <= 4 &&
+              mirrors.every(
+                (url) =>
+                    url.scheme == 'https' &&
+                    url.host.isNotEmpty &&
+                    url.userInfo.isEmpty &&
+                    !url.hasQuery &&
+                    !url.hasFragment &&
+                    url.path.endsWith('/'),
+              )),
+      'Use trusted public HTTPS mirror directories',
+    );
     _require(
       _key.bytes.length == 32 &&
           _additional.length <= 4 &&
@@ -302,6 +321,51 @@ class UpdateKit {
       (r.baseline == null || r.baseline == current) &&
       r.module!.name.endsWith(overlays ? '.overlay' : '.evc');
 
+  Future<Release?> _policy() async {
+    final file = _file('policy.json');
+    if (!await file.exists()) return null;
+    _require(await file.length() <= _manifestLimit, 'Oversized policy');
+    final policy = await _authenticate(await file.readAsString());
+    _require(
+      policy.app == app && policy.target == target && policy.channel == channel,
+      'Wrong policy',
+    );
+    return policy;
+  }
+
+  Future<void> _rememberPolicy(Release release, String wire) async {
+    final old = await _policy();
+    if (old != null) {
+      _require(
+        release.sequence >= old.sequence &&
+            release.revoked.containsAll(old.revoked),
+        'Stale release policy',
+      );
+      if (release.sequence == old.sequence) {
+        _require(
+          wire == await _file('policy.json').readAsString(),
+          'Conflicting release policy',
+        );
+        return;
+      }
+    }
+    if (release.sequence > 0) {
+      final file = await _file('policy.pending')
+          .writeAsString(wire, flush: true);
+      await file.rename(_file('policy.json').path);
+    }
+  }
+
+  Future<bool> _permitted(Release release, {bool activating = false}) async {
+    final latest = await _policy();
+    if (latest == null) return true;
+    if (latest.revoked.contains(release.version)) return false;
+    return !activating ||
+        (latest.version == release.version &&
+            latest.sequence == release.sequence &&
+            await installationCohort() < latest.rollout);
+  }
+
   Future<Release> _verify(String envelope) async {
     final release = await _authenticate(envelope);
     _require(
@@ -365,12 +429,16 @@ class UpdateKit {
           release.target == target,
       'Wrong feed',
     );
+    await _rememberPolicy(release, envelope);
     final state = await _read();
     final kind = _select(release, state);
-    if (_version(release.version) <= _version(state['floor'] ?? current) ||
+    if (release.revoked.contains(release.version) ||
+        _version(release.version) <= _version(state['floor'] ?? current) ||
         _version(release.version) < _version(state['staged'] ?? current) ||
         await installationCohort() >= release.rollout ||
-        (!release.mandatory && !manual && state['skip'] == release.version) ||
+        (!release.requiredAt(DateTime.now()) &&
+            !manual &&
+            state['skip'] == release.version) ||
         kind == null) {
       _emit(Phase.current);
       return null;
@@ -387,6 +455,46 @@ class UpdateKit {
   });
 
   Future<void> _fetch(
+    Uri url,
+    int limit,
+    FutureOr<void> Function(List<int>) consume, {
+    int? offset,
+    int? size,
+    String? ifRange,
+    Future<void> Function(Map<String, String>)? onHeaders,
+  }) async {
+    var received = false;
+    for (final location in [
+      url,
+      for (final base in mirrors) base.resolve(url.pathSegments.last),
+    ]) {
+      try {
+        await _fetchOne(
+          location,
+          limit,
+          (bytes) {
+            received = true;
+            return consume(bytes);
+          },
+          offset: offset,
+          size: size,
+          ifRange: ifRange,
+          onHeaders: onHeaders,
+        );
+        return;
+      } catch (e) {
+        if (received ||
+            !_temporary(e) ||
+            _cancelled ||
+            mirrors.isEmpty ||
+            location == mirrors.last.resolve(url.pathSegments.last)) {
+          rethrow;
+        }
+      }
+    }
+  }
+
+  Future<void> _fetchOne(
     Uri url,
     int limit,
     FutureOr<void> Function(List<int>) consume, {
@@ -537,6 +645,7 @@ class UpdateKit {
       (github?._owns(update._directory, release.version) ??
               (update._directory == feed.resolve("."))) &&
           _select(release, state) == update.kind &&
+          await _permitted(release, activating: true) &&
           update.kind != UpdateKind.sparkle &&
           release.rollout > await installationCohort() &&
           _trial == null &&
@@ -591,6 +700,7 @@ class UpdateKit {
         final asset = release.module!;
         _require(
           _compatible(release) &&
+              await _permitted(release, activating: trial) &&
               (!trial ||
                   _version(release.version) >
                       _version(state['floor'] ?? current)),

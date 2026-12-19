@@ -44,11 +44,11 @@ The Getman reference app lives on its dev branch.
 
 ## 0.7 — Distribution and reliability
 
-- [ ] Stable, beta, alpha and nightly channels with promotion without recompilation.
+- [x] Stable, beta, alpha and nightly channels with promotion without recompilation.
 - [ ] Staged rollout, pause, revocation, mandatory deadlines and automatic health gates.
 - [ ] Public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted mirrors.
 - [ ] Signing key rotation and revocation, replay protection across restarts.
-- [ ] Redacted diagnostics export and tests for offline, cancellation and damage.
+- [x] Redacted diagnostics export and tests for offline, cancellation and damage.
 - [ ] Verify MSIX, DEB and RPM handoff with the OS on real desktop systems.
 
 ## 0.8 — Developer experience
@@ -59,7 +59,7 @@ The Getman reference app lives on its dev branch.
 
 ## 0.9 — Getman dev
 
-- [ ] Run the local kit against Getman without changing its production feed.
+- [x] Run the local kit against Getman without changing its production feed.
 - [ ] Test upgrades over multiple releases, preserving tabs and saved work.
 - [ ] Integrate the Windows and Linux signed feeds and ship an external launcher.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
