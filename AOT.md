@@ -507,3 +507,23 @@ The table uses the median of three warm starts per revision. Both patches
 targeted the same uncompressed 31,225,488-byte bundled image. These figures
 exclude the feed. Live bucket access, release signing and notarization
 remain separate validation steps.
+
+### Defer activation under disk pressure in Getman
+
+Getman dev `96a01116` with kit `cd50cd3` ran 21 times in a disposable
+macOS release sandbox. Three processes asked `MacAOT.start` for a
+`UInt64.max` reserve and checked the ledger before opening any user data.
+The other launches used 1 MiB. This exercises a denied preflight without
+filling a real disk or inducing a write failure.
+
+| Denied operation | Observed state while running bundled 301 | After lowering the reserve |
+|---|---|---|
+| Stage sequence 1 | Rejected with `insufficientSpace`, highest still 0 | The same patch staged successfully |
+| Try sequence 1 | Pending 1, no active trial | 302 started and the forced crash triggered recovery to 301 |
+| Load confirmed sequence 2 | Confirmed 2, highest 2 | 302 resumed without a new transfer |
+
+The other 18 launches included the forced crash and 17 rasterized frames.
+All 16 reopens with a frame preserved the saved request and draft, including
+recovery through 302 to 301 after editing both in 303. The final deep
+signature check passed. The two code revisions used patches of 2,264,053
+and 2,271,846 bytes against a bundled image of 31,225,488 bytes.
