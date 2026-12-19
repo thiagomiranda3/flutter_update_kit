@@ -31,12 +31,18 @@ Future<void> main() async {
     app: app,
     entry: entry,
     current: '1.0.0',
-    version: '1.0.1',
+    version: '2.0.0',
     signer: key,
     adaptive: true,
   );
   final staging = await Directory('build').absolute.createTemp('probe-');
+  final profiles = MigrationProfiles(
+    Directory(p.join(staging.path, 'profiles')),
+    freeBytes: availableBytes,
+    reserveBytes: 1024 * 1024,
+  );
   final supervisor = BundleSupervisor(
+    profiles: profiles,
     app: app,
     entry: entry,
     journal: File(p.join(staging.path, 'journal.json')),
@@ -52,7 +58,7 @@ Future<void> main() async {
     target: '$target-x64',
     channel: 'stable',
     abi: 'probe-v1',
-    version: '1.0.1',
+    version: '2.0.0',
     baseline: '1.0.0',
     sequence: 1,
     installer: Artifact(
@@ -152,5 +158,44 @@ Future<void> main() async {
   if (result != 42) throw StateError('Unexpected runner exit $result');
   stdout.writeln(
     '$target rendered the reconstructed AOT, ${patch.length} patch bytes',
+  );
+
+  await profiles.original.create(recursive: true);
+  final original = await File(p.join(profiles.original.path, 'request'))
+      .writeAsString('draft', flush: true);
+  final installed = BundleSlot(base, '1.0.0', signature);
+  Future<LaunchResult> launch(String action) => supervisor.run(
+    installed,
+    staged,
+    environment: {'KIT_PROFILE_ACTION': action},
+  );
+  final accepted = await launch('migrate');
+  if (accepted.rolledBack ||
+      accepted.exitCode != 0 ||
+      accepted.version != '2.0.0') {
+    throw StateError('Reconstructed Flutter runner did not confirm');
+  }
+  final journal = jsonDecode(await supervisor.journal.readAsString());
+  final saved = File(p.join(profiles.root.path, journal['profile'], 'request'));
+  if (await saved.readAsString() != 'draft-v2' ||
+      await original.readAsString() != 'draft') {
+    throw StateError('Incorrect profile selection after migration');
+  }
+  final preview = await supervisor.previewRollback(installed, staged);
+  if (!preview.restoresProfile || preview.rollbackVersion != '1.0.0') {
+    throw StateError('Missing signed recovery target');
+  }
+  final restored = await launch('fail');
+  final recovered = File(p.join(profiles.original.path, 'recovered'));
+  if (!restored.rolledBack ||
+      restored.version != '1.0.0' ||
+      restored.exitCode != 0 ||
+      await recovered.readAsString() != '1.0.0' ||
+      await original.readAsString() != 'draft' ||
+      await saved.readAsString() != 'new-edit') {
+    throw StateError('Flutter recovery lost the original or newer edit');
+  }
+  stdout.writeln(
+    '$target confirmed Flutter migration, recovered after exit 17 and retained both profiles',
   );
 }

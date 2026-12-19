@@ -86,7 +86,7 @@ jobs:
         if: matrix.platform == 'apk'
         working-directory: example/android
         run: ./gradlew :flutter_update_kit:testDebugUnitTest --tests dev.miranda.updatekit.PlayRequestsTest
-      - name: Reconstruct a signed AOT update and verify a rendered frame
+      - name: Reconstruct signed AOT and recover a Flutter profile after a failed restart
         if: matrix.platform == 'linux' || matrix.platform == 'windows'
         env:
           TARGET: ${{ matrix.platform }}
@@ -103,12 +103,14 @@ jobs:
             image=data/app.so
           fi
           mkdir -p build
-          cp -R "$bundle" build/probe-base
-          cp -R "$bundle" build/probe-next
           cp .github/probes/frame.dart example/lib/frame.dart
           (cd example && dart pub global run fvm:main flutter build "$TARGET" --release --target lib/frame.dart)
-          # Only the code image is replaceable. Preserve the original native shell.
-          cp "$bundle/$image" "build/probe-next/$image"
+          cp "$bundle/$image" build/next-image
+          (cd example && dart pub global run fvm:main flutter build "$TARGET" --release --target lib/frame.dart --dart-define=KIT_PACKAGE_VERSION=1.0.0)
+          # Reuse both releases for the private Linux package upgrade below.
+          cp -R "$bundle" build/probe-base
+          cp -R "$bundle" build/probe-next
+          cp build/next-image "build/probe-next/$image"
           "${display[@]}" dart pub global run fvm:main dart run .github/probes/runner.dart
       - name: Upgrade installed Flutter DEB and RPM releases and verify their first frames
         if: matrix.platform == 'linux'
@@ -116,5 +118,4 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -e
-          (cd example && dart pub global run fvm:main flutter build linux --release --target lib/frame.dart --dart-define=KIT_PACKAGE_VERSION=1.0.0)
           dbus-run-session -- xvfb-run -a python3 tool/verify_linux_packages.py --global-fvm --flutter
