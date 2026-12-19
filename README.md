@@ -404,6 +404,8 @@ confirmed upgrade records the required pair.
 * Supply a short-lived read-only credential callback via accessToken for a
   private GitHub release or same-origin HTTPS feed. Private custom feeds must
   serve files directly. GitHub CDN redirects are followed without credentials.
+  Use a nonempty token with visible ASCII characters. The kit strips
+  provider and transport error details for authenticated requests.
   Never ship a permanent repository token in a client.
 * For [private bucket downloads](MIGRATION.md#private-bucket-downloads),
   use `presign` with a trusted gateway. This works with `UpdateKit` and

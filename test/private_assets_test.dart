@@ -36,7 +36,7 @@ void main() {
 
   UpdateKit host(
     Uri feed,
-    Future<Uri> Function(Uri, Map<String, String>) signer, {
+    Future<Uri> Function(Uri, Map<String, String>)? signer, {
     http.Client? client,
     List<Uri> mirrors = const [],
     Future<String> Function()? accessToken,
@@ -185,6 +185,54 @@ void main() {
     await expectLater(invalid.check(), throwsA(isA<HttpException>()));
     expect(invalid.lastEvent!.error.toString(), isNot(contains('secret')));
   });
+
+  for (final failure in ['callback', 'invalid', 'headers', 'body', 'timeout']) {
+    test('bearer errors are redacted during $failure', () async {
+      const secret = 'private-token';
+      final seen = <String?>[];
+      final kit = host(
+        feeds.first,
+        null,
+        accessToken: () async => switch (failure) {
+          'callback' => throw StateError(secret),
+          'timeout' => throw TimeoutException(secret),
+          'invalid' => '$secret\x00',
+          _ => secret,
+        },
+        client: MockClient.streaming((request, _) async {
+          final header = request.headers['authorization'];
+          seen.add(header);
+          if (failure == 'headers') throw ArgumentError(header);
+          return http.StreamedResponse(
+            Stream.error(http.ClientException('failed: $header')),
+            200,
+          );
+        }),
+      );
+      final category = switch (failure) {
+        'body' => isA<http.ClientException>(),
+        'invalid' => isA<FormatException>(),
+        'timeout' => isA<TimeoutException>(),
+        _ => isA<HttpException>(),
+      };
+      await expectLater(
+        kit.check(),
+        throwsA(
+          allOf(
+            category,
+            predicate<Object>((e) => !e.toString().contains(secret)),
+          ),
+        ),
+      );
+      expect(
+        seen,
+        failure == 'headers' || failure == 'body'
+            ? ['Bearer $secret']
+            : isEmpty,
+      );
+      expect(kit.lastEvent!.error.toString(), isNot(contains(secret)));
+    });
+  }
 
   test('cancellation wins while the gateway is issuing its URL', () async {
     final started = Completer<void>();

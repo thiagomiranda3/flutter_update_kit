@@ -836,13 +836,18 @@ class UpdateKit {
       if (token != null) {
         _require(url.origin == feed.origin, 'Invalid authentication scope');
         request.followRedirects = false;
-        final value = await Future.any<String>([
-          token(),
-          abort.future.then((_) => throw http.RequestAbortedException(url)),
-        ]).timeout(timeout);
+        final String value;
+        try {
+          value = await Future.any<String>([
+            token(),
+            abort.future.then((_) => throw http.RequestAbortedException(url)),
+          ]).timeout(timeout);
+        } on Object catch (error) {
+          _assetError(error, url);
+        }
         if (abort.isCompleted) throw http.RequestAbortedException(url);
         _require(
-          value.isNotEmpty && !value.contains(RegExp(r'\s')),
+          value.isNotEmpty && !value.contains(RegExp(r'[^!-~]')),
           'Invalid access token',
         );
         request.headers['Authorization'] = 'Bearer $value';
@@ -872,14 +877,15 @@ class UpdateKit {
       ) async {
         try {
           return await send(request);
-        } on Exception catch (error) {
+        } on Object catch (error) {
           _assetError(error, url);
         }
       }
 
-      var response = signer == null
-          ? await send(request)
-          : await sendPrivate(request);
+      final authenticated = signer != null || token != null;
+      var response = authenticated
+          ? await sendPrivate(request)
+          : await send(request);
       final redirected =
           token != null && githubAsset && response.statusCode == 302;
       if (redirected) {
@@ -942,7 +948,7 @@ class UpdateKit {
         rethrow;
       }
       int count = 0;
-      final body = redirected || signer != null
+      final body = authenticated
           ? response.stream.handleError((Object e) => _assetError(e, url))
           : response.stream;
       await consumeBody(body, url, abort, (chunk) {

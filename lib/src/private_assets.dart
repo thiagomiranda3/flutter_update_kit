@@ -42,8 +42,8 @@ extension _PrivateAssets on UpdateKit {
   }
 }
 
-// A temporary CDN URL can authorize a private download. Keep the original
-// object location and error category, never the redirect or adapter message.
+// Credential providers and transports may include private headers or
+// temporary URLs in errors. Retain only the public object and category.
 Never _assetError(Object error, Uri origin) {
   if (error is http.RequestAbortedException) {
     throw http.RequestAbortedException(origin);

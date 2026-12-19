@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Add desktop schedule controls and wait for automatic downloads before
+  starting a new check interval. Filter user cancellations from onError.
+* Redact bearer-provider and authenticated transport failures.
+
 * Verify large cached modules and decode large resource overlays off the
   UI isolate. Preserve pending trials on cancellation and keep malformed
   resource content out of error messages.
