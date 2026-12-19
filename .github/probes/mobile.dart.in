@@ -1,0 +1,159 @@
+// Device-only checks. Exercise the real plugin channel without opening a store.
+// The metadata server, overlay signing key and writable profile are disposable.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/overlay.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:integration_test/integration_test.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('store channel belongs to the installed mobile host', (
+    tester,
+  ) async {
+    expect(Platform.isAndroid || Platform.isIOS, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    const channel = MethodChannel('flutter_update_kit/store');
+    await channel.invokeMethod<void>('cancelOpen', {'request': 101});
+    if (Platform.isAndroid) {
+      // The emulator has no Play account or eligible store installation.
+      final updates = PlatformUpdates(version: '1.0.0');
+      addTearDown(updates.dispose);
+      try {
+        expect(await updates.check(), isNull);
+      } on PlatformException catch (error) {
+        expect(error.code, anyOf('play', 'unknown'));
+      }
+      expect(updates.available, isNull);
+      return;
+    }
+    final identity = (await channel.invokeMapMethod<String, String>(
+      'identity',
+    ))!;
+    expect(identity['bundle'], isNotEmpty);
+    expect(identity['systemVersion'], isNotEmpty);
+    final client = MockClient((req) async {
+      expect(req.url.host, 'itunes.apple.com');
+      expect(req.url.queryParameters['bundleId'], identity['bundle']);
+      expect(req.url.queryParameters['country'], 'br');
+      return http.Response(
+        jsonEncode({
+          'results': [
+            {
+              'kind': 'software',
+              'bundleId': identity['bundle'],
+              'trackId': 42,
+              'minimumOsVersion': identity['systemVersion'],
+              'version': '9.0.0',
+            },
+          ],
+        }),
+        200,
+      );
+    });
+    final updates = http.runWithClient(
+      () => PlatformUpdates(version: '1.0.0', country: 'BR'),
+      () => client,
+    );
+    addTearDown(updates.dispose);
+    expect((await updates.check())?.version, '9.0.0');
+  });
+
+  testWidgets(
+    'signed data renders, confirms and recovers after an interrupted trial',
+    (tester) async {
+      final root = await Directory.systemTemp.createTemp('mobile-probe-');
+      addTearDown(() => root.delete(recursive: true));
+      final signer = await Ed25519().newKeyPair();
+      final public = base64Encode((await signer.extractPublicKey()).bytes);
+      const path = 'assets/pt.arb';
+      const keys = {path};
+      var revision = 1;
+      var online = true;
+      final client = MockClient((req) async {
+        expect(online, isTrue);
+        final bytes = utf8.encode(
+          jsonEncode({
+            path: base64Encode(
+              utf8.encode(jsonEncode({'title': 'Revisão $revision'})),
+            ),
+          }),
+        );
+        if (req.url.path == '/labels.overlay')
+          return http.Response.bytes(bytes, 200);
+        expect(req.url.path, '/feed.json');
+        final wire = await Release(
+          app: 'mobile',
+          channel: 'stable',
+          target: Platform.operatingSystem,
+          version: '1.$revision.0',
+          baseline: '1.0.0',
+          sequence: revision,
+          abi: 'labels-v1',
+          module: Artifact(
+            'labels.overlay',
+            bytes.length,
+            sha256.convert(bytes).toString(),
+          ),
+        ).sign(signer);
+        return http.Response(wire, 200);
+      });
+      addTearDown(client.close);
+      UpdateKit open({bool overlays = true}) => UpdateKit(
+        app: 'mobile',
+        target: Platform.operatingSystem,
+        channel: 'stable',
+        current: '1.0.0',
+        abi: 'labels-v1',
+        storage: root,
+        publicKey: public,
+        feed: Uri.https('updates.invalid', '/feed.json'),
+        overlays: overlays,
+        client: client,
+      );
+      expect(() => open(overlays: false), throwsUnsupportedError);
+      Future<void> render(
+        UpdateKit kit,
+        int expected, {
+        required bool trial,
+      }) async {
+        final loaded = (await kit.bootAssets(allowed: keys))!;
+        expect(loaded.trial, trial);
+        final text = (await loaded.value.translations(path, {
+          'title',
+        }))['title']!;
+        await tester.pumpWidget(
+          Directionality(textDirection: TextDirection.ltr, child: Text(text)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Revisão $expected'), findsOneWidget);
+      }
+
+      final kit = open();
+      try {
+        await kit.download((await kit.check())!);
+        await render(kit, 1, trial: true);
+        await kit.confirm();
+        revision++;
+        await kit.download((await kit.check())!);
+        await render(kit, 2, trial: true);
+      } finally {
+        kit.dispose();
+      }
+      online = false;
+      final reopened = open();
+      addTearDown(reopened.dispose);
+      await render(reopened, 1, trial: false);
+    },
+  );
+}

@@ -1,0 +1,103 @@
+name: Mobile device checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/mobile.yml
+      - .github/probes/mobile.dart.in
+      - android/src/main/**
+      - ios/**
+      - lib/src/store_driver.dart
+      - lib/overlay.dart
+permissions:
+  contents: read
+jobs:
+  device:
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: ios
+          - os: ubuntu-latest
+            target: android
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        with:
+          sdk: '3.14.0'
+      - name: Prepare a generated mobile host with the real Flutter plugin
+        run: |
+          set -euo pipefail
+          dart pub global activate fvm 4.3.2
+          dart pub global run fvm:main install
+          cd example
+          dart pub global run fvm:main flutter create --platforms="$TARGET" --project-name update_kit_example .
+          mkdir -p integration_test
+          cp ../.github/probes/mobile.dart.in integration_test/mobile_test.dart
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('pubspec.yaml')
+          p.write_text(p.read_text().replace('dev_dependencies:\n', 'dev_dependencies:\n  integration_test:\n    sdk: flutter\n'))
+          PY
+          dart pub global run fvm:main flutter pub get
+          dart pub global run fvm:main dart analyze --fatal-infos integration_test
+      - name: Verify the Swift channel and overlay recovery on an iPhone simulator
+        if: matrix.target == 'ios'
+        working-directory: example
+        run: |
+          set -euo pipefail
+          xcrun simctl list devices available --json > "$RUNNER_TEMP/devices.json"
+          python3 - "$RUNNER_TEMP/devices.json" > "$RUNNER_TEMP/udid" <<'PY'
+          import sys, json
+          devices = json.load(open(sys.argv[1]))['devices']
+          phones = [d for runtime, group in devices.items() if '.iOS-' in runtime
+                    for d in group if d['name'].startswith('iPhone') and d['state'] == 'Shutdown']
+          if not phones:
+              raise RuntimeError('Missing iPhone simulator')
+          print(phones[-1]['udid'])
+          PY
+          id=$(cat "$RUNNER_TEMP/udid")
+          xcrun simctl boot "$id"
+          trap 'xcrun simctl shutdown "$id" || true' EXIT
+          xcrun simctl bootstatus "$id" -b
+          dart pub global run fvm:main flutter test --no-pub -d "$id" integration_test/mobile_test.dart -r expanded
+      - name: Prepare Android NDK
+        if: matrix.target == 'android'
+        run: bash .github/probes/android_ndk.sh
+      - name: Verify the Kotlin channel and overlay recovery on an Android emulator
+        if: matrix.target == 'android'
+        working-directory: example
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install emulator platform-tools "$image"
+          echo no | avdmanager create avd -n kit_test -k "$image"
+          # Grant this disposable runner user access only to its KVM device.
+          if [[ ! -w /dev/kvm ]]; then
+            if ! command -v setfacl >/dev/null; then sudo apt-get update && sudo apt-get install -y acl; fi
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          fi
+          adb start-server
+          emulator -avd kit_test -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          trap 'adb -s emulator-5554 emu kill || true' EXIT
+          for attempt in {1..120}; do
+            if ! kill -0 "$pid" 2>/dev/null; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            state=$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [[ "$state" == 1 ]]; then break; fi
+            sleep 2
+          done
+          if [[ "$state" != 1 ]]; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+          dart pub global run fvm:main flutter test --no-pub -d emulator-5554 integration_test/mobile_test.dart -r expanded

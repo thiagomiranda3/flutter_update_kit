@@ -320,6 +320,20 @@ the current release, an older release, dismissing the sheet, offline
 startup and store unavailability. The host can require an update in its
 own interface. Apple controls installation and approval.
 
+## Check the native mobile bridge
+
+The **Mobile device checks** workflow builds a disposable Flutter host on
+an iPhone simulator and Android emulator. The test uses the registered
+native channel. On iOS the real bundle and OS identity drive a simulated
+storefront lookup. On Android the test accepts a missing Play installation
+or an empty result. It never requests an installation or opens a store.
+
+Both devices render a signed translation, confirm it, then render another
+trial and reopen the client offline without confirming. The original
+translation must return. This tests a client restart inside one app
+process. Test real installation and device interruptions separately with
+eligible store accounts and physical devices.
+
 ## Data overlays on mobile
 
 Use `bootAssets` to read resources. Calling a bytecode, service or screen
