@@ -86,8 +86,9 @@ Future<Uint8List> buildMacAotPatch({
           File(p.join(base.path, name)),
           File(p.join(next.path, name)),
           runner: runner,
-        ))
+        )) {
           continue;
+        }
       }
       throw FormatException('Use a native update. Changed host file: $name');
     }
