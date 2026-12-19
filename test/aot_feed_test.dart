@@ -118,6 +118,99 @@ void main() {
       isTrue,
     );
   });
+  for (final changed in [false, true]) {
+    test(
+      'AOT resumption budgets only missing bytes until the validator changes: $changed',
+      () async {
+        final requests = <String?>[];
+        final prefix = bytes.length ~/ 2;
+        final public = base64Encode((await signer.extractPublicKey()).bytes);
+        UpdateKit session() {
+          final adapter = MockClient((request) async {
+            if (request.url.path == '/update.json') {
+              return http.Response(wire, 200);
+            }
+            requests.add(request.headers['range']);
+            if (requests.length == 1) {
+              return http.Response.bytes(
+                bytes.sublist(0, prefix),
+                200,
+                headers: {'etag': '"v1"'},
+              );
+            }
+            expect(request.headers['if-range'], '"v1"');
+            if (changed) {
+              return http.Response.bytes(bytes, 200, headers: {'etag': '"v2"'});
+            }
+            return http.Response.bytes(
+              bytes.sublist(prefix),
+              206,
+              headers: {
+                'etag': '"v1"',
+                'content-range':
+                    'bytes $prefix-${bytes.length - 1}/${bytes.length}',
+              },
+            );
+          });
+          return UpdateKit(
+            app: 'demo',
+            channel: 'stable',
+            target: 'macos-arm64',
+            current: '1.0.0',
+            abi: 'runner-2',
+            storage: root,
+            publicKey: public,
+            feed: Uri.https('example.org', '/update.json'),
+            client: adapter,
+            retries: 0,
+            cohort: 0,
+            reserveBytes: 4096,
+            freeBytes: (_) async => free,
+          );
+        }
+
+        var stages = 0;
+        Future<bool> transfer(UpdateKit adapter) async => adapter.stageAot(
+          (await adapter.check())!,
+          runningVersion: '1.0.0',
+          stage: (data) async {
+            expect(data, bytes);
+            stages++;
+          },
+        );
+        final first = session();
+        await expectLater(
+          transfer(first),
+          throwsA(isA<http.ClientException>()),
+        );
+        first.dispose();
+        final second = session();
+        addTearDown(second.dispose);
+        free -= prefix + 1;
+        await expectLater(
+          transfer(second),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(requests, [null]);
+        expect((await second.downloadCacheUsage()).temporaryFiles, 2);
+        free++;
+        if (changed) {
+          await expectLater(
+            transfer(second),
+            throwsA(isA<FileSystemException>()),
+          );
+          expect(stages, 0);
+        } else {
+          expect(await transfer(second), isTrue);
+          expect(stages, 1);
+          expect(second.lastEvent!.transferred, bytes.length - prefix);
+        }
+        expect(requests, [null, 'bytes=$prefix-${bytes.length - 1}']);
+        expect((await second.downloadCacheUsage()).temporaryFiles, 0);
+      },
+    );
+  }
+
   test('a stricter host refuses a carried AOT offer before handoff', () async {
     final offer = (await client.check())!;
     final guarded = UpdateKit(

@@ -170,9 +170,6 @@ extension CodePushFeed on UpdateKit {
     await _checkAotSelection(update, release);
     if (!compatible) return AotFallbackReason.incompatible;
     final patch = release.aot!;
-    if (freeBytes != null && await _budget(_root) < patch.size) {
-      throw const FileSystemException('Insufficient AOT download space');
-    }
     final id = 'aot-${patch.digest}';
     final file = _file('$id.aot');
     try {

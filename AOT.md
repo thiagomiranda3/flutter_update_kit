@@ -218,6 +218,13 @@ For Linux and Windows the callback should call `stageRunnerPatch` with the
 pinned supervisor key and `offer.release.version`, then register the
 verified candidate with the launcher. Keep the base immutable.
 
+After a transport interruption, a saved prefix with a valid validator can
+resume on the next attempt. With `freeBytes` configured, the download
+preflight counts the missing bytes and the configured reserve. A server
+that rejects the range or a reconstruction that fails verification forces
+a new full-size space check. The separate staging volume still needs enough
+room for its own copy.
+
 The signed descriptor requires a positive policy sequence, ABI, exact
 baseline and a bounded `.aot` file. The client enforces the transfer length
 and rechecks the digest and local policy before handing bytes to the

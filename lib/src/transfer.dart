@@ -178,8 +178,9 @@ extension _Transfer on UpdateKit {
     var preservePrefix = false;
 
     Future<void> checkSpace(int prefix) async {
-      // AOT has an independent preflight before it enters the transfer.
-      if (alternate != null || freeBytes == null) return;
+      // Use the selected artifact, including a code-only alternative.
+      // A rejected If-Range or bad reconstruction needs a full preflight.
+      if (freeBytes == null) return;
       preservePrefix = prefix > 0;
       if (await _budget(_root) < asset.size - prefix) {
         throw const FileSystemException('Insufficient download space');
