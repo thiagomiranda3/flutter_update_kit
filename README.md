@@ -1,15 +1,74 @@
 # Flutter Update Kit
 
-See the [migration and deployment guide](MIGRATION.md) for the development checkout and the [roadmap](BACKLOG.md) for outstanding verification. The published 0.2.0-dev.1 API predates these additions.
+[![pub package](https://img.shields.io/pub/v/flutter_update_kit?include_prereleases)](https://pub.dev/packages/flutter_update_kit)
+[![pub points](https://img.shields.io/pub/points/flutter_update_kit)](https://pub.dev/packages/flutter_update_kit/score)
+[![Platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/workflows/platforms.yml/badge.svg)](https://github.com/thiagomiranda3/flutter_update_kit/actions/workflows/platforms.yml)
+[![License MIT](https://img.shields.io/badge/license-MIT-176b56)](LICENSE)
 
-Experimental desktop updater for direct distribution. The release planner supports two paths. A separate [macOS AOT experiment](AOT.md) can deliver compiled Dart code at the next launch.
+Check for Flutter updates with one API. Let users review a release, save
+their work and approve installation or reload. Keep your own desktop feed
+and signing keys. Mobile apps use the official stores for code delivery.
+
+**0.3.0-dev.1 is a preview.** See [migration](MIGRATION.md),
+[platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart)
+and [release readiness](BACKLOG.md).
+
+<img src="doc/available.png" width="310" alt="Example offering version 1.1.0 with release notes"> <img src="doc/current.png" width="310" alt="Example showing the installed version after a simulated update">
+
+| Platform | Release check | User-approved action |
+|---|---|---|
+| Android | Google Play eligibility, priority and version code | Flexible download, immediate flow, resume or complete |
+| iOS | App Store lookup by installed bundle ID and country | StoreKit product sheet with App Store fallback |
+| Web | Same-origin Flutter version.json, including numeric builds | Reload the current page after saving |
+| macOS | Sparkle appcast and its signature policy | Native update dialog and installation |
+| Windows | Signed HTTPS installer manifest | EXE or MSIX handoff |
+| Linux | Signed HTTPS installer manifest | AppImage replacement or DEB/RPM handoff |
+
+## Start with one session
+
+```yaml
+dependencies:
+  flutter_update_kit: 0.3.0-dev.1
+```
+
+```dart
+import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/update_prompt.dart';
+
+// Construct after Flutter binding initialization. Retain for the app lifetime.
+final updates = PlatformUpdates(version: '1.0.0+1', country: 'BR');
+
+// In a MaterialApp page, check on mount and when the app resumes.
+UpdatePrompt(
+  updates: updates,
+  beforeApply: saveDraftAndApprove,
+  require: (offer) => offer.priority >= 5,
+  child: const HomePage(),
+);
+```
+
+Set the installed version at build time. Choose the correct App Store
+country for your audience. Windows and Linux require a **DesktopFeed**,
+and macOS needs a Sparkle configuration. Call `updates.dispose()` at
+shutdown. To build a custom UI, use `await updates.check()`, display the
+returned offer and call `await updates.apply()` on approval. A successful
+handoff means that the platform accepted the request. Recheck on resume.
+
+The [example](example/lib/main.dart) defaults to a local simulation. The
+[offline desktop example](example/lib/offline.dart) signs and applies
+a theme overlay while retaining a draft. Use the [runtime export](PLATFORMS.md#runtime-only-dependency)
+to omit the compiler and evaluators. The full package includes the publisher CLI.
+
+## Desktop distribution
+
+The release planner supports two paths. A separate [macOS AOT experiment](AOT.md) can deliver compiled Dart code at the next launch.
 
 * Ship a complete desktop build when changing native dependencies, the engine or compiled application code. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.
 * Ship a smaller signed Dart bytecode module for a feature the host exposes. The host can remount it immediately or activate it on next launch. An unconfirmed trial rolls back on the next boot. If both saved copies fail verification, the host uses its embedded UI.
 
 This is a developer preview. The two paths share release selection, while Sparkle has its own signed feed and trust configuration. There is no arbitrary Flutter AOT hot reload. Native plugins and unsupported Dart or Flutter APIs require a full build. Only run modules from publishers you trust. Signatures authenticate the publisher, they do not isolate malicious code or prevent a hang in the interpreter.
 
-## Client
+## Low-level desktop client
 
 Use Flutter 3.50.3 via FVM. Add this repository as a Git dependency named `flutter_update_kit` and pin a reviewed commit. Use Swift Package Manager for macOS. Import `package:flutter_update_kit/flutter_update_kit.dart` on desktop, `package:flutter_update_kit/eval.dart` for interpreted widgets and `package:flutter_update_kit/macos.dart` for Sparkle.
 
@@ -70,7 +129,7 @@ await updater.quitAndInstall();
 
 - Concurrent calls to `checkForUpdates`, `downloadUpdate` and `quitAndInstall` share the in-flight operation. If automatic downloads are disabled, call `downloadUpdate()` after the user accepts. `kit.schedule` is a separate low-level timer. Use only one scheduler.
 - Windows and Linux apps can call `onExitRequested()` from their final exit guard after all other vetoes. Return its boolean as the exit decision. It never requests a second quit. A veto leaves the artifact staged. All handlers should be idempotent. macOS installation runs through Sparkle below. A module uses `boot`, `confirm` or `reject` instead of an installer.
-- Windows defaults to interactive installation. Select `WindowsInstaller.inno` for an Inno Setup package that explicitly supports the custom `/RELAUNCH` flag (see `tool/probe.iss`), or `WindowsInstaller.nsis` for a compatible NSIS package (`tool/probe.nsi`). Only choose an unattended mode with prior user consent. The test installers run per-user. The host chooses this profile, never a field from the feed. Administrative installs, Windows publisher identity checks and MSIX are outside this adapter.
+- Windows defaults to interactive installation. Select `WindowsInstaller.inno` for an Inno Setup package that explicitly supports the custom `/RELAUNCH` flag (see `tool/probe.iss`), or `WindowsInstaller.nsis` for a compatible NSIS package (`tool/probe.nsi`). Only choose an unattended mode with prior user consent. The test installers run per-user. The host chooses this profile, never a field from the feed. Use the host trust callback for Windows publisher checks. MSIX is handed to the system installer.
 - The client retries transient failures twice by default. Configure `retries` from 0 to 5. Interrupted transfers with strong ETags or Last-Modified dates resume with Range and If-Range, including across process restarts. Invalid range responses trigger a fresh download. Cancellation discards partial data. Integrity failures never activate a payload. Progress exposes assembled `received`, expected `total`, network `transferred` and average `bytesPerSecond`. Block indexing and hashing of large files run on worker isolates.
 
 ### Isolated logic updates

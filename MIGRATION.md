@@ -1,4 +1,4 @@
-# Moving from 0.2.0-dev.1 to the development checkout
+# Moving from 0.2.0-dev.1 to 0.3.0-dev.1
 
 Start with a test channel, two disposable installations and a fresh signing
 key. Keep a bundled screen and a recoverable user profile. Run the example's
@@ -12,10 +12,18 @@ fvm flutter pub get
 For the interactive demo, copy the repository to a scratch directory and run
 `fvm flutter create --platforms=macos,windows,linux --project-name update_kit_example .`
 inside the example directory. Keep its existing lib/main.dart and pubspec.yaml.
-Run `fvm flutter run -d macos` or select your desktop. Type into the form, check
+Run `fvm flutter run -d macos -t lib/offline.dart` or select your desktop. Type into the form, check
 for updates, download the signed overlay and apply it. The app changes the
 title and the theme without replacing your draft. The demo generates a fixture
 key at runtime. Only embed the public key in a real client.
+
+## Platform clients
+
+Use [platform_updates.dart](lib/platform_updates.dart) for Google Play,
+the App Store, web or a unified desktop UI. Keep the existing desktop
+imports for advanced installer control. Mobile UpdateKit instances require
+data overlays. Bytecode and code-only executable updates are desktop
+experiments. See [platform configuration](PLATFORMS.md).
 
 ## Client
 

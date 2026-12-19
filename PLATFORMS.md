@@ -1,0 +1,124 @@
+# Platform setup and testing
+
+Use the pinned SDK with FVM. From a scratch checkout, run the following
+in the example directory. Generate only the platforms needed on your host.
+
+```sh
+fvm flutter create --platforms=android,ios,web,macos,linux,windows --project-name update_kit_example .
+fvm flutter run -d chrome
+```
+
+The default demo simulates consent without contacting a store. Add
+`--dart-define=LIVE_UPDATES=true` to select the installed platform's backend.
+Always pass the version being built in `--dart-define=APP_VERSION=1.0.0+1`.
+The platform-specific checks below need a real, configured host. Use
+`PlatformUpdates.check()` for manual checks. Call `apply()` from a user
+action, and dispose the session at shutdown.
+
+## Android
+
+The plugin uses the Kotlin Android library template for Flutter 3.50,
+minimum API 24 and Play In-App Updates 2.1.0. Configure the package ID,
+signing key and Play test track for the host app. Use two releases with
+increasing version codes and a test account eligible for the higher one.
+Follow [Google's internal app sharing procedure](https://developer.android.com/guide/playcore/in-app-updates/test).
+
+```dart
+final offer = await updates.check();
+if (offer != null && await userAccepts(offer)) {
+  await updates.apply(immediate: offer.resume || offer.priority >= 5 && offer.immediate);
+}
+```
+
+The flexible flow allows use during download. Listen to `updates.progress`
+and recheck on a ready event or on resume. Apply a ready offer after the
+user approves restart. Interrupted immediate flows have `resume == true`.
+Observe cancellation, unavailable modes, configuration changes and a
+failed transfer. A sideloaded build may have no Play entitlement. Android
+versions are Play version codes. Never infer a marketing version from them.
+
+## iPhone and iPad
+
+Use iOS 15 or later with Swift Package Manager or CocoaPods. Use the bundle
+ID of an app listed in the desired country. Pass a two-letter country code
+to the session. The default is US. The sample selects BR unless overridden
+with `--dart-define=COUNTRY=US`. Lookup compares the installed short version
+to the App Store listing, not TestFlight build numbers. Missing products
+and network failures are reported as errors. The matching numeric product
+ID opens StoreKit. If loading fails, the host opens the App Store URL.
+
+Verify with a listed app in the intended storefront on an iPhone. Test
+the current release, an older release, dismissing the sheet, offline
+startup and store unavailability. The host can require an update in its
+own interface. Apple controls installation and approval.
+
+## Data overlays on mobile
+
+Use a separate signed UpdateKit feed with `overlays: true`, an explicit ABI,
+a baseline and a dedicated application support directory. Use only approved
+keys and validate payloads before confirming a trial. Example validation
+for host-defined feature configuration follows.
+
+```dart
+final loaded = await kit.bootAssets(
+  allowed: {'assets/flags.json'},
+  validate: (bundle) async {
+    final flags = await bundle.flags('assets/flags.json', {'compactToolbar'});
+    applyExistingToolbarPreference(flags['compactToolbar'] ?? false);
+  },
+);
+if (loaded?.trial == true) await kit.confirm();
+```
+
+Use the same pattern with translations, images and theme tokens. Keep
+settings within the existing reviewed feature set. Do not deliver new
+executable functionality through this channel. See the
+[App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
+and [Google Play policy](https://support.google.com/googleplay/android-developer/answer/9888379).
+
+## Web
+
+Serve the generated Flutter output over HTTPS. Keep version.json, index.html
+and bootstrap scripts fresh and deploy assets atomically. Do not serve stale
+metadata through a service worker. The client checks relative to the HTML
+base URL with a unique query parameter. Only the current page is reloaded.
+For example, deploy 1.0.0+1, leave the tab open, deploy 1.0.0+2 and run
+a check. Verify one reload after approval and no offer after the new boot.
+
+## Desktop
+
+Use the Sparkle setup in the README on macOS. For Windows and Linux,
+supply the following argument to PlatformUpdates.
+
+```dart
+desktop: DesktopFeed(
+  url: Uri.https('updates.example.org', '/desktop/stable.json'),
+  publicKey: embeddedPublicKey,
+  app: 'com.example.demo',
+  target: 'linux-x64', // or windows-x64
+  directory: applicationSupportPath,
+  prepareToQuit: flushAndApprove,
+  quit: closeApplication,
+),
+```
+
+Provide the same settings to the live example with the FEED, PUBLIC_KEY,
+APP_ID, TARGET and STORAGE Dart defines. Only use an app-private directory.
+The standard flow stages a signed installer before requesting quit. Use
+the low-level desktop API for custom trust checks and installer profiles.
+Run AppImage upgrades from an actual writable AppImage. Use the [AOT
+guide](AOT.md) separately for experimental code-only patches.
+
+## Runtime-only dependency
+
+From the repository root, generate a private local plugin in a new directory.
+
+```sh
+fvm dart run tool/export_runtime.dart ../kit_runtime
+```
+
+Point the application's flutter_update_kit path dependency to that directory.
+Keep the full checkout as the publisher. The export omits CLI executables,
+the planner, macOS publisher and interpreted modules. It retains the native
+plugins, store sessions, browser support, signed desktop feeds and overlays.
+Regenerate at each upgrade. Use a repository checkout for this export.

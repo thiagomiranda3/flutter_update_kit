@@ -2,6 +2,10 @@
 
 Development preview. See MIGRATION.md before enabling automatic deployment.
 
+* Add PlatformUpdates and UpdatePrompt with Kotlin Play In-App Updates,
+  Swift StoreKit, same-origin browser reloads and desktop handoff.
+* Add typed data-only flags, a runtime export and a six-platform example.
+* Package verified code-only slots for Windows and Linux experiments.
 * Pilot stock-engine macOS AOT patches with an offline signer, opt-in runner,
   pre-launch verification, health confirmation and offline rollback.
 * Add external supervised launch, profile copies and startup probation.
