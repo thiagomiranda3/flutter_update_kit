@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Expose previous installer reuse, FastCDC cache size and trusted HTTPS
+  mirrors on `DesktopFeed`. Retry a damaged partial or reconstructed
+  download once from byte zero and verify the complete file again.
+
 * Expire stalled Play metadata requests after 30 seconds and keep StoreKit
   presentation tied to the original controller, window and scene.
 

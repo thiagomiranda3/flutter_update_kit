@@ -64,7 +64,24 @@ A host with custom UI can check `updates.canCancelDownload`, call
 `apply`. Listen to `updates.progress` for `downloading` and `staged`.
 Staging confirms the download. The application can still veto shutdown.
 
-For an authenticated feed, mirrors or differential transfer, create an
+For a public HTTPS feed, pass these options directly to `DesktopFeed`.
+Use the host's own previous installer or AppImage path. Never take local
+paths from release metadata.
+
+```dart
+previousInstaller: previousInstaller.absolute.path,
+cacheBytes: 64 * 1024 * 1024,
+mirrors: [Uri.https('cdn.example.org', '/desktop/stable/')],
+```
+
+Publish signed block maps or FastCDC chunks for reuse. The optional disk
+cache holds FastCDC chunks across installed versions. Its default budget
+is zero. Mirror directories must serve the same signed files by basename.
+Only temporary transport failures use mirrors. An invalid signature stops
+the check. The live example accepts `PREVIOUS_INSTALLER` and
+`UPDATE_CACHE_BYTES` as additional Dart defines.
+
+For an authenticated feed or custom transport settings, create an
 `UpdateKit` for installers and dedicate it to one session. Supply your own
 free space and trust callbacks for this custom configuration.
 

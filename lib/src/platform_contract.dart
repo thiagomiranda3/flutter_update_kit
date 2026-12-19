@@ -126,6 +126,16 @@ class DesktopFeed {
   /// Called after a successful handoff.
   final Future<void> Function() quit;
 
+  /// Absolute path to a previous installer or AppImage used for local reuse.
+  /// Only matching blocks contribute to a signed transfer.
+  final String? previousInstaller;
+
+  /// Disk budget for verified FastCDC chunks across upgrades. Zero disables it.
+  final int cacheBytes;
+
+  /// Public HTTPS fallback directories. The signed feed remains authoritative.
+  final List<Uri> mirrors;
+
   /// Check the signed feed before transfer and again at installer handoff.
   /// Set to false to permit installation using the last verified local policy.
   final bool recheckInstallers;
@@ -148,6 +158,9 @@ class DesktopFeed {
     required this.prepareToQuit,
     required this.quit,
     this.channel = 'stable',
+    this.previousInstaller,
+    this.cacheBytes = 0,
+    this.mirrors = const [],
     this.windowsThumbprint,
     this.recheckInstallers = true,
     this.verifyInstaller,

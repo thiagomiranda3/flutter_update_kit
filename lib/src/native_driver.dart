@@ -1,6 +1,8 @@
 // Native dispatch for the common Flutter interface.
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../flutter_update_kit.dart';
 import '../preflight.dart';
 import 'installer_driver.dart';
@@ -32,41 +34,51 @@ PlatformDriver createDriver(
   if ((platform == 'linux' || platform == 'windows') &&
       desktop != null &&
       desktop.target.startsWith('$platform-')) {
-    if (desktop.windowsThumbprint case final thumbprint?) {
-      if (platform != 'windows' ||
-          !RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(thumbprint)) {
-        throw ArgumentError('Expected a Windows Authenticode thumbprint');
-      }
-    }
-    final config = desktop;
-    return InstallerDriver(
-      AutoUpdater(
-        UpdateKit(
-          app: config.app,
-          channel: config.channel,
-          target: config.target,
-          current: version,
-          abi: 'installer-only',
-          storage: Directory(config.directory),
-          publicKey: config.publicKey,
-          feed: config.url,
-          freeBytes: availableBytes,
-          recheckInstallers: config.recheckInstallers,
-          installerTrust: (file) async {
-            final thumbprint = config.windowsThumbprint;
-            if (thumbprint != null &&
-                !await windowsDistributionTrust(file, thumbprint)) {
-              return false;
-            }
-            return await config.verifyInstaller?.call(file.absolute.path) ??
-                true;
-          },
-        ),
-        prepareToQuit: config.prepareToQuit,
-        quit: config.quit,
-        autoDownload: false,
-      ),
-    );
+    return createInstallerDriver(version, desktop);
   }
   throw UnsupportedError('Configure a matching signed feed for $platform');
+}
+
+/// Builds the signed installer adapter after native platform selection.
+InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
+  final path = config.previousInstaller;
+  if (path != null && !p.isAbsolute(path)) {
+    throw ArgumentError('Expected an absolute previous installer path');
+  }
+  if (config.windowsThumbprint case final thumbprint?) {
+    if (!config.target.startsWith('windows-') ||
+        !RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(thumbprint)) {
+      throw ArgumentError('Expected a Windows Authenticode thumbprint');
+    }
+  }
+  return InstallerDriver(
+    AutoUpdater(
+      UpdateKit(
+        app: config.app,
+        channel: config.channel,
+        target: config.target,
+        current: version,
+        abi: 'installer-only',
+        storage: Directory(config.directory),
+        publicKey: config.publicKey,
+        feed: config.url,
+        cacheBytes: config.cacheBytes,
+        mirrors: config.mirrors,
+        freeBytes: availableBytes,
+        recheckInstallers: config.recheckInstallers,
+        installerTrust: (file) async {
+          final thumbprint = config.windowsThumbprint;
+          if (thumbprint != null &&
+              !await windowsDistributionTrust(file, thumbprint)) {
+            return false;
+          }
+          return await config.verifyInstaller?.call(file.absolute.path) ?? true;
+        },
+      ),
+      prepareToQuit: config.prepareToQuit,
+      quit: config.quit,
+      autoDownload: false,
+    ),
+    reuseFrom: path == null ? null : File(path),
+  );
 }

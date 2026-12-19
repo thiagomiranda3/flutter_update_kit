@@ -65,6 +65,7 @@ class _ConsoleState extends State<Console> {
   void initState() {
     super.initState();
     const feed = String.fromEnvironment('FEED');
+    const previous = String.fromEnvironment('PREVIOUS_INSTALLER');
     updates = live
         ? PlatformUpdates(
             version: installed,
@@ -80,6 +81,8 @@ class _ConsoleState extends State<Console> {
                     publicKey: const String.fromEnvironment('PUBLIC_KEY'),
                     directory: const String.fromEnvironment('STORAGE'),
                     target: const String.fromEnvironment('TARGET'),
+                    previousInstaller: previous.isEmpty ? null : previous,
+                    cacheBytes: const int.fromEnvironment('UPDATE_CACHE_BYTES'),
                     prepareToQuit: () async => true,
                     quit: () async {
                       await WidgetsBinding.instance.exitApplication(
