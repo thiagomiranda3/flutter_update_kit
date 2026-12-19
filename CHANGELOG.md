@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Restore the restart action after checking an intact staged installer.
+  Revalidate the exact signed release and recover from a damaged payload.
+
 * Verify Sparkle ZIP layouts, build identity, permissions and signed feed
   requirements. Check code signatures again after reconstructing a delta
   during macOS packaging.

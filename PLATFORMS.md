@@ -73,6 +73,13 @@ default desktop driver checks the signed feed again and refuses a changed
 offer. The server may require a full transfer. Resuming after an app restart
 requires a new check. A matching partial file and validator restore the
 resume action. Stored bytes remain untrusted until verification finishes.
+For a complete staged installer, the same check compares the signed
+release and verifies the file. A match produces `offer.phase == 'ready'`
+and a restart action. The low-level check keeps the `available` event
+and marks `update.installerReady`. A changed descriptor or damaged file
+returns to download approval. Restart still requires saving, verifying
+the staged installer and passing the configured handoff checks.
+
 Play, StoreKit, Sparkle and browser reloads retain
 their own controls.
 

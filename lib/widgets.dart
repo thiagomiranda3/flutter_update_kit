@@ -165,7 +165,6 @@ class _UpdatePanelState extends State<UpdatePanel> {
     final updater = widget.updater;
     final downloading =
         event?.phase == Phase.downloading || event?.phase == Phase.retrying;
-    final ready = event?.phase == Phase.ready;
     final offer = event?.update;
     final paused =
         (event?.error is DownloadPaused || event?.phase == Phase.available) &&
@@ -173,11 +172,13 @@ class _UpdatePanelState extends State<UpdatePanel> {
     final percentage = event != null && event.total > 0
         ? '${MaterialLocalizations.of(context).formatDecimal(event.received * 100 ~/ event.total)}%'
         : null;
-    final stagedAot = ready && offer?.stagedAot == true;
     final available =
         event?.phase == Phase.available &&
         offer != null &&
         identical(offer, updater.available);
+    final ready =
+        event?.phase == Phase.ready || (available && offer.installerReady);
+    final stagedAot = ready && offer?.stagedAot == true;
     final notes =
         (offer ?? (downloading ? updater.available : null))?.release.notes ??
         '';
@@ -211,7 +212,13 @@ class _UpdatePanelState extends State<UpdatePanel> {
           child: Text(
             [
               if (event?.version != null) event!.version!,
-              _label(paused ? 'Paused' : event?.phase.name ?? 'idle'),
+              _label(
+                paused
+                    ? 'Paused'
+                    : ready
+                    ? 'ready'
+                    : event?.phase.name ?? 'idle',
+              ),
             ].join(' · '),
           ),
         ),

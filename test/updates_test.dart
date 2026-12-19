@@ -659,6 +659,25 @@ void main() {
         await stage(k);
         final fresh = host(abi: 'B', target: target);
         expect((await fresh.pendingInstaller())!.version, '2.0.0');
+        var approvals = 0;
+        final updater = AutoUpdater(
+          fresh,
+          autoDownload: false,
+          prepareToQuit: () async {
+            approvals++;
+            return false;
+          },
+          quit: () async => fail('Unexpected quit'),
+        );
+        final session = PlatformUpdates.withDriver(InstallerDriver(updater));
+        addTearDown(session.dispose);
+        hits.clear();
+        final offer = (await session.check())!;
+        expect(offer.phase, 'ready');
+        expect(updater.available!.installerReady, isTrue);
+        expect(await session.apply(expected: offer), isFalse);
+        expect(approvals, 1);
+        expect(hits, ['update.json']);
         expect(
           events.map((e) => e.phase),
           containsAllInOrder([
@@ -676,6 +695,18 @@ void main() {
             )
             .writeAsBytes([1, 2, 4]);
         await expectLater(fresh.pendingInstaller(), throwsFormatException);
+        await expectLater(
+          session.apply(expected: offer),
+          throwsFormatException,
+        );
+        expect(approvals, 1);
+        expect((await session.check())?.phase, 'idle');
+        expect(updater.available!.installerReady, isFalse);
+        expect(await session.apply(), isFalse);
+        expect(hits.last, 'setup.$ext');
+        expect((await session.check())?.phase, 'ready');
+        await publish('2.0.0', target: target, installer: 'revised.$ext');
+        expect((await session.check())?.phase, 'idle');
       },
     );
   }

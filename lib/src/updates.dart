@@ -738,7 +738,10 @@ class UpdateKit {
   Future<Update?> check({bool manual = false}) =>
       _run(() => _check(manual: manual));
 
-  Future<Update?> _check({required bool manual}) async {
+  Future<Update?> _check({
+    required bool manual,
+    bool restoreInstaller = true,
+  }) async {
     _emit(Phase.checking);
     final source = await _locate();
     if (source == null) {
@@ -775,16 +778,30 @@ class UpdateKit {
       _emit(Phase.current);
       return null;
     }
+    var ready = false;
+    if (restoreInstaller &&
+        kind == UpdateKind.installer &&
+        state['installer'] == _id(release)) {
+      try {
+        final staged = await _installer();
+        ready = staged != null && staged.release._sameRelease(release);
+      } on FormatException {
+        // A damaged staged installer may be replaced after fresh consent.
+      } on FileSystemException {
+        // A local read failure cannot establish that an installer is ready.
+      }
+    }
     final update = Update._(
       release,
       kind,
       envelope,
       source.url.resolve("."),
       source.assets,
+      installerReady: ready,
     );
     var saved = 0;
     final artifact = update.artifact;
-    if (artifact != null && kind != UpdateKind.sparkle) {
+    if (!ready && artifact != null && kind != UpdateKind.sparkle) {
       final id = _id(release);
       try {
         final record = await _resumeRecord(
@@ -1119,7 +1136,7 @@ class UpdateKit {
   });
 
   Future<Update> _recheckInstaller(Release expected) async {
-    final refreshed = await _check(manual: true);
+    final refreshed = await _check(manual: true, restoreInstaller: false);
     if (_cancelled || _closed) throw http.RequestAbortedException(feed);
     if (refreshed == null ||
         refreshed.kind != UpdateKind.installer ||

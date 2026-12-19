@@ -304,6 +304,12 @@ void main() {
     await tester.tap(find.text('Resume download'));
     await waitFor('Restart and install');
     expect(ranges, [null, 'bytes=2-4']);
+    await tester.runAsync(() async {
+      await updater.checkForUpdates();
+    });
+    await tester.pump();
+    expect(find.text('Restart and install'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
     expect(find.text('Update failed'), findsNothing);
   });
 

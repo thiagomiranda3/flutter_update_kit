@@ -81,6 +81,7 @@ class InstallerDriver extends PlatformDriver implements PausableDownload {
     return _checked = PlatformOffer(
       r.version,
       notes: r.notes,
+      phase: value.installerReady ? 'ready' : 'idle',
       mandatory: r.requiredAt(DateTime.now()),
     );
   }
@@ -92,6 +93,9 @@ class InstallerDriver extends PlatformDriver implements PausableDownload {
         !identical(_checked, offer) ||
         !identical(_updater.available, approved)) {
       throw StateError('Stale installer');
+    }
+    if (approved.installerReady) {
+      return _updater.quitAndInstall(expected: approved.release);
     }
     _downloading = true;
     _cancelled = false;

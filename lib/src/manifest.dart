@@ -575,6 +575,10 @@ class Update {
   /// True only on the ready event after successful code-only staging.
   /// [kind] and [artifact] still describe the original native fallback.
   final bool stagedAot;
+
+  /// A check found the exact signed installer already staged and intact.
+  /// This is a snapshot. Installation revalidates the file and policy.
+  final bool installerReady;
   final String _envelope;
   final Uri _directory;
   final Map<String, Uri> _assets;
@@ -585,6 +589,7 @@ class Update {
     this._directory,
     this._assets, {
     this.stagedAot = false,
+    this.installerReady = false,
   });
 
   /// Selected file, or null for a Sparkle handoff.

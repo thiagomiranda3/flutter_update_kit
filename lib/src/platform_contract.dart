@@ -27,7 +27,8 @@ class PlatformOffer {
   /// Whether the host should keep the prompt visible.
   final bool mandatory;
 
-  /// Android download state, or idle before handoff.
+  /// Android download state or 'ready' for a verified desktop installer.
+  /// Defaults to 'idle' before handoff.
   final String phase;
 
   /// Whether Google Play allows background transfer.
