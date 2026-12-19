@@ -11,6 +11,7 @@ export 'src/platform_contract.dart'
     show
         DesktopFeed,
         DownloadControl,
+        PausableDownload,
         PlatformDriver,
         PlatformOffer,
         StoreProgress;
@@ -54,6 +55,26 @@ class PlatformUpdates {
         driver is DownloadControl &&
         (driver as DownloadControl).canCancelDownload;
   }
+
+  PausableDownload? get _pausable => switch (_driver) {
+    final PausableDownload driver => driver,
+    _ => null,
+  };
+
+  /// True only while a desktop download has a resumable prefix.
+  bool get canPauseDownload =>
+      canCancelDownload && _pausable?.canPauseDownload == true;
+
+  /// True after a pause while the same offer remains selected.
+  bool get canResumeDownload =>
+      !_disposed &&
+      _offer != null &&
+      _applying == null &&
+      _pausable?.canResumeDownload == true;
+
+  /// Keep a resumable prefix. The active [apply] resolves to false. Call it
+  /// again after renewed approval. A false result leaves the transfer running.
+  bool pauseDownload() => canPauseDownload && _pausable!.pauseDownload();
 
   /// Stop the current desktop transfer. A cancelled apply resolves to false.
   /// Store-managed installs stay under the control of the operating system.

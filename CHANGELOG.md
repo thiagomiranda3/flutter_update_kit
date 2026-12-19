@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Pause eligible desktop downloads from `UpdatePanel` and `UpdatePrompt`
+  and resume verified partial files after a restart. Expose the same
+  capability on `PlatformUpdates`, `AutoUpdater` and `UpdateKit`.
+
 * Bind each Google Play result to its original request using the native
   task API. Ignore stale results after an activity or engine replacement.
 

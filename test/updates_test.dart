@@ -526,6 +526,78 @@ void main() {
     },
   );
 
+  for (final changed in [false, true]) {
+    test(
+      'desktop pause requires a fresh matching feed before resume (changed=$changed)',
+      () async {
+        const target = 'windows-x64';
+        await publish('2.0.0', target: target, installer: 'test.exe');
+        final stalled = StreamController<List<int>>();
+        addTearDown(() => unawaited(stalled.close()));
+        var prepares = 0;
+        final ranges = <String?>[];
+        final client = host(
+          abi: 'B',
+          target: target,
+          recheckInstallers: true,
+          client: MockClient.streaming((request, _) async {
+            final name = request.url.pathSegments.last;
+            final bytes = server[name]!;
+            if (name == 'update.json') {
+              return http.StreamedResponse(Stream.value(bytes), 200);
+            }
+            ranges.add(request.headers['range']);
+            if (ranges.length == 1) {
+              stalled.add(bytes.sublist(0, 1));
+              return http.StreamedResponse(
+                stalled.stream,
+                200,
+                headers: {'etag': '"x"'},
+              );
+            }
+            return http.StreamedResponse(
+              Stream.value(bytes.sublist(1)),
+              206,
+              headers: {'etag': '"x"', 'content-range': 'bytes 1-2/3'},
+            );
+          }),
+        );
+        final updater = AutoUpdater(
+          client,
+          autoDownload: false,
+          prepareToQuit: () async {
+            prepares++;
+            return false;
+          },
+          quit: () async => fail('Unexpected quit'),
+        );
+        final session = PlatformUpdates.withDriver(InstallerDriver(updater));
+        addTearDown(session.dispose);
+        final offer = (await session.check())!;
+        final progress = session.progress.first;
+        final transfer = session.apply(expected: offer);
+        expect((await progress).bytes, 1);
+        expect(session.canPauseDownload, isTrue);
+        expect(session.pauseDownload(), isTrue);
+        expect(await transfer, isFalse);
+        expect(prepares, 0);
+        expect(session.canResumeDownload, isTrue);
+        if (changed) {
+          await publish('2.0.0', target: target, installer: 'replacement.exe');
+          await expectLater(session.apply(expected: offer), throwsStateError);
+          expect(ranges, [null]);
+          expect(prepares, 0);
+        } else {
+          expect(await session.apply(expected: offer), isFalse);
+          expect(prepares, 1);
+          expect(ranges, [null, 'bytes=1-2']);
+          expect((await client.pendingInstaller())!.version, '2.0.0');
+        }
+        expect(session.canResumeDownload, isFalse);
+      },
+    );
+  }
+
   test(
     'desktop transfer can be cancelled, retried and vetoed before handoff',
     () async {

@@ -27,6 +27,9 @@ class UpdatePromptLabels {
   /// Action to stop an application-owned desktop download.
   final String cancel;
 
+  /// Desktop controls for a resumable transfer.
+  final String pause, resume;
+
   /// Constructs a set of prompt strings. English labels are the default.
   const UpdatePromptLabels({
     this.title,
@@ -37,6 +40,8 @@ class UpdatePromptLabels {
     this.restart = 'Restart',
     this.retry = 'Check again',
     this.cancel = 'Cancel download',
+    this.pause = 'Pause download',
+    this.resume = 'Resume download',
   });
 
   /// Brazilian Portuguese labels.
@@ -49,6 +54,8 @@ class UpdatePromptLabels {
     restart: 'Reiniciar',
     retry: 'Verificar novamente',
     cancel: 'Cancelar download',
+    pause: 'Pausar download',
+    resume: 'Retomar download',
   );
   static String _portugueseTitle(String version) => 'Atualização $version';
 }
@@ -337,6 +344,15 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                         offer.notes.isEmpty ? labels.available : offer.notes,
                       ),
                 actions: [
+                  if (widget.updates.canPauseDownload)
+                    TextButton(
+                      onPressed: () {
+                        if (widget.updates.pauseDownload()) {
+                          setState(() => _fraction = null);
+                        }
+                      },
+                      child: Text(labels.pause),
+                    ),
                   if (cancellable)
                     TextButton(
                       onPressed: () {
@@ -360,6 +376,8 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                     child: Text(
                       _retry
                           ? labels.retry
+                          : widget.updates.canResumeDownload
+                          ? labels.resume
                           : (offer.phase == 'ready'
                                 ? labels.restart
                                 : labels.update),

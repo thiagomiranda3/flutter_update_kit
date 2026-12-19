@@ -82,6 +82,18 @@ abstract interface class DownloadControl {
   bool cancelDownload();
 }
 
+/// Optional desktop capability for retaining a resumable partial download.
+abstract interface class PausableDownload implements DownloadControl {
+  /// Whether a valid partial download can be retained at this point.
+  bool get canPauseDownload;
+
+  /// Whether the current offer is paused and can be requested again.
+  bool get canResumeDownload;
+
+  /// Requests a pause and returns false if no resumable transfer is active.
+  bool pauseDownload();
+}
+
 /// Host implementations must revalidate offers before crossing an install boundary.
 abstract class PlatformDriver {
   /// Initializes an adapter owned by one update session.

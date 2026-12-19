@@ -8,7 +8,7 @@ import 'platform_contract.dart';
 
 /// Bridges a dedicated signed installer updater to PlatformUpdates.
 /// The session owns the updater, including disposal of its kit.
-class InstallerDriver extends PlatformDriver implements DownloadControl {
+class InstallerDriver extends PlatformDriver implements PausableDownload {
   final AutoUpdater _updater;
 
   /// Optional reference file for differential transfer.
@@ -45,6 +45,19 @@ class InstallerDriver extends PlatformDriver implements DownloadControl {
 
   @override
   bool get canCancelDownload => _downloading && !_cancelled;
+
+  @override
+  bool get canPauseDownload => canCancelDownload && _updater.canPauseDownload;
+
+  @override
+  bool get canResumeDownload => !_downloading && _updater.canResumeDownload;
+
+  @override
+  bool pauseDownload() {
+    if (!canPauseDownload || !_updater.pauseDownload()) return false;
+    _cancelled = true;
+    return true;
+  }
 
   @override
   bool cancelDownload() {

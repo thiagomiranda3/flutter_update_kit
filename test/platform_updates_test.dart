@@ -74,6 +74,30 @@ class _Controlled extends _ProgressDriver implements DownloadControl {
   }
 }
 
+class _Pausable extends _Controlled implements PausableDownload {
+  @override
+  bool get canPauseDownload => canCancelDownload;
+
+  @override
+  bool canResumeDownload = false;
+
+  @override
+  bool pauseDownload() {
+    if (!canPauseDownload) return false;
+    canResumeDownload = true;
+    done.complete(false);
+    return true;
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    if (!canResumeDownload) return super.apply(offer, immediate: immediate);
+    starts++;
+    canResumeDownload = false;
+    return false;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final dispose in [false, true]) {
@@ -611,6 +635,48 @@ void main() {
       expect(find.text('Mais tarde'), findsNothing);
       expect(find.text('Atualizar'), findsOneWidget);
       expect(driver.starts, 1);
+    },
+  );
+
+  testWidgets(
+    'pausing a mandatory transfer keeps consent and restart separate',
+    (tester) async {
+      final driver = _Pausable()..phase = 'idle';
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      var approvals = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              labels: UpdatePromptLabels.ptBR,
+              beforeApply: () async {
+                approvals++;
+                return true;
+              },
+              child: const Text('Workspace'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(session.pauseDownload(), isFalse);
+      await tester.tap(find.text('Atualizar'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Pausar download'), findsOneWidget);
+      await tester.tap(find.text('Pausar download'));
+      await tester.pumpAndSettle();
+      expect(find.text('Retomar download'), findsOneWidget);
+      expect(find.text('Mais tarde'), findsNothing);
+      expect(session.canResumeDownload, isTrue);
+      expect(approvals, 1);
+      await tester.tap(find.text('Retomar download'));
+      await tester.pumpAndSettle();
+      expect(approvals, 2);
+      expect(driver.starts, 2);
+      expect(find.text('Retomar download'), findsNothing);
     },
   );
 
