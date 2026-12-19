@@ -26,6 +26,9 @@ jobs:
         if: runner.os == 'Linux'
         run: echo "KIT_TEST_ZSTD=$(command -v zstd)" >> "$GITHUB_ENV"
       - run: dart pub global run fvm:main flutter test --no-pub
+      - name: Exercise offline signing and publication staging
+        if: runner.os == 'Linux'
+        run: python3 tool/verify_publisher.py --global-fvm
       - name: Verify demo update
         working-directory: example
         run: dart pub global run fvm:main flutter test --no-pub

@@ -1,0 +1,82 @@
+"""Run the offline release CLI with temporary, independent signing identities."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def verify(root):
+    fvm = ["dart", "pub", "global", "run", "fvm:main"] if "--global-fvm" in sys.argv else ["fvm"]
+    dart = [*fvm, "dart"]
+    kernel = root / "publisher.dill"
+    subprocess.run([*dart, "compile", "kernel", "bin/update_kit.dart", "-o", kernel],
+                   check=True, timeout=120)
+
+    def run(command, *args, data=b"", success=True):
+        result = subprocess.run([*dart, kernel, command, *args], input=data,
+                                capture_output=True, timeout=60)
+        # Never echo command output on failure. Key generation uses stdout.
+        check((result.returncode == 0) == success, f"Unexpected {command} result")
+        if data:
+            for line in data.splitlines():
+                check(line not in result.stdout + result.stderr, "Seed in CLI output")
+        return result
+
+    def keygen():
+        result = run("keygen")
+        key = result.stderr.split(b"Public key: ")[-1].strip().decode()
+        return result.stdout.strip() + b"\n", key
+
+    feed, public = keygen()
+    runner, _ = keygen()
+    for name in ["old", "new"]:
+        directory = root / name
+        (directory / "lib").mkdir(parents=True)
+        (directory / "app").write_bytes(b"runner")
+        (directory / "lib/libapp.so").write_bytes(name.encode() + b"x" * 24000)
+    installer = root / "demo.AppImage"
+    installer.write_bytes(b"z" * 60000)
+    configuration = root / "config.json"
+    output = root / "release"
+
+    def configure(native_bytes=None):
+        aot = dict(installed=str(root / "old"), updated=str(root / "new"),
+                   adaptive=True, entry="app", nativeBytes=native_bytes)
+        config = dict(app="demo", channel="stable", target="linux-x64", version="1.1.0",
+                      sequence=7, baseline="1.0.0", abi="code-v2", base=aot["installed"],
+                      next=aot["updated"], installer=str(installer), aotBuild=aot, out=str(output))
+        configuration.write_text(json.dumps(config))
+
+    configure()
+    for data in (feed, feed + feed, feed + b"INVALID-PRIVATE-INPUT!\n", b"x" * 4097):
+        run("build", configuration, data=data, success=False)
+        check(not output.exists(), "Failed build left a release")
+        check(not list(root.glob(".update-kit-*")), "Failed build left temporary files")
+
+    for case in ("compatible", "cheaper", "native"):
+        if case == "native":
+            (root / "new/app").write_bytes(b"changed native runner")
+        configure(4 if case == "cheaper" else None)
+        run("build", configuration, data=feed + runner)
+        manifest = output / "update.json"
+        run("build", configuration, data=feed + runner, success=False)
+        files = json.loads(run("verify", manifest, public).stdout)["files"]
+        expected = {"update.json", installer.name}
+        if case == "compatible":
+            expected.add("code.aot")
+            (output / "code.aot").write_bytes(b"changed")
+            run("verify", manifest, public, success=False)
+        check(set(files) == expected, f"Unexpected {case} artifacts")
+        output.rename(root / case)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        verify(Path(tmp))
+    print("Verified release staging, independent keys, fallback and damage rejection")

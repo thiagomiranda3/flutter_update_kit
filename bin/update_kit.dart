@@ -11,6 +11,44 @@ import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
+// FormatException from the base64 decoder can include the original input.
+// Only emit a fixed diagnostic for malformed private material.
+Future<SimpleKeyPair> _signer(String seed) async {
+  try {
+    final bytes = base64Decode(seed.trim());
+    if (bytes.length == 32) return await Ed25519().newKeyPairFromSeed(bytes);
+  } on FormatException {
+    // Do not propagate the decoder's source text.
+  }
+  throw const FormatException('Expected a base64-encoded 32-byte signing seed');
+}
+
+Future<List<String>> _readSeeds() async {
+  if (stdin.hasTerminal) {
+    throw ArgumentError('Redirect signing seeds through standard input');
+  }
+  final data = <int>[];
+  await for (final bytes in stdin) {
+    if (data.length + bytes.length > 4096 || bytes.any((b) => b > 127)) {
+      throw const FormatException('Expected base64 signing seeds');
+    }
+    data.addAll(bytes);
+  }
+  return const LineSplitter()
+      .convert(ascii.decode(data))
+      .map((v) => v.trim())
+      .where((v) => v.isNotEmpty)
+      .toList();
+}
+
+Future<SimpleKeyPair> _singleSigner() async {
+  final seeds = await _readSeeds();
+  if (seeds.length != 1) {
+    throw const FormatException('Expected one signing seed');
+  }
+  return _signer(seeds.single);
+}
+
 Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'runner-patch') {
     final adaptive = args.length == 10 && args.last == '--adaptive';
@@ -19,7 +57,6 @@ Future<void> main(List<String> args) async {
         'runner-patch windows|linux APP ENTRY BASE_DIR NEXT_DIR BASE_VERSION NEXT_VERSION OUT [--adaptive] < seed',
       );
     }
-    final seed = await stdin.transform(utf8.decoder).join();
     final patch = await buildRunnerPatch(
       target: args[1],
       adaptive: adaptive,
@@ -29,7 +66,7 @@ Future<void> main(List<String> args) async {
       updated: Directory(args[5]),
       current: args[6],
       version: args[7],
-      signer: await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim())),
+      signer: await _singleSigner(),
     );
     final file = await File(args[8]).create(exclusive: true);
     await file.writeAsBytes(patch, flush: true);
@@ -43,13 +80,12 @@ Future<void> main(List<String> args) async {
         'aot-patch BASE.app NEXT.app SEQUENCE OUT [--adaptive] < seed',
       );
     }
-    final seed = await stdin.transform(utf8.decoder).join();
     final patch = await buildMacAotPatch(
       installed: Directory(args[1]),
       updated: Directory(args[2]),
       sequence: int.parse(args[3]),
       adaptive: adaptive,
-      signer: await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim())),
+      signer: await _singleSigner(),
     );
     final file = await File(args[4]).create(exclusive: true);
     await file.writeAsBytes(patch, flush: true);
@@ -149,10 +185,7 @@ Future<void> main(List<String> args) async {
               nextSequence: config['sequence'],
               rollout: config['rollout'] ?? 100,
             );
-      final seed = await stdin.transform(utf8.decoder).join();
-      final signer = await Ed25519().newKeyPairFromSeed(
-        base64Decode(seed.trim()),
-      );
+      final signer = await _singleSigner();
       stdout.writeln(await next.sign(signer));
       return;
     }
@@ -183,8 +216,7 @@ Future<void> main(List<String> args) async {
     return;
   }
   if (args.length == 5 && args.first == 'seal') {
-    final seed = await stdin.transform(utf8.decoder).join();
-    final key = await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim()));
+    final key = await _singleSigner();
     stdout.writeln(
       await signBundle(Directory(args[1]), args[2], args[3], args[4], key),
     );
@@ -200,37 +232,44 @@ Future<void> main(List<String> args) async {
   }
   final config =
       jsonDecode(await File(args.last).readAsString()) as Map<String, dynamic>;
-  Directory? output;
-  if (args.first != 'sign') {
-    final next = Directory(config['next']);
-    final result = await plan(
-      Directory(config['base']),
-      next,
-      entry: config['entry'],
-      serviceFunctions: Set<String>.from(
-        config['serviceFunctions'] ?? const [],
-      ),
-      restoreAssets: config['restoreAssets'] == true,
-      assets: Set<String>.from(config['assets'] ?? const []),
-    );
-    final report = jsonEncode({
-      'delivery': result.delivery.name,
-      'changes': result.changes,
-      'reason': result.reason,
-    });
-    if (args.first == 'plan') {
-      stdout.writeln(report);
-      return;
-    }
-    stderr.writeln(report);
-    if (result.delivery == Delivery.unchanged) return;
-    if (config['module'] != null || config['aot'] != null) {
-      throw ArgumentError('pack selects the module or AOT payload');
-    }
-    output = Directory(config['out']);
-    if (await output.exists()) {
+  if (args.first == 'sign') return _writeRelease(config, null);
+
+  final next = Directory(config['next']);
+  final result = await plan(
+    Directory(config['base']),
+    next,
+    entry: config['entry'],
+    serviceFunctions: Set<String>.from(config['serviceFunctions'] ?? const []),
+    restoreAssets: config['restoreAssets'] == true,
+    assets: Set<String>.from(config['assets'] ?? const []),
+  );
+  final report = jsonEncode({
+    'delivery': result.delivery.name,
+    'changes': result.changes,
+    'reason': result.reason,
+  });
+  if (args.first == 'plan') {
+    stdout.writeln(report);
+    return;
+  }
+  stderr.writeln(report);
+  if (result.delivery == Delivery.unchanged) return;
+  if (config['module'] != null || config['aot'] != null) {
+    throw ArgumentError('pack selects the module or AOT payload');
+  }
+  final destination = Directory(config['out']).absolute;
+  Future<void> requireFreshOutput() async {
+    if (await FileSystemEntity.type(destination.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
       throw ArgumentError('Use a fresh output directory');
     }
+  }
+
+  await requireFreshOutput();
+  await destination.parent.create(recursive: true);
+  final output = await destination.parent.createTemp('.update-kit-');
+  var committed = false;
+  try {
     final file = await pack(result, next, output);
     if (file != null) {
       if (config['baseline'] == null) {
@@ -244,7 +283,21 @@ Future<void> main(List<String> args) async {
       ).copy(p.join(output.path, p.basename(path)))).path;
       config['differential'] = true;
     }
+    await _writeRelease(config, output);
+    await requireFreshOutput();
+    await output.rename(destination.path);
+    committed = true;
+  } finally {
+    if (!committed && await output.exists()) {
+      await output.delete(recursive: true);
+    }
   }
+}
+
+Future<void> _writeRelease(
+  Map<String, dynamic> config,
+  Directory? output,
+) async {
   Future<Artifact?> asset(String field) async {
     final path = config[field] as String?;
     return path == null
@@ -258,12 +311,7 @@ Future<void> main(List<String> args) async {
           );
   }
 
-  final secrets = await stdin
-      .transform(utf8.decoder)
-      .transform(const LineSplitter())
-      .map((line) => line.trim())
-      .where((line) => line.isNotEmpty)
-      .toList();
+  final secrets = await _readSeeds();
   final build = config['aotBuild'] as Map<String, dynamic>?;
   if (secrets.length != (build == null ? 1 : 2) ||
       (build != null && output == null)) {
@@ -271,11 +319,9 @@ Future<void> main(List<String> args) async {
       'Supply a manifest seed, plus a separate runner seed only for an AOT build',
     );
   }
-  final key = await Ed25519().newKeyPairFromSeed(base64Decode(secrets.first));
+  final key = await _signer(secrets.first);
   if (build != null) {
-    final runnerKey = await Ed25519().newKeyPairFromSeed(
-      base64Decode(secrets.last),
-    );
+    final runnerKey = await _signer(secrets.last);
     if ((await runnerKey.extractPublicKey()) ==
         (await key.extractPublicKey())) {
       throw ArgumentError('Use separate keys for the feed and runner');

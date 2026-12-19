@@ -225,7 +225,11 @@ fvm dart run bin/update_kit.dart pack example/pack.json < ../private.key
 fvm dart run bin/update_kit.dart publish build/delivery/update.json "$PUBLIC_KEY" OWNER/REPO
 ```
 
-Use a fresh output directory per run. The last command verifies the signed
+Use a fresh output directory per run. The CLI stages files in a temporary
+sibling and renames the directory after signing. On ordinary failures the
+requested path remains available for retries. Run
+`python3 tool/verify_publisher.py` to rehearse packaging with temporary keys
+and no GitHub upload. The last command above verifies the signed
 manifest and assets and creates a **draft** using gh and an existing vVERSION
 tag. The example workflow is manually dispatched on main. Configure a protected
 update-publisher environment with UPDATE_SIGNING_SEED and UPDATE_PUBLIC_KEY.
