@@ -73,7 +73,7 @@ jobs:
         run: |
           dart pub global run fvm:main dart compile exe tool/installer_probe.dart -o probe.AppImage
           dart pub global run fvm:main dart run tool/handoff.dart probe.AppImage
-      - name: Verify DEB and RPM handoff to an isolated desktop handler
+      - name: Verify DEB and RPM handoff, private upgrades and launch
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
