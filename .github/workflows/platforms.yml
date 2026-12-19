@@ -43,7 +43,16 @@ jobs:
           dart pub global run fvm:main dart pub global run pana --flutter-sdk "${FVM_CACHE_PATH:-$HOME/fvm/versions}/3.50.3" --json . > "$RUNNER_TEMP/score.json"
           dart pub global run fvm:main dart run tool/check_score.dart "$RUNNER_TEMP/score.json"
           dart pub global run fvm:main dart run tool/export_runtime.dart "$RUNNER_TEMP/runtime"
+          cp .fvmrc "$RUNNER_TEMP/runtime/"
+          (
+            cd "$RUNNER_TEMP/runtime"
+            dart pub global run fvm:main flutter pub get
+            dart pub global run fvm:main dart analyze --fatal-infos
+          )
+          dart pub global run fvm:main dart run tool/check_runtime.dart "$RUNNER_TEMP/runtime"
           dart pub global run fvm:main flutter test --platform chrome test/browser_test.dart
+          # Exercise the example with the standalone package in the Wasm build.
+          printf 'dependency_overrides:\n  flutter_update_kit:\n    path: "%s/runtime"\n' "$RUNNER_TEMP" > example/pubspec_overrides.yaml
       - name: Linux build prerequisites
         if: matrix.platform == 'linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev xvfb xauth libgl1-mesa-dri

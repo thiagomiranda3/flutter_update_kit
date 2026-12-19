@@ -139,6 +139,10 @@ Keep the full checkout as the publisher. The export omits CLI executables,
 the planner, macOS publisher and interpreted modules. It retains the native
 plugins, store sessions, browser support, signed desktop feeds and overlays.
 Regenerate at each upgrade. Use a repository checkout for this export.
+CI resolves the export separately, checks for compiler dependencies and
+uses the private package for the example's Wasm build. To check locally,
+resolve dependencies in the exported plugin with the same Flutter SDK,
+then run `fvm dart run tool/check_runtime.dart ../kit_runtime` from the checkout.
 
 ### Desktop install checks
 
