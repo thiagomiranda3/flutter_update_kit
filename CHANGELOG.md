@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Estimate installer body bytes and GET counts from an optional previous
+  file using the client's fixed blocks and FastCDC transfer rules.
+
 * Release a cancelled AOT fallback immediately while a host prompt is
   pending. Ignore late answers and errors from the old prompt.
 

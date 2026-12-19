@@ -34,6 +34,7 @@ part 'updates.dart';
 part 'recovery.dart';
 part 'install.dart';
 part 'transfer.dart';
+part 'transfer_estimate.dart';
 part 'lifecycle.dart';
 part 'github.dart';
 part 'private_assets.dart';

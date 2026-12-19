@@ -104,6 +104,17 @@ Read the validated translation labels with translations(), theme JSON with
 theme(), images with the inherited bundle and font families with registerFont().
 The ARB helper handles plain labels. The host still owns pluralization.
 
+### Estimate network usage
+
+Call `await installer.estimateTransfer(reuseFrom: previousFile)` on a
+verified `Artifact`. The result gives expected body bytes, request count
+and whether the downloader would choose differential delivery. Optional
+`useZstd: true` models clients with a working decoder and published frames.
+No network request is made. The estimate assumes an unchanged seed,
+working ranges and no persistent cache or partial file. Fixed maps merge
+adjacent misses. FastCDC shares its bounded reuse window and full-transfer
+decision with the downloader. Disk checks still use the assembled size.
+
 ## Build, inspect and promote
 
 ```sh

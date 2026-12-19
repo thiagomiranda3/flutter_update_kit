@@ -308,25 +308,22 @@ extension _ChunkTransfer on UpdateKit {
     } on FileSystemException {
       /* unreachable cache */
     }
+    final plan = _estimateChunks(
+      asset,
+      (hash) => positions.containsKey(hash) || cached.containsKey(hash),
+      compressed != null,
+    );
+    if (!plan.differential) return;
     final frameOffsets = <int>[];
     int packed = 0;
-    int cost = 0;
     final offsets = <int>[];
     var cursor = 0;
-    final costWindow = _ReuseWindow<bool>();
     for (final c in asset.chunks) {
       frameOffsets.add(packed);
       packed += c.frameSize ?? 0;
       offsets.add(cursor);
       cursor += c.size;
-      if (!costWindow.lookup(c, () => true).reused &&
-          !positions.containsKey(c.digest) &&
-          !cached.containsKey(c.digest)) {
-        cost +=
-            (compressed == null ? c.size : min(c.size, c.frameSize!)) + 16384;
-      }
     }
-    if (cost >= asset.size) return;
     var failed = false;
     void checkGroup() {
       if (failed || _cancelled) throw http.RequestAbortedException(url);
