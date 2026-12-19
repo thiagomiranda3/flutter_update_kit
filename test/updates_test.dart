@@ -639,6 +639,86 @@ void main() {
     });
   }
 
+  test('scheduled limit defers to a manual download without failing', () async {
+    await publish('2.0.0');
+    expect(() => kit.schedule(maxAutoDownloadBytes: -1), throwsArgumentError);
+    final scheduled = Completer<void>();
+    runZoned(
+      () => kit.schedule(autoDownload: true, maxAutoDownloadBytes: 4),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          if (duration == const Duration(hours: 6)) scheduled.complete();
+          return parent.createTimer(zone, duration, callback);
+        },
+      ),
+    );
+    await scheduled.future.timeout(const Duration(seconds: 5));
+    kit.stop();
+    expect(kit.lastEvent?.phase, Phase.available);
+    expect(hits, ['update.json']);
+    await kit.download(kit.lastEvent!.update!);
+    expect(await boot(kit), '2.0.0');
+  });
+
+  for (final replace in [true, false]) {
+    test(
+      'scheduled reconstruction honors replacement=$replace during planning',
+      () async {
+        final bytes = Uint8List(ContentChunk.minimum);
+        final seed = _WaitingSeed(
+          (await File('${dir.path}/prior').writeAsBytes(bytes)).path,
+        );
+        server['update.json'] = utf8.encode(
+          await Release(
+            app: 'demo',
+            channel: 'stable',
+            target: 'linux-x64',
+            version: '2.0.0',
+            installer: await Artifact.fromFile(
+              await File('${dir.path}/app.AppImage').writeAsBytes(bytes),
+              fastCdc: true,
+            ),
+          ).sign(key),
+        );
+        final scheduled = host(target: 'linux-x64');
+        final ready = replace
+            ? null
+            : scheduled.events.firstWhere((e) => e.phase == Phase.ready);
+        scheduled.schedule(
+          autoDownload: true,
+          maxAutoDownloadBytes: 0,
+          reuseFrom: seed,
+        );
+        await seed.reading.future.timeout(const Duration(seconds: 5));
+        if (replace) scheduled.schedule(immediately: false);
+        seed.resume.complete();
+        if (ready != null) await ready.timeout(const Duration(seconds: 5));
+        // Wait for the pending inspection or transfer to release its operation lock.
+        Future<RecoveryStatus> idle() async {
+          while (true) {
+            try {
+              return await scheduled.recoveryStatus();
+            } on StateError {
+              await Future<void>.delayed(const Duration(milliseconds: 5));
+            }
+          }
+        }
+
+        await idle().timeout(const Duration(seconds: 5));
+        scheduled.stop();
+        expect(hits, ['update.json']);
+        expect(
+          scheduled.lastEvent?.phase,
+          replace ? Phase.available : Phase.ready,
+        );
+        expect(
+          await scheduled.pendingInstaller(),
+          replace ? isNull : isNotNull,
+        );
+      },
+    );
+  }
+
   for (final replace in [true, false]) {
     test(
       'a stopped schedule cannot start a late automatic download (replace=$replace)',

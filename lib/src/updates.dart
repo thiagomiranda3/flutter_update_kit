@@ -473,11 +473,19 @@ class UpdateKit {
   /// Waits at least [every] after each completed check and optional transfer.
   /// Server cooldowns defer polling while all feed origins are unavailable.
   /// Periodic failures go to events. Manual checks still throw to the caller.
+  /// [maxAutoDownloadBytes] limits payload bytes per scheduled download.
+  /// If the estimated transfer exceeds it, the offer remains available.
+  /// [reuseFrom] optionally provides local bytes for differential transfers.
   void schedule({
     Duration every = const Duration(hours: 6),
     bool immediately = true,
     bool autoDownload = false,
+    int? maxAutoDownloadBytes,
+    File? reuseFrom,
   }) {
+    if (maxAutoDownloadBytes != null && maxAutoDownloadBytes < 0) {
+      throw ArgumentError.value(maxAutoDownloadBytes, 'maxAutoDownloadBytes');
+    }
     if (_closed || every.inMilliseconds < 1) {
       throw StateError('Invalid schedule');
     }
@@ -488,14 +496,19 @@ class UpdateKit {
       try {
         if (_busy || _trial != null || nextCheckDelay() > Duration.zero) return;
         final update = await check();
-        if (autoDownload &&
-            id == _scheduleId &&
-            !_closed &&
-            !_cancelled &&
-            update != null &&
-            update.kind != UpdateKind.sparkle) {
-          await download(update);
+        if (!autoDownload ||
+            update == null ||
+            update.kind == UpdateKind.sparkle) {
+          return;
         }
+        bool stopped() => _closed || _cancelled || id != _scheduleId;
+        if (stopped()) return;
+        final limit = maxAutoDownloadBytes;
+        if (limit != null && update.artifact!.size > limit) {
+          final estimate = await estimateDownload(update, reuseFrom: reuseFrom);
+          if (stopped() || estimate.bytes > limit) return;
+        }
+        await download(update, reuseFrom: reuseFrom, maxTransferBytes: limit);
       } catch (_) {
         /* reported by _run */
       } finally {
