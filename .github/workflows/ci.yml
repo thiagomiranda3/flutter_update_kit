@@ -29,6 +29,9 @@ jobs:
       - name: Exercise offline signing and publication staging
         if: runner.os == 'Linux'
         run: python3 tool/verify_publisher.py --global-fvm
+      - name: Alternate the hosted preview and current client across restarts
+        if: runner.os == 'Linux'
+        run: python3 tool/verify_preview.py --global-fvm
       - name: Verify demo update
         working-directory: example
         run: dart pub global run fvm:main flutter test --no-pub

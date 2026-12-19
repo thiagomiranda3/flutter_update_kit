@@ -23,6 +23,17 @@ for updates, download the signed overlay and apply it. The app changes the
 title and the theme without replacing your draft. The demo generates a fixture
 key at runtime. Only embed the public key in a real client.
 
+## Verify upgrades and rollback against the published preview
+
+Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if
+the preview and its dependencies are already cached. The probe alternates
+eight fresh processes between the hosted `0.3.0-dev.1` and this revision.
+They share a disposable store and a temporary signing identity. It checks
+a confirmed module, an unconfirmed trial, offline recovery, a newer signed
+feed with a code patch, legacy installer selection and offline withdrawal
+after a policy change. It uses fixture payloads and a mock HTTP service.
+It never launches the installer or executes downloaded code.
+
 ## Platform clients
 
 Use [platform_updates.dart](lib/platform_updates.dart) for Google Play,
