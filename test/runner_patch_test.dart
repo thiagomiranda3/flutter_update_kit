@@ -1,0 +1,92 @@
+// Verify both runner layouts with real file trees and detached slot signatures.
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/runner_patch.dart';
+import 'package:flutter_update_kit/supervisor.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  for (final target in ['windows', 'linux']) {
+    test(
+      '$target AOT insertion, deletion, replay, tampering and native drift',
+      () async {
+        final root = await Directory.systemTemp.createTemp();
+        addTearDown(() => root.delete(recursive: true));
+        final base = await root.createTemp('base');
+        final next = await root.createTemp('next');
+        final name = target == 'windows'
+            ? p.join('data', 'app.so')
+            : p.join('lib', 'libapp.so');
+        final entry = target == 'windows' ? 'demo.exe' : 'demo';
+        final key = await Ed25519().newKeyPair();
+        final supervisor = BundleSupervisor(
+          app: 'demo',
+          entry: entry,
+          journal: File(p.join(root.path, 'state')),
+          key: await key.extractPublicKey(),
+        );
+        final rng = Random(1234);
+        final source = List.generate(128 * 1024, (_) => rng.nextInt(256));
+        for (final dir in [base, next]) {
+          File(p.join(dir.path, entry))
+              .writeAsStringSync('identical native runner');
+          File(p.join(dir.path, name))
+            ..createSync(recursive: true)
+            ..writeAsBytesSync(source);
+        }
+        final slot = BundleSlot(
+          base,
+          '1.0.0',
+          await signBundle(base, 'demo', '1.0.0', entry, key),
+        );
+        Future<Uint8List> build() => buildRunnerPatch(
+          installed: base,
+          updated: next,
+          target: target,
+          app: 'demo',
+          entry: entry,
+          current: '1.0.0',
+          version: '1.0.1',
+          signer: key,
+        );
+        Future<BundleSlot> stage(Uint8List bytes, [String version = '1.0.1']) =>
+            stageRunnerPatch(
+              supervisor: supervisor,
+              base: slot,
+              staging: root,
+              target: target,
+              version: version,
+              patch: bytes,
+            );
+        for (final content in [
+          [...source.take(20), 1, 2, 3, ...source.skip(20)],
+          [...source.take(100), ...source.skip(200)],
+          [...source.take(1024), 0, ...source.skip(1025)],
+          List.filled(source.length, 0),
+        ]) {
+          File(p.join(next.path, name)).writeAsBytesSync(content);
+          final data = await build();
+          expect(data.length, lessThan(4096));
+          final staged = await stage(data);
+          expect(
+            File(p.join(staged.root.path, name)).readAsBytesSync(),
+            content,
+          );
+          await expectLater(stage(data, '1.0.2'), throwsFormatException);
+          data.last ^= 1;
+          await expectLater(stage(data), throwsFormatException);
+          data.last ^= 1;
+          data[0] ^= 1;
+          await expectLater(stage(data), throwsFormatException);
+        }
+        expect(File(p.join(base.path, name)).readAsBytesSync(), source);
+        File(p.join(next.path, entry)).writeAsStringSync('changed');
+        await expectLater(build(), throwsFormatException);
+      },
+    );
+  }
+}

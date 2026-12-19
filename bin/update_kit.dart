@@ -6,10 +6,33 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/aot_patch.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
+import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'runner-patch') {
+    if (args.length != 9 || stdin.hasTerminal) {
+      throw ArgumentError(
+        'runner-patch windows|linux APP ENTRY BASE_DIR NEXT_DIR BASE_VERSION NEXT_VERSION OUT < seed',
+      );
+    }
+    final seed = await stdin.transform(utf8.decoder).join();
+    final patch = await buildRunnerPatch(
+      target: args[1],
+      app: args[2],
+      entry: args[3],
+      installed: Directory(args[4]),
+      updated: Directory(args[5]),
+      current: args[6],
+      version: args[7],
+      signer: await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim())),
+    );
+    final file = await File(args[8]).create(exclusive: true);
+    await file.writeAsBytes(patch, flush: true);
+    stdout.writeln('Signed runner patch (${patch.length} bytes)');
+    return;
+  }
   if (args.isNotEmpty && args.first == 'aot-patch') {
     if (args.length != 5 || stdin.hasTerminal) {
       throw ArgumentError('aot-patch BASE.app NEXT.app SEQUENCE OUT < seed');

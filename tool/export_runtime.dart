@@ -55,13 +55,15 @@ Future<void> main(List<String> args) async {
             v == 'build' ||
             v == 'local.properties' ||
             v == 'Package.resolved',
-      ))
+      )) {
         continue;
+      }
       final name = parts.join('/');
       if (excluded.contains(name)) continue;
       if (folder != 'lib' &&
-          !RegExp(r'\.(swift|podspec|kts|xml|kt)$').hasMatch(name))
+          !RegExp(r'\.(swift|podspec|kts|xml|kt)$').hasMatch(name)) {
         continue;
+      }
       final file = File(p.joinAll([destination.path, ...parts]));
       await file.parent.create(recursive: true);
       await item.copy(file.path);

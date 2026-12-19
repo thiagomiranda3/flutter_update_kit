@@ -195,6 +195,9 @@ class BundleSupervisor {
     this.platformCheck,
   });
 
+  /// Checks the complete file inventory and any host platform trust callback.
+  Future<void> verifySlot(BundleSlot slot) => _verify(slot);
+
   Future<void> _verify(BundleSlot slot) async {
     final inventory = await _inventory(slot.root, app, slot.version, entry);
     if (platformCheck != null && !await platformCheck!(slot)) {

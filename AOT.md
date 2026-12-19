@@ -90,3 +90,38 @@ The pilot uses disposable keys, loopback transport and an isolated sandbox.
 The test changes only Getman's version parser in a disposable checkout.
 It identifies the executing code from the prefixes the parser accepts.
 The release planner and public feeds do not select these patches yet.
+
+## Experimental Windows and Linux code-only slots
+
+The `runner-patch` command targets unpacked Flutter bundles. Windows uses
+`data/app.so`, Linux uses `lib/libapp.so`. Build, sign and stage on the same
+OS. Keep the runner, engine, mode bits, plugins and assets constant. A
+change elsewhere requires the platform installer. Symbolic links are
+excluded from this initial format. The publisher compares compressed
+same-offset XOR, a prefix-aligned shift for size changes and the compressed
+full code image. It chooses the smallest. The macOS format stays separate.
+
+```sh
+fvm dart run bin/update_kit.dart runner-patch linux demo demo old new 1.0.0 1.0.1 out.bin < /secure/key
+```
+
+Ship the base signature from the existing seal command with the trusted
+launcher. The host downloads a bounded patch from the release channel.
+Pin the expected target version from verified release policy and provide a
+private, writable staging directory outside the base and journal.
+
+```dart
+final trial = await stageRunnerPatch(
+  supervisor: supervisor, base: installed, staging: stagingDirectory,
+  target: 'linux', version: '1.0.1', patch: downloadedBytes,
+);
+final outcome = await supervisor.run(installed, trial);
+```
+
+The standard runner reads the reconstructed library in a fresh, verified
+copy of the application tree. Local disk usage includes that copy. The
+launcher checks both complete inventories, including the platform trust
+callback configured on the supervisor. Keep both slots available and call
+`reportHealthy()` after startup. The launcher owns rollback and probation.
+Production validation on signed Windows and Linux distribution builds,
+integration with the automatic feed and storage cleanup remain separate.
