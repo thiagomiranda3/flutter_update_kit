@@ -98,6 +98,32 @@ class ContentChunk {
   }
 }
 
+// One decoded chunk budget shared across concurrent ranges and batches.
+// The estimator and downloader must agree on which requests can be shared.
+class _ReuseWindow<T extends Object> {
+  final _entries = <(String, int), T>{};
+  int _bytes = 0;
+
+  ({T value, bool reused}) lookup(ContentChunk chunk, T Function() create) {
+    final key = (chunk.digest, chunk.size);
+    final existing = _entries.remove(key);
+    if (existing != null) {
+      _entries[key] = existing;
+      return (value: existing, reused: true);
+    }
+    while (_bytes + chunk.size > ContentChunk.maximum) {
+      final oldest = _entries.keys.first;
+      _entries.remove(oldest);
+      _bytes -= oldest.$2;
+    }
+    final value = _entries[key] = create();
+    _bytes += chunk.size;
+    return (value: value, reused: false);
+  }
+}
+
+typedef _ChunkPiece = ({Uint8List bytes, int transferred});
+
 extension _ChunkTransfer on UpdateKit {
   Directory get _cache => Directory(
     p.join(
@@ -208,18 +234,21 @@ extension _ChunkTransfer on UpdateKit {
     int cost = 0;
     final offsets = <int>[];
     var cursor = 0;
+    final costWindow = _ReuseWindow<bool>();
     for (final c in asset.chunks) {
       frameOffsets.add(packed);
       packed += c.frameSize ?? 0;
       offsets.add(cursor);
       cursor += c.size;
-      if (!positions.containsKey(c.digest) && !cached.containsKey(c.digest)) {
+      if (!costWindow.lookup(c, () => true).reused &&
+          !positions.containsKey(c.digest) &&
+          !cached.containsKey(c.digest)) {
         cost +=
             (compressed == null ? c.size : min(c.size, c.frameSize!)) + 16384;
       }
     }
     if (cost >= asset.size) return;
-    Future<({Uint8List bytes, int transferred})> load(int i) async {
+    Future<_ChunkPiece> load(int i) async {
       if (_cancelled) throw http.RequestAbortedException(url);
       final c = asset.chunks[i];
       final offset = positions[c.digest];
@@ -283,6 +312,14 @@ extension _ChunkTransfer on UpdateKit {
       return (bytes: data, transferred: c.size);
     }
 
+    final window = _ReuseWindow<Future<_ChunkPiece>>();
+    Future<_ChunkPiece> shared(int index) {
+      final hit = window.lookup(asset.chunks[index], () => load(index));
+      if (!hit.reused) return hit.value;
+      // Only the first occurrence counts towards network progress.
+      return hit.value.then((piece) => (bytes: piece.bytes, transferred: 0));
+    }
+
     for (int start = 0; start < asset.chunks.length; start += parallelism) {
       final group = await Future.wait([
         for (
@@ -290,7 +327,7 @@ extension _ChunkTransfer on UpdateKit {
           i < min(start + parallelism, asset.chunks.length);
           i++
         )
-          load(i),
+          shared(i),
       ]);
       for (final piece in group) {
         await append(

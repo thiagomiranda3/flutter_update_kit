@@ -169,7 +169,11 @@ Enable fastCdc in the installer config for a versioned map inspired by
 Chunk sizes range from 256 KiB through 4 MiB. Set cacheBytes to a nonzero
 per-app, per-target budget. The cache keeps verified content across releases.
 The default parallelism is three and the maximum is eight. The cost model
-charges 16 KiB per request. If ranges are unavailable or the estimated cost
+charges 16 KiB per request. A per-transfer window of up to 4 MiB of
+decoded data lets repeated chunks share pending or completed requests.
+The estimate accounts for eviction from that window. Progress counts
+every assembled occurrence and only counts network bytes once per request.
+If ranges are unavailable or the estimated cost
 is too high, the client uses the complete artifact. Large maps fall back to
 the fixed 2 MiB format. Old clients ignore the new map and use the full file.
 

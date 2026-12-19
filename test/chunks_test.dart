@@ -128,6 +128,8 @@ void main() {
       expect((await host.pendingInstaller())!.version, version);
     }
 
+    final progress = <UpdateEvent>[];
+    host.events.listen(progress.add);
     await stage('1.1.0', [1, 2, 3, 4]);
     expect(ranges, [null]);
     await stage('1.4.0', [5, 6, 3, 4]);
@@ -143,6 +145,21 @@ void main() {
     expect(ranges.length, 1);
     await stage('1.6.0', [4, 6, 3, 5]);
     expect(ranges, isEmpty);
+    // Two concurrent references, then repetitions in later batches.
+    await stage('1.7.0', [8, 8, 9, 8, 9, 8]);
+    expect(ranges, ['bytes=0-262143', 'bytes=524288-786431']);
+    final last = progress.lastWhere((e) => e.phase == Phase.downloading);
+    expect(last.transferred, size * 2);
+    expect(last.received, size * 6);
+    expect(last.total, size * 6);
+    // Evict the first chunk from the bounded window and fetch it again.
+    final unique = List.generate(17, (i) => 30 + i);
+    await stage('1.8.0', [...unique, 30, 30]);
+    // One saved chunk cannot justify 18 requests at 16 KiB overhead each.
+    expect(ranges, [null]);
+    await stage('1.9.0', [...unique.map((n) => n + 40), 70, 70, 70]);
+    expect(ranges, hasLength(18));
+    expect(ranges.last, 'bytes=4456448-4718591');
   });
   final zstd = Platform.environment['KIT_TEST_ZSTD'];
   test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {

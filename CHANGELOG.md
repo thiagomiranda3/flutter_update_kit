@@ -1,5 +1,7 @@
 ## Unreleased
 
+* Share repeated FastCDC ranges within a transfer, including concurrent
+  downloads, with a bounded reuse window and matching request cost model.
 * Stream file verification on macOS and preserve confirmed code when
   loading fails because of temporary disk, memory or file handle limits.
 * Stop a cancelled private feed check before it can use a late credential.
