@@ -145,25 +145,33 @@ class TransferLimitException implements Exception {
   String toString() => 'Update would exceed the transfer limit';
 }
 
-// Meter accepted response body bytes before assembly, including discarded
-// ranges and compressed frames. A shared request contributes exactly once.
-class _TransferMeter {
-  final int? limit;
+// One operation may switch from a patch to its installer. Keep the
+// allowance shared even though each artifact has its own speed samples.
+class _TransferBudget {
+  final int limit;
   int _committed = 0;
 
-  _TransferMeter(this.limit);
+  _TransferBudget(this.limit) {
+    if (limit < 0) throw ArgumentError.value(limit, 'maxTransferBytes');
+  }
 
   // Reserve synchronously before credentials or network I/O. Other ranges
   // cannot spend these bytes while a response is still in flight.
   void reserve(int bytes) {
-    final max = limit;
-    if (max != null && bytes > max - _committed) {
-      throw TransferLimitException._(max, _committed, bytes);
+    if (bytes > limit - _committed) {
+      throw TransferLimitException._(limit, _committed, bytes);
     }
     _committed += bytes;
   }
 
   void release(int unused) => _committed -= unused;
+}
+
+// Meter accepted response body bytes before assembly, including discarded
+// ranges and compressed frames. A shared request contributes exactly once.
+class _TransferMeter {
+  final _TransferBudget? budget;
+  _TransferMeter(this.budget);
 
   final clock = Stopwatch()..start();
   int transferred = 0;
@@ -231,7 +239,7 @@ extension _Transfer on UpdateKit {
     File destination,
     File? seed, {
     Artifact? alternate,
-    int? maxTransferBytes,
+    _TransferBudget? budget,
   }) async {
     final asset = alternate ?? update.artifact!;
     final url = update._assets.isEmpty
@@ -241,7 +249,7 @@ extension _Transfer on UpdateKit {
     final compressed = _compressedAsset(update, asset);
     final partial = _file('$id.part');
     final marker = _file('$id.validator');
-    final meter = _TransferMeter(maxTransferBytes);
+    final meter = _TransferMeter(budget);
     var fullOnly = false;
     var preservePrefix = false;
 

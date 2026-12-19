@@ -392,6 +392,19 @@ An estimate assumes working range requests and intact local data.
 Download rechecks the files after approval and can fall back to the full
 installer. Only offer that choice when a full download is acceptable.
 
+Set `maxTransferBytes` on `stageAotOrFallback` to share a payload
+allowance across a Windows or Linux patch and any approved installer.
+Bytes already received during an interrupted patch reduce the remaining
+allowance for the installer. A refusal raises `TransferLimitException`
+and cannot initiate a new fallback. Approval never resets the limit.
+The progress rate and transferred counter describe the current artifact.
+
+For example, an interrupted 5 MiB patch that already transferred 2 MiB
+leaves 8 MiB of a 10 MiB allowance for the installer. This excludes
+metadata and protocol overhead. See [download limits](MIGRATION.md#limit-a-download-on-a-metered-network).
+On macOS pass a limit to `stageAot` and handle Sparkle independently.
+`stageAotOrFallback` rejects a combined limit for a Sparkle release.
+
 The host should compare `compiledVersion` to the offered version before
 asking for approval. The helper rejects older or equal versions. It keeps
 one operation in flight through the callbacks, so use independent UI and

@@ -98,10 +98,12 @@ void main() {
 
   Future<AotDelivery> deliver({
     String running = '1.1.0',
+    int? limit,
     Future<void> Function(Uint8List)? stage,
   }) => kit.stageAotOrFallback(
     offer,
     runningVersion: running,
+    maxTransferBytes: limit,
     reuseFrom: previous,
     preferSmallerTransfer: compare,
     stage:
@@ -135,6 +137,66 @@ void main() {
     approve = () => true;
     onPatch = () {};
     response = http.Response('', 404);
+  });
+
+  for (final enough in [false, true]) {
+    test(
+      'interrupted patch counts toward the installer budget: $enough',
+      () async {
+        await start();
+        response = http.Response.bytes(patch.sublist(0, 2), 200);
+        final pending = deliver(limit: full.length + (enough ? 2 : 1));
+        if (enough) {
+          expect(await pending, AotDelivery.installerStaged);
+          expect(kit.lastEvent!.transferred, full.length);
+        } else {
+          await expectLater(
+            pending,
+            throwsA(
+              isA<TransferLimitException>()
+                  .having((e) => e.committed, 'committed', 2)
+                  .having((e) => e.requested, 'requested', full.length),
+            ),
+          );
+          expect(await kit.pendingInstaller(), isNull);
+        }
+        expect(approvals, [AotFallbackReason.transfer]);
+        expect(stageCalls, 0);
+        expect(hits, [
+          '/feed',
+          '/app.aot',
+          '/feed',
+          '/feed',
+          if (enough) '/app.deb',
+        ]);
+      },
+    );
+  }
+
+  test('a refused patch does not authorize automatic fallback', () async {
+    await start();
+    await expectLater(
+      deliver(limit: 4),
+      throwsA(isA<TransferLimitException>()),
+    );
+    expect(approvals, isEmpty);
+    expect(hits, ['/feed']);
+  });
+
+  test('only the direct patch path can enforce a budget on macOS', () async {
+    await start(mac: true);
+    await expectLater(deliver(limit: 5), throwsArgumentError);
+    await expectLater(
+      kit.stageAot(
+        offer,
+        runningVersion: '1.0.0',
+        maxTransferBytes: 4,
+        stage: (_) async => fail('unexpected'),
+      ),
+      throwsA(isA<TransferLimitException>()),
+    );
+    expect(nativeCalls, 0);
+    expect(hits, ['/feed']);
   });
 
   for (final scenario in [

@@ -80,7 +80,10 @@ extension CodePushFeed on UpdateKit {
   /// installer, including [reuseFrom], cache and resumable prefixes. On a
   /// tie or smaller installer, ask for native approval with reason
   /// [AotFallbackReason.incompatible]. The host should allow for a full
-  /// download if ranges fail. Sparkle chooses its own download strategy.
+  /// download if ranges fail. [maxTransferBytes] limits the combined patch
+  /// and fallback payload requests, including partial attempts. A refused
+  /// request throws [TransferLimitException]. For a Sparkle release use
+  /// [stageAot] to limit the patch alone and handle native consent separately.
   Future<AotDelivery> stageAotOrFallback(
     Update update, {
     required String runningVersion,
@@ -90,7 +93,14 @@ extension CodePushFeed on UpdateKit {
     Future<void> Function(Update native)? onSparkle,
     File? reuseFrom,
     bool preferSmallerTransfer = false,
+    int? maxTransferBytes,
   }) => _run(() async {
+    if (maxTransferBytes != null && update.kind == UpdateKind.sparkle) {
+      throw ArgumentError('Sparkle controls its own transfer budget');
+    }
+    final budget = maxTransferBytes == null
+        ? null
+        : _TransferBudget(maxTransferBytes);
     final release = update.release;
     _require(
       !update.stagedAot &&
@@ -104,6 +114,7 @@ extension CodePushFeed on UpdateKit {
       runningVersion,
       stage,
       fallback: true,
+      budget: budget,
       preferSmallerTransfer: preferSmallerTransfer,
       reuseFrom: reuseFrom,
     );
@@ -135,7 +146,7 @@ extension CodePushFeed on UpdateKit {
       await onSparkle!(fresh);
       return AotDelivery.sparkleRequested;
     }
-    await _download(fresh, reuseFrom: reuseFrom);
+    await _download(fresh, reuseFrom: reuseFrom, budget: budget);
     return AotDelivery.installerStaged;
   });
 
@@ -144,16 +155,21 @@ extension CodePushFeed on UpdateKit {
   /// runner signature and base again, e.g. MacAotUpdates.stage. Returns false
   /// before transfer for incompatible builds. On rejection or network failure,
   /// the caller can still request the original native offer after a fresh check.
+  /// [maxTransferBytes] applies to patch payload requests across retries.
   Future<bool> stageAot(
     Update update, {
     required String runningVersion,
     required Future<void> Function(Uint8List bytes) stage,
+    int? maxTransferBytes,
   }) => _run(() async {
     final attempt = await _tryAot(
       update,
       runningVersion,
       stage,
       fallback: false,
+      budget: maxTransferBytes == null
+          ? null
+          : _TransferBudget(maxTransferBytes),
     );
     if (attempt.changed) throw StateError('AOT offer changed. Check again');
     return attempt.reason == null;
@@ -197,6 +213,7 @@ extension CodePushFeed on UpdateKit {
     String runningVersion,
     Future<void> Function(Uint8List bytes) stage, {
     required bool fallback,
+    required _TransferBudget? budget,
     bool preferSmallerTransfer = false,
     File? reuseFrom,
   }) async {
@@ -231,7 +248,14 @@ extension CodePushFeed on UpdateKit {
       // it may already have committed, even if its response was lost.
       final _TransferMeter meter;
       try {
-        meter = await _transfer(selected, id, file, null, alternate: patch);
+        meter = await _transfer(
+          selected,
+          id,
+          file,
+          null,
+          alternate: patch,
+          budget: budget,
+        );
       } catch (error) {
         if (!fallback || _closed || _cancelled) rethrow;
         if (error is _MissingFile) {

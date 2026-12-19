@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Share `maxTransferBytes` between an interrupted patch and its approved
+  installer fallback. Support direct AOT patch allowances on all desktops.
+
 * Add `checkOnly` to review offers on automatic sessions. Show transfer
   limit errors in UpdatePanel and report the safe byte counts in diagnostics.
 

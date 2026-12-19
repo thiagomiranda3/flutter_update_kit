@@ -897,7 +897,7 @@ class UpdateKit {
       url,
       for (final base in mirrors) base.resolve(url.pathSegments.last),
     ]) {
-      meter?.reserve(limit);
+      meter?.budget?.reserve(limit);
       try {
         await _fetchOne(
           location,
@@ -922,7 +922,7 @@ class UpdateKit {
           rethrow;
         }
       } finally {
-        meter?.release(limit - received);
+        meter?.budget?.release(limit - received);
       }
     }
   }
@@ -1219,17 +1219,13 @@ class UpdateKit {
     File? reuseFrom,
     int? maxTransferBytes,
   }) => _run(() async {
-    if (maxTransferBytes != null && maxTransferBytes < 0) {
-      throw ArgumentError.value(maxTransferBytes, 'maxTransferBytes');
-    }
+    final budget = maxTransferBytes == null
+        ? null
+        : _TransferBudget(maxTransferBytes);
     final offer = recheckInstallers && update.kind == UpdateKind.installer
         ? await _recheckInstaller(update.release)
         : update;
-    await _download(
-      offer,
-      reuseFrom: reuseFrom,
-      maxTransferBytes: maxTransferBytes,
-    );
+    await _download(offer, reuseFrom: reuseFrom, budget: budget);
   });
 
   Future<Update> _recheckInstaller(Release expected) async {
@@ -1267,7 +1263,7 @@ class UpdateKit {
   Future<void> _download(
     Update update, {
     File? reuseFrom,
-    int? maxTransferBytes,
+    _TransferBudget? budget,
   }) async {
     final (:release, :state) = await _verifyDownload(update);
     final asset = update.artifact!;
@@ -1280,7 +1276,7 @@ class UpdateKit {
             id,
             destination,
             await _installerSeed(update, reuseFrom),
-            maxTransferBytes: maxTransferBytes,
+            budget: budget,
           );
     if (_cancelled) throw http.RequestAbortedException(feed);
     await _replaceLocal(
