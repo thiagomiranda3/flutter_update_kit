@@ -123,21 +123,24 @@ void main() {
         client: client,
       );
       expect(() => open(overlays: false), throwsUnsupportedError);
-      Future<void> render(
+      Future<void> showLabels(OverlayAssets labels, int expected) async {
+        final text = (await labels.translations(path, {'title'}))['title']!;
+        await tester.pumpWidget(
+          Directionality(textDirection: TextDirection.ltr, child: Text(text)),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Revisão $expected'), findsOneWidget);
+      }
+
+      Future<OverlayAssets> render(
         UpdateKit kit,
         int expected, {
         required bool trial,
       }) async {
         final loaded = (await kit.bootAssets(allowed: keys))!;
         expect(loaded.trial, trial);
-        final text = (await loaded.value.translations(path, {
-          'title',
-        }))['title']!;
-        await tester.pumpWidget(
-          Directionality(textDirection: TextDirection.ltr, child: Text(text)),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Revisão $expected'), findsOneWidget);
+        await showLabels(loaded.value, expected);
+        return loaded.value;
       }
 
       final kit = open();
@@ -154,7 +157,29 @@ void main() {
       online = false;
       final reopened = open();
       addTearDown(reopened.dispose);
-      await render(reopened, 1, trial: false);
+      final previous = await render(reopened, 1, trial: false);
+
+      online = true;
+      revision++;
+      await reopened.download((await reopened.check())!);
+      online = false;
+      final failure = StateError('Host rejected the new view');
+      await expectLater(
+        reopened.activateAssets(
+          allowed: keys,
+          present: (loaded) async {
+            expect(loaded.trial, isTrue);
+            await showLabels(loaded.value, 3);
+            throw failure;
+          },
+          restore: () => showLabels(previous, 1),
+        ),
+        throwsA(same(failure)),
+      );
+      expect(find.text('Revisão 1'), findsOneWidget);
+      final status = await reopened.recoveryStatus();
+      expect(status.active?.version, '1.1.0');
+      expect(status.trial, isNull);
     },
   );
 }
