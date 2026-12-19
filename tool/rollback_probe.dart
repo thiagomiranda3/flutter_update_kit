@@ -53,6 +53,41 @@ Future<void> main(List<String> args) async {
   }
 
   if (!first.contains('base-slot')) return;
+  // A live child can pass probation after the journal becomes unwritable.
+  // The launcher must retain ownership until that child has finished.
+  final blocked = File('$storage/blocked.json').absolute;
+  final persistence = BundleSupervisor(
+    app: 'probe',
+    entry: entry,
+    journal: blocked,
+    key: await key.extractPublicKey(),
+    probation: Duration.zero,
+  );
+  try {
+    await persistence.run(
+      base,
+      candidate,
+      environment: {
+        'GETMAN_TRIAL': 'blockedJournal',
+        'TEST_JOURNAL': blocked.path,
+      },
+    );
+    throw StateError('Expected a failed confirmation');
+  } on RecoveryRequired {
+    final state = jsonDecode(await blocked.readAsString());
+    if (!await File('${blocked.path}.finished').exists() ||
+        state['active'] != base.signature ||
+        state['trial'] != candidate.signature) {
+      throw StateError('Launcher released ownership before child exit');
+    }
+  }
+  await Directory('${blocked.path}.next').delete();
+  if (!(await persistence.run(base, candidate)).rolledBack) {
+    throw StateError('Interrupted confirmation did not recover');
+  }
+  stdout.writeln(
+    'Retained ownership after failed confirmation until child exit',
+  );
   // Rotate back to the first physical slot for the third signed build.
   // The middle build must recover its own data after a confirmed crash.
   final chain = Directory('$storage/chain');

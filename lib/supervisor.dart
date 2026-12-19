@@ -290,7 +290,11 @@ class BundleSupervisor {
       }
       final lock = await File(path).open(mode: FileMode.append);
       try {
-        await lock.lock(FileLock.exclusive);
+        try {
+          await lock.lock(FileLock.exclusive);
+        } on FileSystemException {
+          throw const RecoveryRequired('Could not acquire launcher lock');
+        }
         return await action();
       } finally {
         await lock.close();
@@ -417,17 +421,31 @@ class BundleSupervisor {
               .then<int?>((code) => code)
               .timeout(probation, onTimeout: () => null);
           if (early == null || early == 0) {
-            state.remove('trial');
-            state.remove('failures');
-            if (!approved) {
-              state['previous'] = base.signature;
-              if (data != null) {
-                state['previousProfile'] = state['profile'];
-                state['profile'] = p.basename(data.path);
+            if (!approved || state.containsKey('failures')) {
+              state.remove('trial');
+              state.remove('failures');
+              if (!approved) {
+                state['previous'] = base.signature;
+                if (data != null) {
+                  state['previousProfile'] = state['profile'];
+                  state['profile'] = p.basename(data.path);
+                }
+              }
+              state['active'] = candidate.signature;
+              // The child may still be writing its profile. If confirmation
+              // fails, retain ownership until exit before permitting recovery.
+              try {
+                await _save(state);
+              } on FileSystemException {
+                await child.exitCode;
+                throw const RecoveryRequired(
+                  'Could not persist launch confirmation',
+                );
+              } catch (_) {
+                await child.exitCode;
+                rethrow;
               }
             }
-            state['active'] = candidate.signature;
-            await _save(state);
             return (
               version: candidate.version,
               rolledBack: false,

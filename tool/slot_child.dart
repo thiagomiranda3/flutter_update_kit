@@ -25,6 +25,14 @@ Future<void> main() async {
     return;
   }
   if (Platform.resolvedExecutable.contains('candidate-slot')) {
+    if (scenario == 'blockedJournal') {
+      final journal = Platform.environment['TEST_JOURNAL']!;
+      await Directory('$journal.next').create();
+      await reportHealthy();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await File('$journal.finished').writeAsString('done', flush: true);
+      return;
+    }
     if (scenario == 'noisy' || scenario == 'embedded') {
       final line = 'UPDATE_READY ${Platform.environment['UPDATE_TRIAL']}';
       stdout.add([255, 254]);
