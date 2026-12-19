@@ -441,8 +441,11 @@ new copy that no child has opened.
 
 With the app closed, call `await supervisor.previewProfileCopy()` to
 estimate a fresh copy of the selected profile under the launcher lock.
-Supply a free-space probe. The result reports logical file bytes, free
-bytes, the configured reserve and whether the copy fits. The preview
+Supply a free-space probe. The compiled launcher provides the same check
+via `launch --check-profile trusted-local-config.json` when `profiles` is
+configured. Read `requiredBytes`, `availableBytes`, `reserveBytes` and
+`fits` from its JSON response. Exit zero means the estimate succeeded,
+including when `fits` is false. The preview
 reads the entire profile tree even on a full volume. It neither creates a
 snapshot nor changes the journal. It does not check the executable or
 account for filesystem overhead. The actual trial rechecks available space.

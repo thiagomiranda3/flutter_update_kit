@@ -42,12 +42,14 @@ Future<void> main(List<String> args) async {
         'base': base,
         'candidate': candidate,
         'profiles': profiles.root.path,
+        'profileReserveBytes': 10,
         'journal': journal.path,
         'publicKey': base64Encode((await key.extractPublicKey()).bytes),
       }),
     );
 
     Future<String> invoke({
+      bool estimate = false,
       bool preview = false,
       bool rollback = false,
       int expected = 0,
@@ -56,6 +58,7 @@ Future<void> main(List<String> args) async {
       final result = await Process.run(
         launcher,
         [
+          if (estimate) '--check-profile',
           if (preview) '--check-rollback',
           if (rollback) '--rollback-confirmed',
           config.path,
@@ -74,6 +77,7 @@ Future<void> main(List<String> args) async {
     final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
+      await invoke(estimate: true, expected: 78, reason: 'launcher lock');
       await invoke(rollback: true, expected: 78, reason: 'launcher lock');
       await invoke(preview: true, expected: 78, reason: 'launcher lock');
       if (await journal.exists()) throw StateError('Contender wrote a journal');
@@ -88,6 +92,16 @@ Future<void> main(List<String> args) async {
     stdout.writeln(
       'Compiled launcher refused concurrent and unconfirmed rollback',
     );
+    final estimate = jsonDecode(await invoke(estimate: true));
+    if (estimate['requiredBytes'] != 8 ||
+        estimate['reserveBytes'] != 10 ||
+        estimate['availableBytes'] < 18 ||
+        estimate['fits'] != true ||
+        await journal.exists() ||
+        await profiles.root.list().length != 1) {
+      throw StateError('Invalid profile estimate or premature migration');
+    }
+    stdout.writeln('Measured a profile without launching either child');
     if (!Platform.isLinux) return;
     // The unsigned macOS and Windows fixtures cannot pass distribution trust.
     await invoke();

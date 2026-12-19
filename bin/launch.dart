@@ -11,9 +11,10 @@ import 'package:path/path.dart' as p;
 Future<void> main(List<String> args) async {
   final rollback = args.length == 2 && args.first == '--rollback-confirmed';
   final preview = args.length == 2 && args.first == '--check-rollback';
-  if (!rollback && !preview && args.length != 1) {
+  final estimate = args.length == 2 && args.first == '--check-profile';
+  if (!rollback && !preview && !estimate && args.length != 1) {
     stderr.writeln(
-      'launch [--check-rollback|--rollback-confirmed] trusted-local-config.json',
+      'launch [--check-profile|--check-rollback|--rollback-confirmed] trusted-local-config.json',
     );
     exitCode = 64;
     return;
@@ -85,6 +86,21 @@ Future<void> main(List<String> args) async {
     },
   );
   try {
+    if (estimate) {
+      if (profile == null) {
+        throw const RecoveryRequired('Missing profile configuration');
+      }
+      final result = await supervisor.previewProfileCopy();
+      stdout.writeln(
+        jsonEncode({
+          'requiredBytes': result.requiredBytes,
+          'availableBytes': result.availableBytes,
+          'reserveBytes': result.reserveBytes,
+          'fits': result.fits,
+        }),
+      );
+      return;
+    }
     if (preview) {
       final result = await supervisor.previewRollback(base, candidate);
       stdout.writeln(
