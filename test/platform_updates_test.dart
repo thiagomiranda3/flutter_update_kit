@@ -389,6 +389,41 @@ void main() {
     },
   );
 
+  testWidgets(
+    'finishing a save after suspension waits for a new foreground tap',
+    (tester) async {
+      final driver = _Driver();
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      final saved = Completer<bool>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              beforeApply: () => saved.future,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Update'));
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      saved.complete(true);
+      await tester.pump();
+      expect(driver.starts, 0);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(driver.checks, 2);
+      expect(driver.starts, 0);
+      await tester.tap(find.text('Update'));
+      await tester.pumpAndSettle();
+      expect(driver.starts, 1);
+    },
+  );
+
   testWidgets('a slow save cannot be superseded by a timer', (tester) async {
     final driver = _Driver();
     final session = PlatformUpdates.withDriver(driver);

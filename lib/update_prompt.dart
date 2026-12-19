@@ -249,6 +249,9 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
           generation != _generation) {
         return;
       }
+      // Saving can outlive the foreground session. Recheck on resume and
+      // wait for fresh consent before opening a store or restarting the app.
+      if (!_foreground) return;
       if (_refresh || !identical(widget.updates.available, offer)) {
         _refresh = true;
         return;
