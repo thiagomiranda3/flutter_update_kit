@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Fit large signed envelopes and withdrawal lists by falling back to a
+  complete installer when optional range metadata exceeds the wire limit.
+
 * Expose Zstandard decoding on `DesktopFeed`, stop decoders on cancellation
   and clean failed publisher sidecars without replacing existing files.
 

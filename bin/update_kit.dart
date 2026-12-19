@@ -49,6 +49,16 @@ Future<SimpleKeyPair> _singleSigner() async {
   return _signer(seeds.single);
 }
 
+Release _fit(Release release) {
+  final selected = release.fitForPublication();
+  if (!identical(selected, release)) {
+    stderr.writeln(
+      'Manifest limit reached. Using the complete installer without a range map.',
+    );
+  }
+  return selected;
+}
+
 Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'runner-patch') {
     final adaptive = args.length == 10 && args.last == '--adaptive';
@@ -164,7 +174,7 @@ Future<void> main(List<String> args) async {
       if ((await signer.extractPublicKey()) != key) {
         throw const FormatException('Withdrawal requires the current feed key');
       }
-      stdout.writeln(await next.sign(signer));
+      stdout.writeln(await _fit(next).sign(signer));
       return;
     }
     final assets = [manifest.path];
@@ -219,7 +229,7 @@ Future<void> main(List<String> args) async {
               rollout: config['rollout'] ?? 100,
             );
       final signer = await _singleSigner();
-      stdout.writeln(await next.sign(signer));
+      stdout.writeln(await _fit(next).sign(signer));
       return;
     }
     final repository = args[3];
@@ -435,7 +445,14 @@ Future<void> _writeRelease(
     installer: await asset('installer'),
     sparkle: config['sparkle'] ?? false,
   );
-  final envelope = await release.sign(key);
+  final selected = _fit(release);
+  final envelope = await selected.sign(key);
+  if (output != null &&
+      !identical(selected, release) &&
+      release.installer!.hasZstd) {
+    // Only remove a sidecar just generated in this build's private workspace.
+    await File(p.join(output.path, '${release.installer!.name}.zst')).delete();
+  }
   if (output == null) {
     stdout.writeln(envelope);
   } else {

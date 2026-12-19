@@ -453,6 +453,48 @@ class Release {
     'sparkle': sparkle,
   });
 
+  /// Exact byte size of the JSON envelope emitted by [sign], including
+  /// base64 padding and the 64-byte Ed25519 signature. Excludes a newline.
+  int get signedManifestBytes {
+    final size = utf8.encode(_payload()).length;
+    const overhead = '{"data":"","signature":""}'.length + 88;
+    return overhead + 4 * ((size + 2) ~/ 3);
+  }
+
+  /// Keeps the original release if it fits. Otherwise remove only optional
+  /// installer range metadata and retain the full file, digest and policy.
+  /// Throws if even the compact release exceeds [maxManifestBytes].
+  Release fitForPublication() {
+    if (signedManifestBytes <= maxManifestBytes) return this;
+    final asset = installer;
+    if (asset == null || (asset.blocks.isEmpty && asset.chunks.isEmpty)) {
+      throw const FormatException('Manifest too large');
+    }
+    final compact = Release(
+      app: app,
+      channel: channel,
+      target: target,
+      version: version,
+      notes: notes,
+      rollout: rollout,
+      abi: abi,
+      baseline: baseline,
+      mandatory: mandatory,
+      sequence: sequence,
+      mandatoryAfter: mandatoryAfter,
+      revoked: revoked,
+      module: module,
+      installer: Artifact(asset.name, asset.size, asset.digest),
+      aot: aot,
+      sparkle: sparkle,
+    );
+    _require(
+      compact.signedManifestBytes <= maxManifestBytes,
+      'Manifest too large',
+    );
+    return compact;
+  }
+
   /// Signs an envelope with the publisher's private Ed25519 key.
   Future<String> sign(KeyPair key) async {
     final payload = utf8.encode(_payload());

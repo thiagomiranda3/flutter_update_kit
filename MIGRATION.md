@@ -227,6 +227,15 @@ If ranges are unavailable or the estimated cost
 is too high, the client uses the complete artifact. Large maps fall back to
 the fixed 2 MiB format. Old clients ignore the new map and use the full file.
 
+Before signing, the CLI checks the entire 128 KiB envelope budget,
+including base64 overhead and the signature. If necessary it omits the
+installer range map and reports the switch to a full download on stderr.
+This applies to policy updates such as withdrawals as well. Rollout rules,
+revocations, release notes, AOT metadata and the full installer digest
+remain intact. A release that still exceeds the limit fails. For equivalent
+behavior outside the CLI, inspect `release.signedManifestBytes` and sign
+`release.fitForPublication()`. Direct `sign()` keeps its strict limit.
+
 Set `reserveBytes` to leave extra space for user data. The default is zero.
 `DesktopFeed` uses the system probe. For low-level `UpdateKit` and
 `stageRunnerPatch`, supply `freeBytes` when setting a positive reserve.

@@ -60,6 +60,31 @@ def verify(root):
         check(not output.exists(), "Failed build left a release")
         check(not list(root.glob(".update-kit-*")), "Failed build left temporary files")
 
+    # Fill the envelope to the base64 boundary with genuine release notes.
+    # An expanded policy must still be publishable without dropping revocations.
+    large = dict(app="demo", channel="stable", target="linux-x64", version="1.1.0",
+                 sequence=5, differential=True, installer=str(installer))
+    configuration.write_text(json.dumps(large))
+    seed_manifest = run("sign", configuration, data=feed).stdout.strip()
+    large["notes"] = "x" * ((128 * 1024 - len(seed_manifest)) // 4 * 3)
+    configuration.write_text(json.dumps(large))
+    boundary = root / "boundary.json"
+    boundary.write_bytes(run("sign", configuration, data=feed).stdout)
+    run("verify", boundary, public)
+    previous = json.loads(base64.b64decode(json.loads(boundary.read_bytes())["data"]))
+    check("blocks" in previous["installer"], "Unexpected map loss before withdrawal")
+    request = dict(app="demo", channel="stable", target="linux-x64",
+                   version="1.1.0", sequence=6, versions=["1.1.0", "1.0.1"])
+    configuration.write_text(json.dumps(request))
+    result = run("withdraw", boundary, public, configuration, data=feed)
+    check(b"Manifest limit" in result.stderr, "Missing full transfer notice")
+    boundary.write_bytes(result.stdout)
+    run("verify", boundary, public)
+    revised = json.loads(base64.b64decode(json.loads(result.stdout)["data"]))
+    previous["installer"].pop("blocks")
+    previous.update(sequence=6, revoked=sorted(request["versions"]), rollout=0)
+    check(revised == previous, "Compaction dropped release data")
+
     for case in ("compatible", "cheaper", "native"):
         if case == "native":
             (root / "new/app").write_bytes(b"changed native runner")
