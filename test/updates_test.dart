@@ -11,6 +11,7 @@ import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/logic.dart';
 import 'package:flutter_update_kit/pack.dart';
+import 'package:flutter_update_kit/preflight.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -590,6 +591,42 @@ void main() {
     expect(diagnostics.snapshot().last['phase'], 'ready');
     await diagnostics.close();
   });
+
+  test(
+    'preflight refuses low space and untrusted installers before handing off',
+    () async {
+      expect(await availableBytes(dir), greaterThan(0));
+      await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');
+      var space = 0;
+      var checks = 0;
+      final updater = UpdateKit(
+        app: 'demo',
+        target: 'windows-x64',
+        channel: 'stable',
+        abi: 'different',
+        current: '1.0.0',
+        storage: dir,
+        publicKey: public,
+        feed: Uri.https('primary.example', '/updates/update.json'),
+        freeBytes: (_) async => space,
+        installerTrust: (_) async {
+          checks++;
+          return false;
+        },
+        client: MockClient(
+          (r) async =>
+              http.Response.bytes(server[r.url.pathSegments.last]!, 200),
+        ),
+      );
+      addTearDown(updater.dispose);
+      await expectLater(stage(updater), throwsA(isA<FileSystemException>()));
+      expect(await updater.pendingInstaller(), isNull);
+      space = 1000;
+      await stage(updater);
+      await expectLater(updater.launchInstaller(), throwsFormatException);
+      expect(checks, 1);
+    },
+  );
 
   test('a hung EVC worker times out, recovers last good logic and unblocks the caller', () async {
     Future<void> patch(String version, String source) async {

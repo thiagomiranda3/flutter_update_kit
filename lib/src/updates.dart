@@ -39,6 +39,8 @@ class UpdateKit {
   final List<SimplePublicKey> _additional;
   final bool overlays;
   final String? zstdPath;
+  final Future<int> Function(Directory)? freeBytes;
+  final Future<bool> Function(File)? installerTrust;
   final Future<String> Function()? accessToken;
   final http.Client _client;
   final bool _ownsClient;
@@ -68,6 +70,8 @@ class UpdateKit {
     List<String> additionalPublicKeys = const [],
     this.overlays = false,
     this.zstdPath,
+    this.freeBytes,
+    this.installerTrust,
     this.accessToken,
     this.cohort,
     this.retries = 2,
@@ -658,6 +662,10 @@ class UpdateKit {
     final id = _id(release);
     final destination = _file('$id${p.extension(asset.name)}');
     if (!await _valid(destination, asset)) {
+      final free = freeBytes;
+      if (free != null && await free(_root) < asset.size) {
+        throw const FileSystemException('Insufficient download space');
+      }
       await _transfer(update, id, destination, reuseFrom);
     }
     if (_cancelled) throw http.RequestAbortedException(feed);

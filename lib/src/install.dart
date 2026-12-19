@@ -35,6 +35,15 @@ extension DesktopInstallation on UpdateKit {
     if (expected != null && _id(expected) != _id(staged.release)) {
       throw StateError('Installer changed while preparing to quit');
     }
+    final trust = installerTrust;
+    if (trust != null && !await trust(staged.file)) {
+      throw const FormatException('Installer rejected by native trust policy');
+    }
+    final free = freeBytes;
+    if (free != null &&
+        await free(staged.file.parent) < staged.release.installer!.size) {
+      throw const FileSystemException('Insufficient install space');
+    }
     _emit(Phase.installing, version: staged.release.version);
     final extension = p.extension(staged.file.path);
     if (Platform.isWindows &&
@@ -75,6 +84,13 @@ extension DesktopInstallation on UpdateKit {
         throw UnsupportedError('Requires a regular AppImage');
       }
       final current = File(path);
+      if (free != null &&
+          await free(current.parent) <
+              await current.length() + staged.release.installer!.size) {
+        throw const FileSystemException(
+          'Insufficient space for AppImage backup',
+        );
+      }
       final dir = await current.parent.createTemp('.update-');
       final replacement = File(p.join(dir.path, 'next.AppImage'));
       final backup = File(p.join(dir.path, 'previous.AppImage'));

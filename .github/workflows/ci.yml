@@ -26,6 +26,7 @@ jobs:
         if: runner.os == 'Linux'
         run: echo "KIT_TEST_ZSTD=$(command -v zstd)" >> "$GITHUB_ENV"
       - run: dart pub global run fvm:main flutter test --no-pub
+      - run: dart pub global run fvm:main dart build cli --target=bin/launch.dart
       - name: Verify supervised recovery and repeated launch
         shell: bash
         run: |
