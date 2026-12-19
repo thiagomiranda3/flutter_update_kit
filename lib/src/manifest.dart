@@ -42,7 +42,11 @@ class Artifact {
     _require(
       chunks.isEmpty ||
           (blocks.isEmpty &&
-              chunks.length <= 1150 &&
+              chunks.length <= (chunks.first.frameSize == null ? 1150 : 570) &&
+              chunks.every(
+                (c) =>
+                    (c.frameSize == null) == (chunks.first.frameSize == null),
+              ) &&
               chunks
                   .take(chunks.length - 1)
                   .every((c) => c.size >= ContentChunk.minimum) &&
@@ -68,11 +72,17 @@ class Artifact {
     File file, {
     bool differential = false,
     bool fastCdc = false,
+    String? zstdPath,
   }) async {
     final blocks = <String>[];
-    final chunks = fastCdc ? await ContentChunk.scan(file) : <ContentChunk>[];
+    final chunks = (fastCdc || zstdPath != null)
+        ? await ContentChunk.scan(file)
+        : <ContentChunk>[];
     if (chunks.length > 1150) chunks.clear();
-    if ((differential || fastCdc) && chunks.isEmpty) {
+    if (zstdPath != null && chunks.isNotEmpty && chunks.length <= 570) {
+      await _compressFrames(file, chunks, zstdPath);
+    }
+    if ((differential || fastCdc || zstdPath != null) && chunks.isEmpty) {
       final input = await file.open();
       try {
         while (true) {
@@ -101,7 +111,9 @@ class Artifact {
         blocks: List<String>.from(map['blocks'] ?? const []),
         chunks: [
           for (final row in (map['fastcdc1'] ?? const []) as List)
-            ContentChunk(row[0], row[1]),
+            row.length == 2
+                ? ContentChunk(row[0], row[1])
+                : ContentChunk(row[0], row[1], row[2], row[3]),
         ],
       );
 

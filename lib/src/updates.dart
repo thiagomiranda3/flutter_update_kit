@@ -37,6 +37,7 @@ class UpdateKit {
   final SimplePublicKey _key;
   final List<SimplePublicKey> _additional;
   final bool overlays;
+  final String? zstdPath;
   final Future<String> Function()? accessToken;
   final http.Client _client;
   final bool _ownsClient;
@@ -64,6 +65,7 @@ class UpdateKit {
     required String publicKey,
     List<String> additionalPublicKeys = const [],
     this.overlays = false,
+    this.zstdPath,
     this.accessToken,
     this.cohort,
     this.retries = 2,

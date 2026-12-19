@@ -144,4 +144,61 @@ void main() {
     await stage('1.6.0', [4, 6, 3, 5]);
     expect(ranges, isEmpty);
   });
+  final zstd = Platform.environment['KIT_TEST_ZSTD'];
+  test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    final source = await File('${dir.path}/app.exe')
+        .writeAsBytes(Uint8List(800000));
+    final asset = await Artifact.fromFile(source, zstdPath: zstd);
+    final sidecar = File('${source.path}.zst');
+    await asset.verifySidecar(sidecar);
+    final payload = await sidecar.readAsBytes();
+    expect(payload.length, lessThan(10000));
+    final envelope = await Release(
+      app: 'demo',
+      channel: 'stable',
+      target: 'windows-x64',
+      version: '1.0.1',
+      installer: asset,
+    ).sign(key);
+    for (final damage in [false, true]) {
+      var full = 0, compressed = 0;
+      final client = MockClient((r) async {
+        if (r.url.path.endsWith('.json')) return http.Response(envelope, 200);
+        if (r.url.path.endsWith('.zst')) {
+          compressed++;
+          final data = Uint8List.fromList(payload);
+          if (damage) data[0] ^= 1;
+          return http.Response.bytes(
+            data,
+            206,
+            headers: {
+              'content-range': 'bytes 0-${data.length - 1}/${data.length}',
+            },
+          );
+        }
+        full++;
+        return http.Response.bytes(await source.readAsBytes(), 200);
+      });
+      final kit = UpdateKit(
+        app: 'demo',
+        channel: 'stable',
+        target: 'windows-x64',
+        current: '1.0.0',
+        abi: 'v1',
+        storage: await dir.createTemp(),
+        publicKey: base64Encode((await key.extractPublicKey()).bytes),
+        client: client,
+        feed: Uri.https('host.example', '/feed.json'),
+        zstdPath: zstd,
+      );
+      addTearDown(kit.dispose);
+      await kit.download((await kit.check())!);
+      expect(compressed, 1);
+      expect(full, damage ? 1 : 0);
+      expect((await kit.pendingInstaller())!.version, '1.0.1');
+    }
+  }, skip: zstd == null);
 }

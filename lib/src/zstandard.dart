@@ -1,0 +1,107 @@
+// Optional host-provided Zstandard executable. The feed cannot pick a tool,
+// parameters, or local paths. Verify compressed bytes before decompression.
+part of '../flutter_update_kit.dart';
+
+Future<Uint8List> _zstd(
+  String executable,
+  Uint8List input, {
+  int? decompressTo,
+}) async {
+  _require(p.isAbsolute(executable), 'Use a trusted absolute zstd path');
+  final child = await Process.start(executable, [
+    '-q',
+    '-c',
+    if (decompressTo != null) ...['-d', '-M8MB'],
+  ]);
+  final limit = decompressTo ?? ContentChunk.maximum + 65536;
+  final builder = BytesBuilder(copy: false);
+  final timer = Timer(const Duration(seconds: 20), () => child.kill());
+  try {
+    await Future.wait<void>([
+      child.stderr.drain<void>(),
+      child.stdout.forEach((bytes) {
+        if (builder.length + bytes.length > limit) {
+          child.kill();
+          throw const FormatException('Oversized Zstandard output');
+        }
+        builder.add(bytes);
+      }),
+      () async {
+        child.stdin.add(input);
+        await child.stdin.close();
+      }(),
+    ]);
+    _require(
+      await child.exitCode == 0 &&
+          (decompressTo == null || builder.length == decompressTo),
+      'Invalid Zstandard frame',
+    );
+    return builder.takeBytes();
+  } finally {
+    timer.cancel();
+    child.kill();
+  }
+}
+
+Future<void> _compressFrames(
+  File file,
+  List<ContentChunk> chunks,
+  String executable,
+) async {
+  final output = File('${file.path}.zst');
+  await output.create(exclusive: true);
+  final source = await file.open();
+  final sink = await output.open(mode: FileMode.write);
+  try {
+    for (int i = 0; i < chunks.length; i++) {
+      final chunk = chunks[i];
+      final bytes = await source.read(chunk.size);
+      _require(
+        sha256.convert(bytes).toString() == chunk.digest,
+        'Input changed',
+      );
+      final compressed = await _zstd(executable, bytes);
+      await sink.writeFrom(compressed);
+      chunks[i] = ContentChunk(
+        chunk.size,
+        chunk.digest,
+        compressed.length,
+        sha256.convert(compressed).toString(),
+      );
+    }
+    await sink.flush();
+  } finally {
+    await sink.close();
+    await source.close();
+  }
+}
+
+extension ZstdInstaller on Artifact {
+  bool get hasZstd => chunks.isNotEmpty && chunks.first.frameSize != null;
+
+  Future<void> verifySidecar(File file) async {
+    _require(
+      hasZstd &&
+          await FileSystemEntity.type(file.path, followLinks: false) ==
+              FileSystemEntityType.file,
+      'Missing sidecar',
+    );
+    final source = await file.open();
+    try {
+      for (final c in chunks) {
+        final bytes = await source.read(c.frameSize!);
+        _require(
+          bytes.length == c.frameSize &&
+              sha256.convert(bytes).toString() == c.frameDigest,
+          'Invalid compressed data',
+        );
+      }
+      _require(
+        await source.position() == await source.length(),
+        'Trailing bytes',
+      );
+    } finally {
+      await source.close();
+    }
+  }
+}

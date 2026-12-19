@@ -88,6 +88,11 @@ extension _Transfer on UpdateKit {
         ? update._directory.resolve(asset.name)
         : (update._assets[asset.name] ??
               (throw const FormatException('Missing private asset')));
+    final compressed = asset.hasZstd && zstdPath != null
+        ? (update._assets.isEmpty
+              ? update._directory.resolve('${asset.name}.zst')
+              : update._assets['${asset.name}.zst'])
+        : null;
     final partial = _file('$id.part');
     final marker = _file('$id.validator');
     final clock = Stopwatch()..start();
@@ -116,12 +121,16 @@ extension _Transfer on UpdateKit {
       final output = await partial.open(
         mode: count == 0 ? FileMode.write : FileMode.append,
       );
-      Future<void> append(List<int> bytes, {bool local = false}) async {
+      Future<void> append(
+        List<int> bytes, {
+        bool local = false,
+        int? wireBytes,
+      }) async {
         if (_cancelled) throw http.RequestAbortedException(url);
         _require(count + bytes.length <= asset.size, 'Excess artifact bytes');
         await output.writeFrom(bytes);
         count += bytes.length;
-        if (!local) transferred += bytes.length;
+        if (!local) transferred += wireBytes ?? bytes.length;
         final elapsed = clock.elapsedMicroseconds;
         _emit(
           Phase.downloading,
@@ -145,7 +154,7 @@ extension _Transfer on UpdateKit {
               ifRange: tag,
             );
           } else if (asset.chunks.isNotEmpty) {
-            await _rebuildChunks(asset, url, seed, append);
+            await _rebuildChunks(asset, url, seed, compressed, append);
           } else if (seed != null &&
               asset.blocks.isNotEmpty &&
               await seed.exists()) {

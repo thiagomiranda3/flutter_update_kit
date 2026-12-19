@@ -21,7 +21,7 @@ The Getman reference app lives on its dev branch.
 - [x] Bounded parallel range requests, progress and cancellation.
 - [x] Reuse verified content across versions, including skipped releases.
 - [x] Bounded persistent chunk cache with eviction and corruption recovery.
-- [ ] Optional per-chunk Zstandard with bounded decompression.
+- [x] Optional per-chunk Zstandard with bounded decompression.
 - [x] Preserve legacy manifests, full-file SHA-256 and full download fallback.
 
 ## 0.5 — Build and publish

@@ -41,6 +41,11 @@ Future<void> main(List<String> args) async {
         throw const FormatException('Cannot publish damaged asset');
       }
       assets.add(file.path);
+      if (artifact.hasZstd) {
+        final zstd = File('${file.path}.zst');
+        await artifact.verifySidecar(zstd);
+        assets.add(zstd.path);
+      }
     }
     final version = 'v${release.version}';
     final result = await Process.run('gh', [
@@ -126,6 +131,7 @@ Future<void> main(List<String> args) async {
         ? null
         : await Artifact.fromFile(
             File(path),
+            zstdPath: field == 'installer' ? config['zstdPath'] : null,
             fastCdc: config['fastCdc'] == true && field == 'installer',
             differential:
                 config['differential'] == true && field == 'installer',

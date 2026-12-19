@@ -9,13 +9,27 @@ class ContentChunk {
   static const normal = 1024 * 1024;
   static const maximum = 4 * normal;
 
-  ContentChunk(this.size, this.digest) {
+  final int? frameSize;
+  final String? frameDigest;
+  ContentChunk(this.size, this.digest, [this.frameSize, this.frameDigest]) {
+    _require(
+      (frameSize == null && frameDigest == null) ||
+          (frameSize != null &&
+              frameSize! > 0 &&
+              frameSize! <= maximum + 65536 &&
+              _digest.hasMatch(frameDigest ?? '')),
+      'Invalid frame',
+    );
     _require(
       size > 0 && size <= maximum && _digest.hasMatch(digest),
       'Bad content chunk',
     );
   }
-  List<Object> toJson() => [size, digest];
+  List<Object> toJson() => [
+    size,
+    digest,
+    if (frameSize != null) ...[frameSize!, frameDigest!],
+  ];
 
   static final _gear = List<int>.generate(256, (i) {
     final bytes = sha256.convert([i]).bytes;
@@ -148,7 +162,8 @@ extension _ChunkTransfer on UpdateKit {
     Artifact asset,
     Uri url,
     File? seed,
-    Future<void> Function(List<int>, {bool local}) append,
+    Uri? compressed,
+    Future<void> Function(List<int>, {bool local, int? wireBytes}) append,
   ) async {
     final positions = <String, int>{};
     if (seed != null &&
@@ -170,18 +185,23 @@ extension _ChunkTransfer on UpdateKit {
     } on FileSystemException {
       /* unreachable cache */
     }
+    final frameOffsets = <int>[];
+    int packed = 0;
     int cost = 0;
     final offsets = <int>[];
     var cursor = 0;
     for (final c in asset.chunks) {
+      frameOffsets.add(packed);
+      packed += c.frameSize ?? 0;
       offsets.add(cursor);
       cursor += c.size;
       if (!positions.containsKey(c.digest) && !cached.containsKey(c.digest)) {
-        cost += c.size + 16384;
+        cost +=
+            (compressed == null ? c.size : min(c.size, c.frameSize!)) + 16384;
       }
     }
     if (cost >= asset.size) return;
-    Future<({Uint8List bytes, bool local})> load(int i) async {
+    Future<({Uint8List bytes, int transferred})> load(int i) async {
       if (_cancelled) throw http.RequestAbortedException(url);
       final c = asset.chunks[i];
       final offset = positions[c.digest];
@@ -194,7 +214,7 @@ extension _ChunkTransfer on UpdateKit {
             final data = await input.read(c.size);
             if (data.length == c.size &&
                 sha256.convert(data).toString() == c.digest) {
-              return (bytes: data, local: true);
+              return (bytes: data, transferred: 0);
             }
           } finally {
             await input.close();
@@ -204,6 +224,30 @@ extension _ChunkTransfer on UpdateKit {
         }
       }
       final builder = BytesBuilder(copy: false);
+      if (compressed != null && c.frameSize! < c.size) {
+        try {
+          await _fetch(
+            compressed,
+            c.frameSize!,
+            builder.add,
+            offset: frameOffsets[i],
+            size: packed,
+          );
+          final frame = builder.takeBytes();
+          if (sha256.convert(frame).toString() != c.frameDigest) {
+            throw const _RangeUnavailable();
+          }
+          final inflated = await _zstd(zstdPath!, frame, decompressTo: c.size);
+          if (sha256.convert(inflated).toString() != c.digest) {
+            throw const _RangeUnavailable();
+          }
+          return (bytes: inflated, transferred: c.frameSize!);
+        } on http.RequestAbortedException {
+          rethrow;
+        } on Exception {
+          throw const _RangeUnavailable();
+        }
+      }
       await _fetch(
         url,
         c.size,
@@ -215,7 +259,7 @@ extension _ChunkTransfer on UpdateKit {
       if (sha256.convert(data).toString() != c.digest) {
         throw const _RangeUnavailable();
       }
-      return (bytes: data, local: false);
+      return (bytes: data, transferred: c.size);
     }
 
     for (int start = 0; start < asset.chunks.length; start += parallelism) {
@@ -228,7 +272,11 @@ extension _ChunkTransfer on UpdateKit {
           load(i),
       ]);
       for (final piece in group) {
-        await append(piece.bytes, local: piece.local);
+        await append(
+          piece.bytes,
+          local: piece.transferred == 0,
+          wireBytes: piece.transferred,
+        );
       }
     }
   }

@@ -22,6 +22,9 @@ jobs:
       - run: dart pub global run fvm:main flutter pub get
       - run: dart pub global run fvm:main flutter analyze --no-pub
       - run: dart pub global run fvm:main dart format --output=none --set-exit-if-changed lib bin test tool
+      - name: Enable Zstandard integration
+        if: runner.os == 'Linux'
+        run: echo "KIT_TEST_ZSTD=$(command -v zstd)" >> "$GITHUB_ENV"
       - run: dart pub global run fvm:main flutter test --no-pub
       - name: Verify supervised recovery and repeated launch
         shell: bash
