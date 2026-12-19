@@ -1351,9 +1351,23 @@ void main() {
       return k;
     }
 
-    final bucket = await install('1.0.0').installationCohort();
+    final simultaneous = await Future.wait([
+      for (var i = 0; i < 16; i++) install('1.0.$i').installationCohort(),
+    ]);
+    final bucket = simultaneous.first;
+    expect(simultaneous, everyElement(bucket));
     expect(bucket, inInclusiveRange(0, 99));
     expect(await install('2.0.0').installationCohort(), bucket);
+    final file = dir.listSync().whereType<File>().singleWhere(
+      (f) => f.path.endsWith('.cohort'),
+    );
+    await file.writeAsString('100');
+    await expectLater(
+      install('2.1.0').installationCohort(),
+      throwsFormatException,
+    );
+    await file.writeAsString('42');
+    expect(await install('2.2.0').installationCohort(), 42);
   });
   test(
     'reassemble reordered blocks completely offline after the offer',

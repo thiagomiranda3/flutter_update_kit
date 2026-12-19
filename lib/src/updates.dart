@@ -220,18 +220,37 @@ class UpdateKit {
     );
   }
 
+  // Multiple contracts in one app isolate share one rollout assignment.
+  // Only coalesce concurrent I/O so that later calls recheck disk state.
+  static final _assignments = <String, Future<int>>{};
+
   /// Stable across restarts, ABI changes, channels and native upgrades.
   /// The bucket is local to this app and never travels with the request.
   Future<int> installationCohort() async {
     if (cohort != null) return cohort!;
     final key = sha256.convert(utf8.encode(app));
-    final file = File(p.join(_root.parent.path, '$key.cohort'));
-    if (await file.exists()) {
-      final bucket = int.tryParse(await file.readAsString());
-      _require(bucket != null && bucket >= 0 && bucket < 100, 'Invalid cohort');
-      return bucket!;
+    final parent = _root.parent;
+    await parent.create(recursive: true);
+    final path = p.join(await parent.resolveSymbolicLinks(), '$key.cohort');
+    return _assignments.putIfAbsent(
+      path,
+      () => _readOrAssign(File(path)).whenComplete(() {
+        _assignments.remove(path);
+      }),
+    );
+  }
+
+  static Future<int> _readOrAssign(File file) async {
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type != FileSystemEntityType.notFound) {
+      _require(
+        type == FileSystemEntityType.file && await file.length() <= 2,
+        'Invalid cohort file',
+      );
+      final raw = await file.readAsString();
+      _require(RegExp(r'^[0-9]{1,2}$').hasMatch(raw), 'Invalid cohort');
+      return int.parse(raw);
     }
-    await file.parent.create(recursive: true);
     final bucket = Random.secure().nextInt(100);
     final pending = await File('${file.path}.tmp')
         .writeAsString('$bucket', flush: true);
