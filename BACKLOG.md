@@ -100,6 +100,11 @@ The Getman reference app lives on its dev branch.
   The [Getman dev pilot](AOT.md#two-confirmed-revisions-and-recovery-in-getman)
   confirmed 302 and 303, then recovered through 302 to 301 with distinct
   collection and draft values from 303 intact. The profile schema stayed compatible.
+- [x] Read both Getman desktop manifests produced with kit `1372afe` by
+  `sign_desktop.dart` from Getman dev `96a01116`. The offline
+  [compatibility test](test/getman_desktop_test.dart) reuses a synthetic
+  2 MiB prefix, fetches the tail once, vetoes exit and restores the
+  verified installer in a new session. It uses simulated GitHub responses.
 - [ ] Integrate the Windows and Linux signed feeds and ship an external launcher.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
 

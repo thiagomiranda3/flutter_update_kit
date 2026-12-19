@@ -1,0 +1,110 @@
+// The Getman dev publisher (96a01116) and its pinned kit (1372afe) signed
+// these fixtures under a disposable key. Reproduce with sign_desktop.dart,
+// tag v1.14.0 and each expected filename containing 2 MiB of ASCII g followed
+// by "fixture <target>". No executable or signing seed is required at test time.
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/src/native_driver.dart'
+    show createInstallerDriver;
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  for (final target in ['linux-x64', 'windows-x64']) {
+    test('Getman pinned publisher to current desktop adapter on $target', () async {
+      final temp = await Directory.systemTemp.createTemp('getman-feed-');
+      addTearDown(() => temp.delete(recursive: true));
+      const folder = 'test/fixtures/getman';
+      const size = 2 * 1024 * 1024;
+      final name = target == 'linux-x64'
+          ? 'getman-v1.14.0-linux-x86_64.AppImage'
+          : 'getman-1.14.0-windows-x64-setup.exe';
+      final manifest = 'stable-$target.json';
+      final wire = await File('$folder/$manifest').readAsBytes();
+      final public = (await File('$folder/public.txt').readAsString()).trim();
+      final bytes = utf8.encode('fixture $target');
+      final previous = await File('${temp.path}/previous')
+          .writeAsBytes(Uint8List(size)..fillRange(0, size, 103));
+      final source = GitHubReleases(
+        owner: 'thiagomiranda3',
+        repository: 'Getman',
+        manifest: manifest,
+      );
+      var saves = 0;
+      var reads = 0;
+      var checks = 0;
+      final config = GitHubDesktopFeed(
+        app: 'getman',
+        source: source,
+        target: target,
+        publicKey: public,
+        directory: temp.path,
+        previousInstaller: previous.path,
+        prepareToQuit: () async {
+          saves++;
+          return false;
+        },
+        verifyInstaller: (_) async => fail('Save veto must precede handoff'),
+        quit: () async => fail('Unexpected quit'),
+      );
+      PlatformUpdates open() => http.runWithClient(
+        () =>
+            PlatformUpdates.withDriver(createInstallerDriver('1.13.0', config)),
+        () => MockClient((request) async {
+          if (request.url == source.api) {
+            checks++;
+            return http.Response(
+              jsonEncode([
+                {
+                  'tag_name': 'v1.14.0',
+                  'draft': false,
+                  'prerelease': false,
+                  'assets': [
+                    for (final path in [manifest, name])
+                      {'name': path, 'state': 'uploaded'},
+                  ],
+                },
+              ]),
+              200,
+            );
+          }
+          const base =
+              'https://github.com/thiagomiranda3/Getman/releases/download/v1.14.0/';
+          if (request.url.toString() == '$base$manifest') {
+            return http.Response.bytes(wire, 200);
+          }
+          expect(request.url.toString(), '$base$name');
+          final end = size + bytes.length - 1;
+          expect(request.headers['range'], 'bytes=$size-$end');
+          reads++;
+          return http.Response.bytes(
+            bytes,
+            206,
+            headers: {'content-range': 'bytes $size-$end/${end + 1}'},
+          );
+        }),
+      );
+      final first = open();
+      try {
+        final offer = (await first.check())!;
+        expect(offer.version, '1.14.0');
+        expect(offer.phase, 'idle');
+        expect(await first.apply(expected: offer), isFalse);
+      } finally {
+        first.dispose();
+      }
+      final second = open();
+      addTearDown(second.dispose);
+      final restored = (await second.check())!;
+      expect(restored.phase, 'ready');
+      expect(await second.apply(expected: restored), isFalse);
+      expect(checks, 3);
+      expect(saves, 2);
+      expect(reads, 1);
+    });
+  }
+}
