@@ -25,6 +25,23 @@ Future<void> main() async {
     return;
   }
   if (Platform.resolvedExecutable.contains('candidate-slot')) {
+    if (scenario == 'noisy' || scenario == 'embedded') {
+      final line = 'UPDATE_READY ${Platform.environment['UPDATE_TRIAL']}';
+      stdout.add([255, 254]);
+      stdout.add(List.filled(1024 * 1024, 65));
+      stdout.writeln(line);
+      stdout.writeln('${line}x');
+      if (scenario == 'embedded') {
+        await stdout.flush();
+        return;
+      }
+      stdout.write(line.substring(0, 5));
+      await stdout.flush();
+      stdout.write('${line.substring(5)}\r\n');
+      stdout.add(List.filled(1024 * 1024, 255));
+      await stdout.flush();
+      return;
+    }
     if (data != null) await data.writeAsString('migrated', flush: true);
     if (Platform.environment['GETMAN_TRIAL'] == 'crash') exit(17);
     if (Platform.environment['GETMAN_TRIAL'] == 'hang') {

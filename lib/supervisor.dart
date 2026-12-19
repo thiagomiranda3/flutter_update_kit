@@ -13,6 +13,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
+import 'src/readiness.dart';
+
 /// Signals that the child has mounted and initialized its persistent services.
 Future<void> reportHealthy() async {
   final ticket = Platform.environment['UPDATE_TRIAL'];
@@ -575,17 +577,17 @@ class BundleSupervisor {
       if (!ready.isCompleted) ready.complete(value);
     }
 
-    unawaited(child.stderr.drain<void>());
-    child.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(
-          (line) {
-            if (line == 'UPDATE_READY $token') complete(true);
-          },
-          onError: (Object error) => complete(false),
-          onDone: () => complete(false),
-        );
+    final marker = ReadinessLine(token);
+    // Continue draining both pipes for the child's lifetime. Native logs
+    // need no text decoding and must not influence an accepted handshake.
+    unawaited(child.stderr.drain<void>().catchError((Object _) {}));
+    child.stdout.listen(
+      (bytes) {
+        if (!ready.isCompleted && marker.add(bytes)) complete(true);
+      },
+      onError: (Object error) => complete(false),
+      onDone: () => complete(marker.atEnd),
+    );
     if (await ready.future.timeout(timeout, onTimeout: () => false)) {
       return child;
     }

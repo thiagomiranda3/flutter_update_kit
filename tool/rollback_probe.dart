@@ -27,6 +27,7 @@ Future<void> main(List<String> args) async {
     'healthy',
     'repeat',
     'corrupt',
+    if (first.contains('base-slot')) ...['noisy', 'embedded'],
   ]) {
     final test = scenario == 'repeat' ? 'crash' : scenario;
     final supervisor = BundleSupervisor(
@@ -44,7 +45,8 @@ Future<void> main(List<String> args) async {
       slot,
       environment: {'GETMAN_TRIAL': scenario},
     );
-    if (result.exitCode != 0 || result.rolledBack != (scenario != 'healthy')) {
+    final expectRecovery = scenario != 'healthy' && scenario != 'noisy';
+    if (result.exitCode != 0 || result.rolledBack != expectRecovery) {
       throw StateError('$scenario: $result');
     }
     stdout.writeln('$scenario: $result');
