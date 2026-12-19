@@ -72,11 +72,23 @@ class AutoUpdater {
   }
 
   Future<Update?> _checkOnce(bool manual, File? reuseFrom) async {
-    await _download;
+    // Enter kit.check synchronously when idle so cancel() immediately after
+    // checkForUpdates() cannot be lost to a later operation reset.
+    final active = _download;
+    if (active != null) await active;
     _offer = null;
     final update = await kit.check(manual: manual);
     _offer = update;
     if (!autoDownload || update == null) return update;
+    // Let the asynchronous available event reach subscribers before any
+    // automatic transfer or irreversible native handoff.
+    await Future<void>.value();
+    if (kit._closed || kit._cancelled) return update;
+    final explicit = _download;
+    if (explicit != null) {
+      await explicit;
+      return update;
+    }
     final allow = allowAutoDownload;
     if (allow != null) {
       final abort = _decision = Completer<void>();

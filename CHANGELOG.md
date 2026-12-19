@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Honor immediate cancellation and allow offer listeners to stop automatic
+  transfers before invoking Sparkle or consulting the host download policy.
+
 * Expose HTTP status and retry deadlines through UpdateHttpException.
   Distinguish local cooldowns from network responses in diagnostics.
   Defer polling until the first available feed origin can be used.

@@ -323,6 +323,120 @@ void main() {
     },
   );
 
+  test(
+    'immediate cancellation prevents a queued check and allows a retry',
+    () async {
+      await publish('2.0.0');
+      final updater = AutoUpdater(
+        kit,
+        prepareToQuit: () async => false,
+        quit: () async {},
+      );
+      final attempt = updater.checkForUpdates();
+      updater.cancel();
+      await expectLater(attempt, throwsA(isA<http.RequestAbortedException>()));
+      expect(kit.lastEvent?.phase, Phase.cancelled);
+      expect(hits, isEmpty);
+      await updater.checkForUpdates();
+      expect(hits, ['update.json', 'main.evc']);
+    },
+  );
+
+  for (final sparkle in [false, true]) {
+    test(
+      'cancel on the offer prevents automatic handoff (sparkle=$sparkle)',
+      () async {
+        await publish('2.0.0', sparkle: sparkle);
+        final updater = AutoUpdater(
+          sparkle ? host(abi: 'native') : kit,
+          prepareToQuit: () async => false,
+          quit: () async {},
+          onSparkle: (_) async => fail('Cancelled Sparkle handoff'),
+        );
+        final sub = updater.events.listen((event) {
+          if (event.phase == Phase.available) updater.cancel();
+        });
+        addTearDown(sub.cancel);
+        await updater.checkForUpdates();
+        expect(hits, ['update.json']);
+        expect(
+          updater.available!.kind,
+          sparkle ? UpdateKind.sparkle : UpdateKind.module,
+        );
+      },
+    );
+  }
+
+  test(
+    'an explicit request from the available event takes precedence',
+    () async {
+      await publish('2.0.0', sparkle: true);
+      final started = Completer<void>();
+      final finish = Completer<void>();
+      var dispatches = 0;
+      final updater = AutoUpdater(
+        host(abi: 'native'),
+        prepareToQuit: () async => false,
+        quit: () async {},
+        allowAutoDownload: (_) => fail('Manual request already in progress'),
+        onSparkle: (_) async {
+          dispatches++;
+          started.complete();
+          await finish.future;
+        },
+      );
+      final sub = updater.events.listen((event) {
+        if (event.phase == Phase.available) unawaited(updater.downloadUpdate());
+      });
+      addTearDown(sub.cancel);
+      final check = updater.checkForUpdates();
+      await started.future.timeout(const Duration(seconds: 2));
+      finish.complete();
+      await check;
+      expect(dispatches, 1);
+      expect(hits, ['update.json']);
+    },
+  );
+
+  test(
+    'a timed out transfer decision cannot start a late automatic download',
+    () async {
+      await publish('2.0.0');
+      final pending = Completer<bool>();
+      var deciding = false;
+      final updater = AutoUpdater(
+        kit,
+        prepareToQuit: () async => false,
+        quit: () async {},
+        allowAutoDownload: (_) {
+          deciding = true;
+          return pending.future;
+        },
+      );
+      await runZoned(
+        () async {
+          await expectLater(
+            updater.checkForUpdates(),
+            throwsA(isA<TimeoutException>()),
+          );
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) =>
+              parent.createTimer(
+                zone,
+                deciding && duration == kit.timeout ? Duration.zero : duration,
+                callback,
+              ),
+        ),
+      );
+      pending.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(hits, ['update.json']);
+      await updater.downloadUpdate();
+      expect(hits, ['update.json', 'main.evc']);
+    },
+  );
+
   for (final action in ['allow', 'cancel', 'dispose', 'manual', 'error']) {
     test('automatic transfer while awaiting host policy: $action', () async {
       await publish('2.0.0');
