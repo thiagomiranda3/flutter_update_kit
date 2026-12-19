@@ -204,7 +204,7 @@ keys and simulated HTTP, without exercising production OS signing.
 ### Run the Getman desktop pilot
 
 Run **Getman desktop recovery** in GitHub Actions to build the pinned
-[Getman dev revision](https://github.com/thiagomiranda3/Getman/commit/96a011165726eab76263db1ac507744e0a6348a6)
+[Getman dev revision](https://github.com/thiagomiranda3/Getman/commit/dacd399ea10b38f95d65a242a30219a690e7b43f)
 on Windows and Linux. It also runs when the workflow or its Getman
 entry point changes on main. The two jobs use disposable checkout
 directories, keys and application profiles. No artifact is published.
@@ -213,19 +213,22 @@ directories, keys and application profiles. No artifact is published.
    a leading v. Keep all native libraries and assets from the first build.
 2. Exercise a missing patch with an inert fallback, then stage the signed
    code image twice. The second attempt allows no additional copy space.
-3. Open Getman and persist a collection request and an independent draft.
-   Confirm the patched program only after both values have migrated.
-4. Edit both records on the next launch, force exit 17 after readiness,
-   then verify the original data in the restored app and the newer edits
-   in the preserved profile. The test uses an isolated direct inspection
-   of the newer tree after the supervised rollback.
+3. Create a Getman vault with a test passphrase. Persist a saved request
+   in the protected collection and an independent draft. Migrate a copy,
+   change its vault passphrase and confirm the patched program.
+4. Edit both records on the next launch and force exit 17 after readiness.
+   Recover the old profile with its original passphrase, then inspect
+   the preserved copy with the changed passphrase in a separate process.
 
-The [Windows run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50549982001/job/155976692938)
-rendered a 1,000,343-byte patch and the
-[Linux run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50549982001/job/155976693201)
-rendered a 749,022-byte patch. Both recovered the original records after
-exit 17 and verified the newer edits separately. Patch size depends on
-the toolchain and the actual change.
+With kit `c4932b5` the
+[Windows run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50554012803/job/155989248561)
+rendered a patch of 807,169 bytes and the
+[Linux run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50554012803/job/155989248910)
+rendered a patch of 655,038 bytes. Both recovered the original records
+and verified the newer edits separately. Each launch checked for the
+vault collection store and the absence of a plaintext collection store.
+The independent draft is outside the vault. This exercise checks data
+continuity across releases. It does not assess encryption.
 
 The workflow also measures transfer between the two Getman builds using
 the repository's Inno Setup script on Windows and disposable DEB and RPM
@@ -235,8 +238,8 @@ and verifies the assembled bytes without launching an installer.
 The pilot uses a simulated feed and an instrumented entry point. It
 neither updates an installed Getman nor changes its distribution feed.
 
-The following measurements cover one parser change and the package
-settings of the pilot. The installer figures are response body bytes
+The following earlier measurements used Getman dev `96a01116` with one
+parser change and the packaging settings of that pilot. The installer figures are response body bytes
 from the simulated server, excluding manifests. The code patch is
 a separate signed artifact. Each installer was reassembled and checked
 against the signed digest before measuring the next strategy.
@@ -663,3 +666,23 @@ All 16 reopens with a frame preserved the saved request and draft, including
 recovery through 302 to 301 after editing both in 303. The final deep
 signature check passed. The two code revisions used patches of 2,264,053
 and 2,271,846 bytes against a bundled image of 31,225,488 bytes.
+
+### Recover code after changing a Getman vault passphrase
+
+A local macOS pilot used Getman dev `dacd399e` with kit `c4932b5` and
+one disposable profile shared by three compatible releases. Revision 302
+changed the vault passphrase after unlocking the original collection.
+Revision 303 edited both the saved request and the independent draft.
+A manual rollback to 302 and recovery to bundled 301 after receipt
+damage both opened the vault with the **new** passphrase and recovered
+the 303 edits. This depends on older code still understanding newer data.
+Use separate profiles for incompatible migrations.
+
+The 21 launches included three simulated space denials, one forced exit
+and 17 rendered frames. All 16 reopens with a frame verified the saved
+request and draft. The first six vault opens used the original passphrase
+and the remaining eleven used the rotated one. The two signed patches
+were 2,294,026 and 2,304,421 bytes against a bundled image of 31,865,072
+bytes. The bundle fingerprints stayed unchanged and the final deep
+signature check passed. The local build used ad hoc signing, a loopback
+feed and disposable keys. Notarization remains untested here.
