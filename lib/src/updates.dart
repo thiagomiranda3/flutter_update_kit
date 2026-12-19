@@ -863,18 +863,7 @@ class UpdateKit {
     var saved = 0;
     final artifact = update.artifact;
     if (!ready && artifact != null && kind != UpdateKind.sparkle) {
-      final id = _id(release);
-      try {
-        final record = await _resumeRecord(
-          _file('$id.part'),
-          _file('$id.validator'),
-          artifact.size,
-        );
-        saved = record?.count ?? 0;
-      } on FileSystemException {
-        // Failure to read optional progress cannot invalidate a signed offer.
-        // Transfer repeats all checks before writing to these paths.
-      }
+      saved = await _savedBytes(_id(release), artifact);
     }
     if (_closed || _cancelled) throw http.RequestAbortedException(feed);
     _emit(
@@ -1230,7 +1219,9 @@ class UpdateKit {
     return refreshed;
   }
 
-  Future<void> _download(Update update, {File? reuseFrom}) async {
+  Future<({Release release, Map<String, String> state})> _verifyDownload(
+    Update update,
+  ) async {
     final release = await _verify(update._envelope);
     final state = await _read();
     _require(
@@ -1246,6 +1237,11 @@ class UpdateKit {
           _version(release.version) > _version(state['floor'] ?? current),
       'Stale or incompatible update',
     );
+    return (release: release, state: state);
+  }
+
+  Future<void> _download(Update update, {File? reuseFrom}) async {
+    final (:release, :state) = await _verifyDownload(update);
     final asset = update.artifact!;
     final id = _id(release);
     final destination = _file('$id${p.extension(asset.name)}');

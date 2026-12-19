@@ -2,8 +2,8 @@
 // shares the downloader's range policy and never opens a network connection.
 part of 'core.dart';
 
-/// Expected response body bytes and GET count for the installer alone.
-/// Excludes metadata, retries, resume markers and any private chunk cache.
+/// Expected body bytes and GET count for one artifact, excluding retries
+/// and metadata. Differential includes resuming from a saved prefix.
 typedef TransferEstimate = ({int bytes, int requests, bool differential});
 
 /// Predict the transfer for a client with a specific previous installer.
@@ -64,4 +64,42 @@ TransferEstimate _estimateChunks(
   // that penalty as transferred bytes.
   if (bytes + requests * 16384 >= asset.size) return _fullTransfer(asset);
   return (bytes: bytes, requests: requests, differential: true);
+}
+
+/// Estimate the next transfer using this client's local download state.
+extension DownloadEstimate on UpdateKit {
+  /// Estimates body bytes and requests for a checked module or installer.
+  /// Includes existing files, saved progress, FastCDC cache entries, optional
+  /// [reuseFrom] and available frame support. Never contacts the server.
+  /// Assumes valid cache contents, validators and working byte ranges.
+  /// Transfer may still need the entire file. Sparkle owns its downloads.
+  Future<TransferEstimate> estimateDownload(Update update, {File? reuseFrom}) =>
+      _run(() async {
+        final release = (await _verifyDownload(update)).release;
+        final result = await _estimateDownload(update, release, reuseFrom);
+        if (_cancelled || _closed) throw http.RequestAbortedException(feed);
+        return result;
+      });
+
+  Future<TransferEstimate> _estimateDownload(
+    Update update,
+    Release release,
+    File? seed,
+  ) async {
+    final asset = update.artifact!;
+    final id = _id(release);
+    if (await _valid(_file('$id${p.extension(asset.name)}'), asset)) {
+      return (bytes: 0, requests: 0, differential: false);
+    }
+    final saved = await _savedBytes(id, asset);
+    if (saved > 0) {
+      return (bytes: asset.size - saved, requests: 1, differential: true);
+    }
+    if (asset.chunks.isNotEmpty) {
+      final compressed = _compressedAsset(update, asset) != null;
+      return (await _planChunks(asset, seed, compressed)).plan;
+    }
+    if (seed == null || asset.blocks.isEmpty) return _fullTransfer(asset);
+    return _estimateBlocks(asset, await _planBlocks(asset, seed));
+  }
 }

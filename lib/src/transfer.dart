@@ -168,6 +168,27 @@ extension _Transfer on UpdateKit {
     }
   }
 
+  Uri? _compressedAsset(Update update, Artifact asset) =>
+      asset.hasZstd && zstdPath != null
+      ? (update._assets.isEmpty
+            ? update._directory.resolve('${asset.name}.zst')
+            : update._assets['${asset.name}.zst'])
+      : null;
+
+  Future<int> _savedBytes(String id, Artifact asset) async {
+    try {
+      final record = await _resumeRecord(
+        _file('$id.part'),
+        _file('$id.validator'),
+        asset.size,
+      );
+      return record?.count ?? 0;
+    } on FileSystemException {
+      // An unreadable resume hint never invalidates a signed offer.
+      return 0;
+    }
+  }
+
   Future<_TransferMeter> _transfer(
     Update update,
     String id,
@@ -180,11 +201,7 @@ extension _Transfer on UpdateKit {
         ? update._directory.resolve(asset.name)
         : (update._assets[asset.name] ??
               (throw const FormatException('Missing private asset')));
-    final compressed = asset.hasZstd && zstdPath != null
-        ? (update._assets.isEmpty
-              ? update._directory.resolve('${asset.name}.zst')
-              : update._assets['${asset.name}.zst'])
-        : null;
+    final compressed = _compressedAsset(update, asset);
     final partial = _file('$id.part');
     final marker = _file('$id.validator');
     final meter = _TransferMeter();

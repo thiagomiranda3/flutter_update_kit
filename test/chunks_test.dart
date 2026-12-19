@@ -298,7 +298,20 @@ void main() {
         version: version,
         installer: asset,
       ).sign(key);
-      await host.download((await host.check())!);
+      final offer = (await host.check())!;
+      final estimate = await host.estimateDownload(offer);
+      expect(ranges, isEmpty);
+      await host.download(offer);
+      // Corruption can increase the actual transfer beyond the preview.
+      if (version != '1.5.0' && version != '1.6.1') {
+        expect(estimate.requests, ranges.length);
+        expect(estimate.bytes, host.lastEvent!.transferred);
+      }
+      expect(await host.estimateDownload(offer), (
+        bytes: 0,
+        requests: 0,
+        differential: false,
+      ));
       expect((await host.pendingInstaller())!.version, version);
     }
 

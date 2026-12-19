@@ -115,6 +115,16 @@ working ranges and no persistent cache or partial file. Fixed maps merge
 adjacent misses. FastCDC shares its bounded reuse window and full-transfer
 decision with the downloader. Disk checks still use the assembled size.
 
+For a checked module or installer, use
+`await kit.estimateDownload(offer, reuseFrom: previousFile)` on the same
+client that will download it. This also checks the complete local artifact,
+a resumable prefix, cache entries and any usable Zstandard sidecar.
+The preview uses the local signed policy and makes no HTTP requests.
+It holds the kit until completion and supports `kit.cancel()`. A cache
+repair, rejected range or changed local file can increase the actual cost.
+Show the full size alongside the estimate on metered connections. Sparkle
+manages its own transfer and cannot be estimated with this method.
+
 ## Build, inspect and promote
 
 ```sh

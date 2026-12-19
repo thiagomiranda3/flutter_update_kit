@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Preview remaining bytes and requests with `kit.estimateDownload` for
+  eligible modules and installers, including paused and cached downloads.
+
 * Localize the disabled retry action in UpdatePrompt while the server
   requests a delay, including after a pause and resume.
 

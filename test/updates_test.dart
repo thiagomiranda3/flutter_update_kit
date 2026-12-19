@@ -1222,6 +1222,14 @@ void main() {
         expect(restarted.resumableBytes, expectedPrefix);
         expect(restarted.canResumeDownload, expectedPrefix > 0);
         expect(fresh.lastEvent!.transferred, 0);
+        final availableEvent = fresh.lastEvent!;
+        expect(await fresh.estimateDownload(availableEvent.update!), (
+          bytes: 5 - expectedPrefix,
+          requests: 1,
+          differential: expectedPrefix > 0,
+        ));
+        expect(fresh.lastEvent, same(availableEvent));
+        expect(ranges, [null]);
         if (lowSpace) {
           await expectLater(stage(fresh), throwsA(isA<FileSystemException>()));
           expect(ranges, [null]);
