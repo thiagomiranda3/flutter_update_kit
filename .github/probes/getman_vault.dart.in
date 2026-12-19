@@ -1,0 +1,27 @@
+// Configure only the disposable CI profile. The two public test passphrases
+// let each release check the independent vault state after a rollback.
+import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/features/settings/domain/entities/settings_entity.dart';
+import 'package:getman/features/settings/domain/repositories/vault_repository.dart';
+
+Future<(SettingsEntity, Future<void> Function())> initProbeVault(
+  String path, {
+  required bool create,
+  required bool changed,
+}) async {
+  const original = 'fixture profile original';
+  const rotated = 'fixture profile updated';
+  await di.initSettings(storageDirectoryOverride: path);
+  if (create) {
+    final fresh = di.sl<VaultRepository>();
+    if (fresh.enabled) throw StateError('Expected an empty profile');
+    await fresh.setPassword(original);
+    await di.reset();
+    await di.initSettings(storageDirectoryOverride: path);
+  }
+  final vault = di.sl<VaultRepository>();
+  if (!vault.locked || !await vault.unlock(changed ? rotated : original)) {
+    throw StateError('Expected the vault for the selected profile');
+  }
+  return (await di.unlockedSettings(), () => vault.setPassword(rotated));
+}

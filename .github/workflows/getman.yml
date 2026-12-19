@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/probes/getman.dart.in
+      - .github/probes/getman_vault.dart.in
       - .github/probes/runner.dart
       - tool/compare_installers.dart
       - .github/workflows/getman.yml
@@ -38,7 +39,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           repository: thiagomiranda3/Getman
-          ref: 96a011165726eab76263db1ac507744e0a6348a6
+          ref: dacd399ea10b38f95d65a242a30219a690e7b43f
           persist-credentials: false
           path: getman
       - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
@@ -60,6 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           cp ../kit/.github/probes/getman.dart.in lib/runner_probe_io.dart
+          cp ../kit/.github/probes/getman_vault.dart.in lib/core/di/probe_vault.dart
           python - <<'PY'
           from pathlib import Path
           path = Path("pubspec.yaml")
@@ -78,7 +80,7 @@ jobs:
             image=data/app.so
           fi
           dart pub global run fvm:main flutter pub get
-          dart pub global run fvm:main dart analyze --fatal-infos lib/runner_probe_io.dart
+          dart pub global run fvm:main dart analyze --fatal-infos lib/runner_probe_io.dart lib/core/di/probe_vault.dart
           dart pub global run fvm:main flutter build "$TARGET" --release --no-pub --target lib/runner_probe_io.dart
           mkdir -p ../kit/build
           cp -R "$bundle" ../kit/build/probe-base
@@ -97,7 +99,7 @@ jobs:
         if: failure() && matrix.target == 'windows'
         run: |
           find getman/build/windows -name CMakeConfigureLog.yaml -exec grep -Ei 'error |failed|not found|D_SILENCE|compiler identification' {} \; | cut -c1-320 | tail -35
-      - name: Verify patch delivery, saved request, independent draft and rollback
+      - name: Verify patch delivery, vault rotation, saved request, draft and rollback
         working-directory: kit
         run: |
           display=()

@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/di/probe_vault.dart';
 import 'package:getman/core/navigation/app_messenger.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
 import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
@@ -35,8 +36,10 @@ Future<void> main() async {
       ('inspect', true) => ('edited', ''),
       _ => throw StateError('Unexpected action or Dart revision'),
     };
-    final initial = await di.initSettings(
-      storageDirectoryOverride: profile.path,
+    final (initial, rotate) = await initProbeVault(
+      profile.path,
+      create: action == 'seed',
+      changed: modern && action != 'migrate',
     );
     final settings = initial.copyWith(checkForUpdatesOnStartup: false);
     await di.initServices(settings);
@@ -82,12 +85,17 @@ Future<void> main() async {
         (s) => s.activeTab?.config.body == draft.body,
       );
     }
+    if (action == 'migrate') await rotate();
     await tree.flushPendingSaves();
     await tabs.flushPendingSaves();
     await guard.flushStorage!();
     runApp(const SizedBox.shrink());
     await WidgetsBinding.instance.endOfFrame;
     await di.reset();
+    if (!File('${profile.path}/vault_collections.hive').existsSync() ||
+        File('${profile.path}/collections.hive').existsSync()) {
+      throw StateError('Expected only the vault collection store');
+    }
     if (action == 'fail' && !modern) {
       await File('${profile.path}/recovered')
           .writeAsString('1.0.0', flush: true);
