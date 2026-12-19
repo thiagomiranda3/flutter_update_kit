@@ -9,6 +9,11 @@ topics:
   - desktop
   - code-push
   - ota
+screenshots:
+  - description: Check a local example release and review the change notes.
+    path: doc/available.png
+  - description: Confirm the installed version after a simulated update.
+    path: doc/current.png
 executables:
   update_kit:
   update_kit_launch: launch

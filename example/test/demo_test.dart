@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/overlay.dart';
-import 'package:update_kit_example/main.dart';
+import 'package:update_kit_example/offline.dart';
 
 void main() {
   test('check, stage, validate and commit the local demo', () async {
