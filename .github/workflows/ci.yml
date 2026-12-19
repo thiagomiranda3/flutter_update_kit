@@ -14,13 +14,22 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
         with:
-          flutter-version: '3.50.3'
-          channel: stable
+          sdk: '3.14.0'
       - run: dart pub global activate fvm 4.3.2
       - run: dart pub global run fvm:main install
       - run: dart pub global run fvm:main flutter pub get
       - run: dart pub global run fvm:main flutter analyze --no-pub
-      - run: dart pub global run fvm:main dart format --output=none --set-exit-if-changed lib bin test
+      - run: dart pub global run fvm:main dart format --output=none --set-exit-if-changed lib bin test tool
       - run: dart pub global run fvm:main flutter test --no-pub
+      - name: Verify Windows installer launch
+        if: runner.os == 'Windows'
+        run: |
+          dart pub global run fvm:main dart compile exe tool/installer_probe.dart -o probe.exe
+          dart pub global run fvm:main dart run tool/handoff.dart probe.exe
+      - name: Verify Linux AppImage replacement and launch
+        if: runner.os == 'Linux'
+        run: |
+          dart pub global run fvm:main dart compile exe tool/installer_probe.dart -o probe.AppImage
+          dart pub global run fvm:main dart run tool/handoff.dart probe.AppImage

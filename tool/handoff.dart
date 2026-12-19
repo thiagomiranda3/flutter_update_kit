@@ -1,0 +1,88 @@
+// Exercise the actual handoff with an inert executable in a private temp
+// directory. Never pass the user's APPIMAGE path to the installation test.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+
+Future<void> main(List<String> args) async {
+  if (!Platform.isLinux && !Platform.isWindows) return;
+  if (args.length == 1) {
+    final dir = await Directory.systemTemp.createTemp('kit-handoff-');
+    try {
+      final image = File(p.join(dir.path, 'old.AppImage'));
+      await image.writeAsString('old');
+      final result = await Process.run(
+        Platform.resolvedExecutable,
+        [
+          Platform.script.toFilePath(),
+          p.absolute(args.single),
+          dir.absolute.path,
+        ],
+        environment: {
+          'KIT_TEST_DIR': dir.absolute.path,
+          'APPIMAGE': image.absolute.path,
+        },
+      );
+      stdout.write(result.stdout);
+      stderr.write(result.stderr);
+      if (result.exitCode != 0) throw StateError('Handoff failed');
+    } finally {
+      await dir.delete(recursive: true);
+    }
+    return;
+  }
+  final root = Directory(args[1]);
+  final file = File(args[0]);
+  if (Platform.environment['KIT_TEST_DIR'] != root.path ||
+      Platform.environment['APPIMAGE'] != p.join(root.path, 'old.AppImage') ||
+      !p.isWithin(Directory.systemTemp.absolute.path, root.path)) {
+    throw StateError('Expected private test paths');
+  }
+  final key = await Ed25519().newKeyPair();
+  final target = Platform.isWindows ? 'windows-x64' : 'linux-x64';
+  final asset = await Artifact.fromFile(file);
+  final envelope = await Release(
+    app: 'fixture',
+    channel: 'stable',
+    target: target,
+    version: '2.0.0',
+    installer: asset,
+  ).sign(key);
+  final client = MockClient(
+    (request) async => request.url.path == '/feed.json'
+        ? http.Response(envelope, 200)
+        : http.Response.bytes(await file.readAsBytes(), 200),
+  );
+  final kit = UpdateKit(
+    app: 'fixture',
+    channel: 'stable',
+    target: target,
+    current: '1.0.0',
+    abi: 'fixture',
+    feed: Uri.parse('https://updates.invalid/feed.json'),
+    storage: root,
+    publicKey: base64Encode((await key.extractPublicKey()).bytes),
+    client: client,
+  );
+  try {
+    await kit.download((await kit.check())!);
+    await kit.launchInstaller();
+    final signal = File(p.join(root.path, 'started'));
+    for (int i = 0; i < 150 && !await signal.exists(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    if (await signal.readAsString() != 'ok') {
+      throw StateError('No launch signal');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    stdout.writeln('Verified native handoff on $target');
+  } finally {
+    kit.dispose();
+    client.close();
+  }
+}
