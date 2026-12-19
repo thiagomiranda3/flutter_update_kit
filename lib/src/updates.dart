@@ -845,6 +845,7 @@ class UpdateKit {
       }
       int count = 0;
       await consumeBody(response, url, abort, (chunk) {
+        if (chunk.isEmpty) return Future<void>.value();
         count += chunk.length;
         _require(count <= limit, 'Download too large');
         return consume(chunk);

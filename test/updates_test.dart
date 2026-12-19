@@ -32,6 +32,7 @@ void main() {
     String channel = 'stable',
     int cohort = 0,
     int retries = 2,
+    List<Uri> mirrors = const [],
     bool recheckInstallers = false,
     http.Client? client,
   }) {
@@ -46,6 +47,7 @@ void main() {
       publicKey: public,
       cohort: cohort,
       retries: retries,
+      mirrors: mirrors,
       recheckInstallers: recheckInstallers,
       client:
           client ??
@@ -1481,6 +1483,65 @@ void main() {
     await expectLater(kit.confirm(), throwsFormatException);
     await kit.reject();
   });
+
+  for (final mirrorTag in ['"secondary"', null]) {
+    test(
+      'mirror after header-only failure owns the validator ($mirrorTag)',
+      () async {
+        await publish('1.1.0');
+        final ranges = <String?>[];
+        final validators = <String?>[];
+        final client = host(
+          retries: 0,
+          mirrors: [Uri.https('backup.example', '/assets/')],
+          client: MockClient.streaming((request, _) async {
+            final name = request.url.pathSegments.last;
+            final bytes = server[name]!;
+            if (name == 'update.json') {
+              return http.StreamedResponse(Stream.value(bytes), 200);
+            }
+            ranges.add(request.headers['range']);
+            validators.add(request.headers['if-range']);
+            if (ranges.length == 1) {
+              return http.StreamedResponse(
+                (() async* {
+                  yield <int>[];
+                  throw http.ClientException('disconnected');
+                })(),
+                200,
+                headers: {'etag': '"primary"'},
+              );
+            }
+            if (ranges.length == 2) {
+              expect(request.url.host, 'backup.example');
+              return http.StreamedResponse(
+                Stream.value(bytes.sublist(0, 2)),
+                200,
+                headers: {'etag': ?mirrorTag},
+              );
+            }
+            if (mirrorTag == null) {
+              return http.StreamedResponse(Stream.value(bytes), 200);
+            }
+            return http.StreamedResponse(
+              Stream.value(bytes.sublist(2)),
+              206,
+              headers: {'etag': mirrorTag, 'content-range': 'bytes 2-4/5'},
+            );
+          }),
+        );
+        final offer = (await client.check())!;
+        await expectLater(
+          client.download(offer),
+          throwsA(isA<http.ClientException>()),
+        );
+        await client.download(offer);
+        expect(ranges, [null, null, mirrorTag == null ? null : 'bytes=2-4']);
+        expect(validators, [null, null, mirrorTag]);
+        expect(await boot(client), '1.1.0');
+      },
+    );
+  }
 
   test('trusted public mirrors and redacted local diagnostics', () async {
     await publish('1.1.0');

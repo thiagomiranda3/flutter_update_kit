@@ -218,6 +218,9 @@ extension _Transfer on UpdateKit {
             asset.size,
             append,
             onHeaders: (headers) async {
+              // A mirror may take over after headers but before any bytes.
+              // Only its validator can describe the data about to be written.
+              if (await _regularOrAbsent(marker)) await marker.delete();
               final validator = _validator(headers);
               if (validator != null) {
                 await marker.create(exclusive: true);
