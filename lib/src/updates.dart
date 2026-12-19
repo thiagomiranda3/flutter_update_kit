@@ -556,6 +556,9 @@ class UpdateKit {
         _id(release) != state['rejected']) {
       return UpdateKind.module;
     }
+    // Even an accidentally configured desktop target must not select a
+    // native installer on a store-managed mobile device.
+    if (Platform.isIOS || Platform.isAndroid) return null;
     if (release.sparkle) return UpdateKind.sparkle;
     if (release.installer != null) return UpdateKind.installer;
     return null;

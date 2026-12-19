@@ -80,6 +80,7 @@ extension LogicModules on UpdateKit {
     String function = 'main',
     Duration timeout = const Duration(seconds: 3),
   }) {
+    if (overlays) throw StateError('Use bootAssets for data overlays');
     if (timeout <= Duration.zero) throw ArgumentError.value(timeout, 'timeout');
     final encoded = jsonEncode(arguments);
     return boot(

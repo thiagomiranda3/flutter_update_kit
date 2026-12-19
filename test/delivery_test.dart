@@ -5,7 +5,9 @@ import 'dart:io';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/logic.dart';
 import 'package:flutter_update_kit/overlay.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/screens.dart';
@@ -102,6 +104,18 @@ void main() {
     final update = (await kit.check())!;
     expect(update.release.mandatory, isTrue);
     await kit.download(update);
+    // An incorrect entry point must leave the pending resource trial intact.
+    expect(() => kit.bootDart<Object>(), throwsStateError);
+    expect(
+      () => kit.bootLogic<Object?>(validate: (value) => value),
+      throwsStateError,
+    );
+    expect(() => kit.bootScreen(actions: {}), throwsStateError);
+    expect(
+      () => kit.bootService<int>(sample: {}, accepts: (_) => true),
+      throwsArgumentError,
+    );
+    expect((await kit.recoveryStatus()).pending?.version, '2.0.0');
     final assets = (await kit.bootAssets(allowed: allowed))!;
     expect(await assets.value.loadString(asset), '{"mode":"green"}');
     await kit.confirm();

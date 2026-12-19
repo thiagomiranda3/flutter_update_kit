@@ -124,6 +124,10 @@ own interface. Apple controls installation and approval.
 
 ## Data overlays on mobile
 
+Use `bootAssets` to read resources. Calling a bytecode, service or screen
+entry point on an overlay session fails before consuming its pending trial.
+On Android and iOS the kit also skips desktop installer fallbacks.
+
 Use a separate signed UpdateKit feed with `overlays: true`, an explicit ABI,
 a baseline and a dedicated application support directory. Use only approved
 keys and validate payloads before confirming a trial. Example validation

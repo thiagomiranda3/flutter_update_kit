@@ -17,8 +17,11 @@ extension DartModules on UpdateKit {
   Future<LoadedModule<T>?> bootDart<T>({
     String library = 'package:patch/main.dart',
     String function = 'main',
-  }) => boot((bytes) {
-    final runtime = Runtime(bytes.buffer)..addPlugin(flutterEvalPlugin);
-    return runtime.executeLib(library, function) as T;
-  });
+  }) {
+    if (overlays) throw StateError('Use bootAssets for data overlays');
+    return boot((bytes) {
+      final runtime = Runtime(bytes.buffer)..addPlugin(flutterEvalPlugin);
+      return runtime.executeLib(library, function) as T;
+    });
+  }
 }
