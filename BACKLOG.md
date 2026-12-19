@@ -40,7 +40,7 @@ The Getman reference app lives on its dev branch.
 - [x] Switch screens, themes, translations, fonts and images independently.
 - [x] Preserve BLoCs, navigation, forms and pending edits across compatible swaps.
 - [x] Bound interpreter execution and reject invalid results before mounting UI.
-- [ ] Research runtime limits for AOT changes. Keep native code behind signed restart.
+- [x] Research runtime limits for AOT changes. Keep native code behind signed restart.
 
 ## 0.7 — Distribution and reliability
 
@@ -55,7 +55,7 @@ The Getman reference app lives on its dev branch.
 
 - [x] Single initialization API for feed, scheduling, download and install on quit.
 - [x] Optional accessible progress, release notes and restart widgets.
-- [ ] Runnable example and migration guide with platform-specific limitations.
+- [x] Runnable example and migration guide with platform-specific limitations.
 
 ## 0.9 — Getman dev
 
@@ -68,3 +68,20 @@ The Getman reference app lives on its dev branch.
 
 - [ ] Pass desktop CI, recovery drills, compatibility and performance tests.
 - [ ] Review trust boundaries, document maintenance, sign and publish a stable release.
+
+## Verification notes
+
+- Local macOS validation used isolated Getman builds on dev. The launcher
+  rejected a crash after readiness and the normal quit path installed a
+  1,260,638 byte delta for a 45,404,232 byte archive. A second AOT process
+  recovered the confirmed module offline. The sandbox emitted a warning
+  during the ad hoc Sparkle test. Production signing remains unverified.
+- Interruption tests simulate a partially written state and an interrupted
+  trial. Physical power-loss testing and a full recovery UI remain open.
+- The generated class wraps a primitive Dart function or bound method. Native
+  class layout and arbitrary runtime code replacement remain unsupported.
+- S3 and R2 URL resolution, GitHub redirects, mirrors and revoked keys were
+  tested with local fixtures. Live provider tests need deployment resources.
+- Free space checks, macOS policy checks and Windows certificate pinning are
+  available. Verify real installer signatures, package-manager handoffs and
+  installer privileges on distribution hosts before release.

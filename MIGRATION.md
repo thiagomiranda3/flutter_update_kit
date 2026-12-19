@@ -1,0 +1,174 @@
+# Moving from 0.2.0-dev.1 to the development checkout
+
+Start with a test channel, two disposable installations and a fresh signing
+key. Keep a bundled screen and a recoverable user profile. Run the example's
+offline integration test from the root of the kit.
+
+```sh
+fvm flutter pub get
+(cd example && fvm flutter test)
+```
+
+For the interactive demo, copy the repository to a scratch directory and run
+`fvm flutter create --platforms=macos,windows,linux --project-name update_kit_example .`
+inside the example directory. Keep its existing lib/main.dart and pubspec.yaml.
+Run `fvm flutter run -d macos` or select your desktop. Type into the form, check
+for updates, download the signed overlay and apply it. The app changes the
+title and the theme without replacing your draft. The demo generates a fixture
+key at runtime. Only embed the public key in a real client.
+
+## Client
+
+Keep the same UpdateKit identity and ABI to retain the previous cache. The
+low-level API remains usable. To schedule through the desktop facade, import
+desktop.dart and widgets.dart and use one scheduler per instance.
+
+```dart
+final session = await FlutterUpdateKit.initialize(
+  kit: kit,
+  prepareToQuit: flushAndCheckConsent,
+  quit: requestExit,
+  autoInstallOnAppQuit: true,
+  checkInterval: const Duration(hours: 6),
+);
+final panel = UpdatePanel(updater: session.updater, activate: applyModule);
+```
+
+Call session.onExitRequested() in the application's final cancellable exit
+guard. Respect its result. Call session.close() at shutdown. Supply onSparkle
+for Sparkle releases. Use session.diagnostics.exportJson() for user-approved
+diagnostic reports. It includes no raw exception text, headers or URLs.
+
+Put UpdateSurface around the persistent host subtree below the app's state
+providers. Pass the original navigator as child, optional screen, theme and
+asset bundle. Offstage widgets retain local state and exclude focus while a
+replacement is visible. Business logic may continue running in the background.
+For each independent asset stream use a distinct ABI and overlays enabled.
+Read the validated translation labels with translations(), theme JSON with
+theme(), images with the inherited bundle and font families with registerFont().
+The ARB helper handles plain labels. The host still owns pluralization.
+
+## Build, inspect and promote
+
+```sh
+fvm dart run bin/update_kit.dart plan example/pack.json
+fvm dart run bin/update_kit.dart build example/pack.json < ../private.key
+fvm dart run bin/update_kit.dart verify build/delivery/update.json "$PUBLIC_KEY"
+fvm dart run bin/update_kit.dart bind example/next/view.dart NewsService > news_service.dart
+```
+
+Plan follows local Dart imports under the registered module, checks main's
+signature and tries bytecode compilation. Keep shared host code outside that
+module directory. The planner cannot infer engine compatibility from Dart
+files alone. Include all build inputs and pin the toolchain and ABI. Set
+restoreAssets to true for an explicit empty overlay when reverting to the
+bundled inputs. Use a fresh output directory. Native delivery expects an
+already built installer or a separately provisioned Sparkle appcast.
+
+Bind generates an adapter for a top-level main with required positional int,
+bool, double or String arguments and a primitive return type. Supply a method
+tear-off from your AOT service as fallback. Call bootService with a harmless
+sample and an acceptance predicate. After a healthy UI frame confirm the trial.
+Subsequent calls run the verified bytecode in disposable isolates. A runtime
+fault disables that adapter for the session. There is no mutation of native
+class definitions. [Flutter hot reload](https://docs.flutter.dev/tools/hot-reload)
+is a debug tool. Changes outside these explicit contracts require a signed
+build and restart.
+
+The verify command checks a signed directory offline. Publish uses the
+verified files to create a draft for an existing tag. Promote signs the
+same artifact digests for another channel. Provide channel, version, sequence
+and rollout in a JSON file. Keep versions consistent with the native binaries.
+
+```sh
+fvm dart run bin/update_kit.dart promote update.json "$PUBLIC_KEY" promotion.json < ../private.key > promoted.json
+fvm dart run bin/update_kit.dart gate update.json "$PUBLIC_KEY" health.json < ../private.key > guarded.json
+```
+
+Gate reads trusted aggregate data for this exact version. For example, the
+following policy pauses distribution when fewer than 100 launches are
+reported or failures exceed 1%. The app collects no telemetry.
+
+```json
+{"version":"1.2.0","samples":200,"failures":1,"minimumSamples":100,
+ "maxFailureBasisPoints":100,"sequence":42,"rollout":50}
+```
+
+Use increasing positive sequence numbers for each policy change. Once the
+client sees a sequenced feed it rejects older or conflicting policies within
+the same installation contract. Keep revoked versions in the signed revoked
+array permanently. Rollout zero pauses pending activations. A revoked module
+falls back at the next boot. A running process is never remotely killed.
+Use mandatoryAfter with an ISO UTC timestamp and full rollout. The host
+controls mandatory UI and exit vetoes. Ship a new primary key and local
+revokedPublicKeys in a trusted app update when retiring a key. Changing the
+primary key changes the cache identity. Plan rotation before retiring signers.
+
+## Transfer settings
+
+Enable fastCdc in the installer config for a versioned map inspired by
+[FastCDC](https://www.usenix.org/conference/atc16/technical-sessions/presentation/xia).
+Chunk sizes range from 256 KiB through 4 MiB. Set cacheBytes to a nonzero
+per-app, per-target budget. The cache keeps verified content across releases.
+The default parallelism is three and the maximum is eight. The cost model
+charges 16 KiB per request. If ranges are unavailable or the estimated cost
+is too high, the client uses the complete artifact. Large maps fall back to
+the fixed 2 MiB format. Old clients ignore the new map and use the full file.
+
+To enable optional compression, configure zstdPath with an absolute trusted
+Zstandard executable on publisher and client. Publish the generated .zst
+sidecar alongside the original installer. Signed frame hashes are checked
+before decompression. Decoding has a memory limit, size limit and timeout.
+A client without the tool can use the original file. Keep the executable
+inside a trusted distribution location. The package does not install it.
+
+BucketFeed.s3 builds public AWS regional virtual-hosted URLs. BucketFeed.r2
+uses a [Cloudflare R2 custom domain](https://developers.cloudflare.com/r2/buckets/public-buckets/).
+Upload versioned assets first and the manifest last. Supply public HTTPS
+mirror directories via mirrors. Only retry transient failures before consuming
+bytes. Authenticated requests stay on their configured provider. Use a
+trusted gateway for private bucket credentials.
+
+## Launch and recovery
+
+```sh
+fvm dart build cli --target=bin/launch.dart
+```
+
+Ship the whole CLI bundle. Provide an absolute path to a trusted local JSON
+file as its single argument. The launcher owns both immutable installations
+and the journal. Protect this file just like the launcher. Do not fetch it
+from a feed. The following is a Linux layout.
+
+```json
+{
+  "app":"demo", "entry":"demo", "publicKey":"BASE64_PUBLIC_KEY",
+  "journal":"/opt/demo-state/activation.json", "failureLimit":1,
+  "base":{"directory":"/opt/demo/A","version":"1.0.0","signature":"BASE_SIGNATURE"},
+  "candidate":{"directory":"/opt/demo/B","version":"1.0.1","signature":"NEW_SIGNATURE"}
+}
+```
+
+Use the seal command from the README after signing and packaging. On macOS
+use a bundle root and Contents/MacOS/NAME. Code signature and Gatekeeper
+checks must pass. Windows requires the certificate thumbprint in certificate.
+Linux uses the kit's signed inventory. Use freeBytes: availableBytes and an
+installerTrust callback on UpdateKit for preflight checks in installer mode.
+Keep system package approval with the OS.
+
+To isolate migrations add profiles pointing to a separate private directory.
+Create its original subdirectory with the quiescent pre-upgrade data. The
+child must use UPDATE_PROFILE for every migrated store and call reportHealthy()
+after restoring state. The launcher copies files into a fresh profile and
+switches the reference in the journal after probation. Retain old copies
+until you can safely reconcile or remove them. Only the selected profile
+is isolated. Files outside it, OS services and external databases require
+their own migration strategy. The launcher cannot merge subsequent user
+edits back into an old database format.
+
+A clean exit or survival through the default ten-second probation accepts a
+trial. A nonzero exit during probation fails it. A failed or interrupted trial
+keeps its previous profile. Exit code 78 requests host recovery. Surface
+repair instructions, retain both slots and never start an unverified bundle.
+This is a separate launcher deployment. Installing the Flutter dependency
+alone does not turn a Sparkle installation into an A/B installation.

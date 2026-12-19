@@ -1,5 +1,7 @@
 # Flutter Update Kit
 
+See the [migration and deployment guide](MIGRATION.md) for the development checkout and the [roadmap](BACKLOG.md) for outstanding verification. The published 0.2.0-dev.1 API predates these additions.
+
 Experimental desktop updater for direct distribution. One Flutter package supports two paths.
 
 * Ship a complete desktop build when changing native dependencies, the engine or compiled application code. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.
@@ -145,8 +147,8 @@ Export two clean immutable source trees. The first must be the sources bundled
 with the installed native version. Include every build input, including native
 sources and the dependency lockfile. Use a separate feed per ABI. The planner
 compares content hashes and executable bits. It rejects symlinks. New or
-modified allowlisted assets become a cumulative overlay. Only an explicitly
-declared self-contained Dart entry can become logic bytecode. Deletions, mixed
+modified allowlisted assets become a cumulative overlay. An explicitly
+declared Dart entry and its supported local imports can become logic bytecode. Deletions, mixed
 changes, other Dart files, engine and plugin changes require a native build.
 Changing the release version in these inputs also selects native delivery.
 
@@ -209,7 +211,7 @@ verified previous install. The journal records rejected signatures. Retain
 the active slot as the base for the next upgrade. See tool/rollback_probe.dart
 for a disposable harness. This is a separate deployment topology from in-place
 Sparkle, EXE and package-manager installs. It restores binaries and assets.
-Design data migrations for backward compatibility or take separate snapshots.
+Use MigrationProfiles for compatible host-managed data, or design backward-compatible migrations.
 
 ## Deployment policy
 
