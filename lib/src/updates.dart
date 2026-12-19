@@ -181,6 +181,9 @@ class UpdateKit {
   int _scheduleId = 0;
   Completer<void>? _abort;
   bool _cancelled = false;
+  // Host callbacks can start another kit operation, resetting _cancelled.
+  // Keep earlier cancellations visible across those operation boundaries.
+  int _cancelEpoch = 0;
   bool _canPause = false;
   bool _pauseRequested = false;
   bool _closed = false;
@@ -434,6 +437,7 @@ class UpdateKit {
 
   /// Requests cancellation of active transfers without closing the client.
   void cancel() {
+    _cancelEpoch++;
     _cancelled = true;
     _abortRequests();
     final abort = _abort;

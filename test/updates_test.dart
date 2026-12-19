@@ -288,6 +288,67 @@ void main() {
     );
   }
 
+  for (final automatic in [true, false]) {
+    test(
+      'cancel while saving vetoes the pending install (auto=$automatic)',
+      () async {
+        const target = 'windows-x64';
+        final installer = host(abi: 'native', target: target);
+        await publish('2.0.0', target: target, installer: 'app.exe');
+        await stage(installer);
+        final saving = Completer<void>();
+        final resume = Completer<void>();
+        var attempts = 0;
+        final updater = AutoUpdater(
+          installer,
+          autoInstallOnAppQuit: true,
+          prepareToQuit: () async {
+            if (++attempts > 1) return false;
+            saving.complete();
+            await resume.future;
+            // A separate operation here resets the operation-local cancel flag.
+            expect(await installer.pendingInstaller(), isNotNull);
+            return true;
+          },
+          quit: () async => fail('Cancelled install'),
+        );
+        final first = automatic
+            ? updater.onExitRequested()
+            : updater.quitAndInstall();
+        await saving.future;
+        updater.cancel();
+        resume.complete();
+        expect(await first, isFalse);
+        expect((await installer.pendingInstaller())?.version, '2.0.0');
+        expect(await updater.quitAndInstall(), isFalse);
+        expect(attempts, 2);
+      },
+    );
+  }
+
+  test('cancel a queued check while a native handoff is pending', () async {
+    await publish('2.0.0', sparkle: true);
+    final finish = Completer<void>();
+    final updater = AutoUpdater(
+      host(abi: 'native'),
+      autoDownload: false,
+      prepareToQuit: () async => false,
+      quit: () async {},
+      onSparkle: (_) => finish.future,
+    );
+    await updater.checkForUpdates();
+    final handoff = updater.downloadUpdate();
+    final cancelled = expectLater(
+      updater.checkForUpdates(),
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    updater.cancel();
+    finish.complete();
+    await handoff;
+    await cancelled;
+    expect(hits, ['update.json']);
+  });
+
   test(
     'normal exit and restart requests cannot share an empty install',
     () async {

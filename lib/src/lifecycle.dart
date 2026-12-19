@@ -75,7 +75,13 @@ class AutoUpdater {
     // Enter kit.check synchronously when idle so cancel() immediately after
     // checkForUpdates() cannot be lost to a later operation reset.
     final active = _download;
-    if (active != null) await active;
+    if (active != null) {
+      final epoch = kit._cancelEpoch;
+      await active;
+      if (kit._cancelEpoch != epoch) {
+        throw http.RequestAbortedException(kit.feed);
+      }
+    }
     _offer = null;
     final update = await kit.check(manual: manual);
     _offer = update;
@@ -166,7 +172,8 @@ class AutoUpdater {
   /// Whether this offer has an interrupted transfer, including after restart.
   bool get canResumeDownload => resumableBytes > 0;
 
-  /// Cancels the current transfer.
+  /// Cancels a check or transfer and vetoes installation during a pending
+  /// save. A native installer or Sparkle handoff cannot be recalled.
   void cancel() => kit.cancel();
 
   /// Explicit installation after user approval. Returns false on veto,
@@ -216,12 +223,14 @@ class AutoUpdater {
   }
 
   Future<bool> _perform(_ExitAction action, Release? expected) async {
+    final epoch = kit._cancelEpoch;
     final staged = await kit.pendingInstaller();
+    if (kit._cancelEpoch != epoch) return false;
     if (staged == null) return action == _ExitAction.onQuit;
     if (expected != null && !expected._sameRelease(staged)) {
       throw StateError('Staged installer differs from approval');
     }
-    if (!await prepareToQuit()) return false;
+    if (!await prepareToQuit() || kit._cancelEpoch != epoch) return false;
     await kit.launchInstaller(
       restart: action == _ExitAction.installAndRestart,
       windowsInstaller: windowsInstaller,
