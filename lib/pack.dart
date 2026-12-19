@@ -2,14 +2,23 @@
 // Unknown files, removals and mixed changes always require a native release.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_update_kit/logic.dart';
 import 'package:path/path.dart' as p;
 
 enum Delivery { unchanged, overlay, logic, native }
 
-typedef Plan = ({Delivery delivery, List<String> changes});
+class Plan {
+  final Delivery delivery;
+  final List<String> changes;
+  final String reason;
+  final Uint8List? _compiled;
+  const Plan._(this.delivery, this.changes, this.reason, [this._compiled]);
+}
 
 Future<Map<String, String>> _scan(Directory directory) async {
   final files = <String, String>{};
@@ -35,6 +44,7 @@ bool _asset(String name) =>
         .every((s) => RegExp(r'^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$').hasMatch(s)) &&
     [
       '.json',
+      '.arb',
       '.png',
       '.jpg',
       '.webp',
@@ -43,10 +53,65 @@ bool _asset(String name) =>
       '.txt',
     ].contains(p.posix.extension(name));
 
+/// Allow only self-contained trees of simple relative imports. Keep the
+/// module directory separate from sources shared with the native app.
+Future<({Map<String, String> files, Set<String> inputs, String api})> _module(
+  Directory dir,
+  String entry,
+  Map<String, String> inventory,
+) async {
+  final prefix = p.posix.dirname(entry);
+  final files = <String, String>{};
+  final inputs = <String>{};
+  String? api;
+  Future<void> visit(String name) async {
+    if (!inputs.add(name)) return;
+    if (!inventory.containsKey(name)) {
+      throw const FormatException('Missing import');
+    }
+    final relative = p.posix.relative(name, from: prefix);
+    final logical = name == entry ? 'main.dart' : relative;
+    if (files.containsKey(logical)) {
+      throw const FormatException('Module name collision');
+    }
+    final source = await File(p.join(dir.path, name)).readAsString();
+    final unit = parseString(content: source).unit;
+    files[logical] = source;
+    if (name == entry) {
+      final main = unit.declarations
+          .whereType<FunctionDeclaration>()
+          .singleWhere((d) => d.name.lexeme == 'main');
+      final params = main.functionExpression.parameters!;
+      api = '${main.returnType?.toSource()}${params.toSource()}';
+    }
+    for (final directive in unit.directives) {
+      if (directive is! ImportDirective ||
+          directive.configurations.isNotEmpty ||
+          directive.deferredKeyword != null) {
+        throw const FormatException('Unsupported directive');
+      }
+      final uri = directive.uri.stringValue;
+      if (uri == 'dart:core' || uri == 'dart:math' || uri == 'dart:convert') {
+        continue;
+      }
+      if (uri == null ||
+          !RegExp(r'^[a-zA-Z0-9_/]+\.dart$').hasMatch(uri) ||
+          p.posix.isAbsolute(uri)) {
+        throw const FormatException('External dependency');
+      }
+      await visit(p.posix.normalize(p.posix.join(p.posix.dirname(name), uri)));
+    }
+  }
+
+  await visit(entry);
+  return (files: files, inputs: inputs, api: api!);
+}
+
 Future<Plan> plan(
   Directory base,
   Directory next, {
   String? entry,
+  bool restoreAssets = false,
   Set<String> assets = const {},
 }) async {
   final a = await _scan(base);
@@ -55,19 +120,41 @@ Future<Plan> plan(
     ...a.keys,
     ...b.keys,
   }.where((name) => a[name] != b[name]).toList()..sort();
-  if (changes.isEmpty) return (delivery: Delivery.unchanged, changes: changes);
+  if (changes.isEmpty) {
+    if (restoreAssets && assets.isNotEmpty) {
+      return Plan._(Delivery.overlay, changes, 'Restore bundled assets');
+    }
+    return Plan._(Delivery.unchanged, changes, 'Identical inputs');
+  }
   if (changes.every(
     (name) => assets.contains(name) && _asset(name) && b.containsKey(name),
   )) {
-    return (delivery: Delivery.overlay, changes: changes);
+    return Plan._(Delivery.overlay, changes, 'Allowlisted assets');
   }
-  if (changes.length == 1 &&
-      changes.single == entry &&
-      entry!.endsWith('.dart') &&
-      b.containsKey(entry)) {
-    return (delivery: Delivery.logic, changes: changes);
+  if (entry != null &&
+      entry.endsWith('.dart') &&
+      b.containsKey(entry) &&
+      changes.every(b.containsKey)) {
+    try {
+      final module = await _module(next, entry, b);
+      if (!changes.every(module.inputs.contains)) {
+        return Plan._(Delivery.native, changes, 'Change outside module');
+      }
+      if (a.containsKey(entry) &&
+          (await _module(base, entry, a)).api != module.api) {
+        return Plan._(Delivery.native, changes, 'Entrypoint contract changed');
+      }
+      final bytes = compileLogic({'patch': module.files});
+      return Plan._(Delivery.logic, changes, 'Compatible module', bytes);
+    } on Object {
+      return Plan._(
+        Delivery.native,
+        changes,
+        'Unsupported import, syntax or bytecode',
+      );
+    }
   }
-  return (delivery: Delivery.native, changes: changes);
+  return Plan._(Delivery.native, changes, 'Native, mixed or deleted inputs');
 }
 
 /// The caller supplies immutable source snapshots, never a developer's working
@@ -92,12 +179,7 @@ Future<File?> pack(Plan result, Directory next, Directory output) async {
       return File(p.join(output.path, 'assets.overlay'))
           .writeAsString(jsonEncode(data));
     case Delivery.logic:
-      final source = await File(p.join(next.path, result.changes.single))
-          .readAsString();
-      return File(p.join(output.path, 'main.evc')).writeAsBytes(
-        compileLogic({
-          'patch': {'main.dart': source},
-        }),
-      );
+      return File(p.join(output.path, 'main.evc'))
+          .writeAsBytes(result._compiled!);
   }
 }

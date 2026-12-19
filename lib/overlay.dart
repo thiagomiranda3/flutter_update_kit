@@ -17,7 +17,7 @@ class OverlayAssets extends CachingAssetBundle {
     AssetBundle? parent,
   }) {
     final map = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    if (map.isEmpty || !allowed.containsAll(map.keys)) {
+    if (!allowed.containsAll(map.keys)) {
       throw const FormatException('Unexpected asset keys');
     }
     final data = {for (final e in map.entries) e.key: base64Decode(e.value)};

@@ -20,7 +20,7 @@ Future<void> main(List<String> args) async {
     stdout.writeln(base64Encode(await pair.extractPrivateKeyBytes()));
     return;
   }
-  if (args.length == 4 && args.first == 'publish') {
+  if (args.length == 4 && (args.first == 'publish' || args.first == 'verify')) {
     final manifest = File(args[1]).absolute;
     final key = SimplePublicKey(
       base64Decode(args[2]),
@@ -46,6 +46,15 @@ Future<void> main(List<String> args) async {
         await artifact.verifySidecar(zstd);
         assets.add(zstd.path);
       }
+    }
+    if (args.first == 'verify') {
+      stdout.writeln(
+        jsonEncode({
+          'version': release.version,
+          'files': assets.map(p.basename).toList(),
+        }),
+      );
+      return;
     }
     final version = 'v${release.version}';
     final result = await Process.run('gh', [
@@ -76,7 +85,8 @@ Future<void> main(List<String> args) async {
     );
     return;
   }
-  if (args.length != 2 || !['sign', 'plan', 'pack'].contains(args.first)) {
+  if (args.length != 2 ||
+      !['sign', 'plan', 'pack', 'build'].contains(args.first)) {
     stderr.writeln(
       'update_kit publish out/update.json publicKey owner/repo\nupdate_kit plan|pack config.json\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
@@ -92,11 +102,13 @@ Future<void> main(List<String> args) async {
       Directory(config['base']),
       next,
       entry: config['entry'],
+      restoreAssets: config['restoreAssets'] == true,
       assets: Set<String>.from(config['assets'] ?? const []),
     );
     final report = jsonEncode({
       'delivery': result.delivery.name,
       'changes': result.changes,
+      'reason': result.reason,
     });
     if (args.first == 'plan') {
       stdout.writeln(report);

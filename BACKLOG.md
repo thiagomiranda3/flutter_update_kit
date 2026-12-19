@@ -26,12 +26,12 @@ The Getman reference app lives on its dev branch.
 
 ## 0.5 — Build and publish
 
-- [ ] One build command to classify changes, package and sign.
-- [ ] Analyze module imports and generate a deterministic compatibility report.
-- [ ] Plan assets, translations, themes, logic and screens against the bundled version.
-- [ ] Fall back to native for unsupported code, engine and plugin changes.
-- [ ] Restore bundled assets when a publisher reverts an overlay.
-- [ ] One publish command with verified inputs, dry run and CI automation.
+- [x] One build command to classify changes, package and sign.
+- [x] Analyze module imports and generate a deterministic compatibility report.
+- [x] Plan assets, translations, themes, logic and screens against the bundled version.
+- [x] Fall back to native for unsupported code, engine and plugin changes.
+- [x] Restore bundled assets when a publisher reverts an overlay.
+- [x] One publish command with verified inputs, dry run and CI automation.
 
 ## 0.6 — Hybrid execution
 
