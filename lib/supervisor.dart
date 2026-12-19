@@ -85,6 +85,55 @@ Future<String> signBundle(
   return base64Encode((await Ed25519().sign(inventory, keyPair: key)).bytes);
 }
 
+/// An offline host can render a repair screen without executing either slot.
+class RecoveryRequired implements Exception {
+  final String reason;
+  const RecoveryRequired(this.reason);
+  @override
+  String toString() => 'Recovery required: $reason';
+}
+
+/// The parent holds the only writer lock. Migrations run on a private copy.
+/// Retain both versions for manual recovery instead of overwriting user data.
+class MigrationProfiles {
+  final Directory root;
+  const MigrationProfiles(this.root);
+
+  Directory get original => Directory(p.join(root.absolute.path, 'original'));
+
+  Future<Directory> _resolve(String? name) async {
+    if (name != null && !RegExp(r'^trial-[a-zA-Z0-9_-]+$').hasMatch(name)) {
+      throw const RecoveryRequired('Invalid profile reference');
+    }
+    final data = name == null
+        ? original
+        : Directory(p.join(root.absolute.path, name));
+    if (await FileSystemEntity.type(data.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const RecoveryRequired('Missing profile');
+    }
+    return data;
+  }
+
+  Future<Directory> _fork(Directory source) async {
+    final copy = await root.absolute.createTemp('trial-');
+    await for (final node in source.list(recursive: true, followLinks: false)) {
+      final path = p.join(copy.path, p.relative(node.path, from: source.path));
+      if (node is Directory) {
+        await Directory(path).create(recursive: true);
+      } else if (node is File) {
+        await File(path).parent.create(recursive: true);
+        await node.copy(path);
+      } else {
+        throw const RecoveryRequired(
+          'Profiles must contain only files and directories',
+        );
+      }
+    }
+    return copy;
+  }
+}
+
 typedef LaunchResult = ({String version, bool rolledBack, int exitCode});
 
 class BundleSupervisor {
@@ -92,16 +141,27 @@ class BundleSupervisor {
   final File journal;
   final SimplePublicKey key;
   final Duration timeout;
+  final Duration probation;
+  final int failureLimit;
+  final MigrationProfiles? profiles;
+  final Future<bool> Function(BundleSlot)? platformCheck;
   BundleSupervisor({
     required this.app,
     required this.entry,
     required this.journal,
     required this.key,
     this.timeout = const Duration(seconds: 45),
+    this.probation = const Duration(seconds: 10),
+    this.failureLimit = 1,
+    this.profiles,
+    this.platformCheck,
   });
 
   Future<void> _verify(BundleSlot slot) async {
     final inventory = await _inventory(slot.root, app, slot.version, entry);
+    if (platformCheck != null && !await platformCheck!(slot)) {
+      throw const FormatException('Platform verification failed');
+    }
     if (!await Ed25519().verify(
       inventory,
       signature: Signature(base64Decode(slot.signature), publicKey: key),
@@ -123,70 +183,139 @@ class BundleSupervisor {
     BundleSlot candidate, {
     Map<String, String> environment = const {},
   }) async {
-    if (Version.parse(candidate.version) <= Version.parse(base.version)) {
-      throw ArgumentError('Expected an upgrade');
+    if (Version.parse(candidate.version) <= Version.parse(base.version) ||
+        failureLimit < 1 ||
+        timeout <= Duration.zero ||
+        probation.isNegative) {
+      throw ArgumentError('Invalid upgrade or startup policy');
     }
     await journal.parent.create(recursive: true);
     final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
-      await _verify(base);
-      final state = await journal.exists()
-          ? jsonDecode(await journal.readAsString()) as Map<String, dynamic>
-          : <String, dynamic>{};
+      final state = await _readJournal();
       final active = state['active'];
       if (active != null &&
           active != base.signature &&
           active != candidate.signature) {
-        throw StateError('Missing last confirmed install');
+        throw const RecoveryRequired('Missing last confirmed install');
+      }
+      if (state.containsKey('profile') && profiles == null) {
+        throw const RecoveryRequired('Profile manager required');
       }
       if (state.remove('trial') case final String previous) {
         state['rejected'] = previous;
         await _save(state);
       }
       final approved = active == candidate.signature;
+      final store = profiles;
+      final current = await store?._resolve(state['profile']);
+      Map<String, String> withData(Directory? profile) => {
+        ...environment,
+        if (profile != null) 'UPDATE_PROFILE': profile.path,
+      };
+      if (!approved && !await _usable(base)) {
+        throw const RecoveryRequired('No trusted fallback for trial');
+      }
       if (state['rejected'] != candidate.signature || approved) {
+        final verified = await _usable(candidate);
         Process? child;
-        try {
-          await _verify(candidate);
+        Directory? data = current;
+        if (verified) {
           if (!approved) {
             state['active'] = base.signature;
             state['trial'] = candidate.signature;
             await _save(state);
+            if (store != null) data = await store._fork(current!);
           }
-          child = await _start(candidate, environment);
-        } on FormatException {
-          // A corrupt candidate must never prevent the verified base boot.
-        } on FileSystemException {
-          // Missing or unreadable candidate.
-        } on ProcessException {
-          // OS refused to launch the candidate.
+          child = await _launch(candidate, withData(data));
         }
         if (child != null) {
-          state.remove('trial');
-          state['active'] = candidate.signature;
-          await _save(state);
-          return (
-            version: candidate.version,
-            rolledBack: false,
-            exitCode: await child.exitCode,
-          );
+          final early = await child.exitCode
+              .then<int?>((code) => code)
+              .timeout(probation, onTimeout: () => null);
+          if (early == null || early == 0) {
+            state.remove('trial');
+            state.remove('failures');
+            if (!approved && data != null) {
+              state['previousProfile'] = state['profile'];
+              state['profile'] = p.basename(data.path);
+            }
+            state['active'] = candidate.signature;
+            await _save(state);
+            return (
+              version: candidate.version,
+              rolledBack: false,
+              exitCode: early ?? await child.exitCode,
+            );
+          }
         }
         state.remove('trial');
+        final failures =
+            1 + (state['failures']?[candidate.signature] as int? ?? 0);
+        if (verified && failures < failureLimit) {
+          state['failures'] = {candidate.signature: failures};
+          await _save(state);
+          throw const RecoveryRequired(
+            'Startup failed. Retry before reverting',
+          );
+        }
+        if (approved && store != null) {
+          state['profile'] = state.remove('previousProfile');
+        }
         state['active'] = base.signature;
         state['rejected'] = candidate.signature;
+        state.remove('failures');
         await _save(state);
       }
-      await _verify(base);
-      final previous = await _start(base, environment);
-      if (previous == null) throw StateError('Base failed startup');
-      return (
-        version: base.version,
-        rolledBack: true,
-        exitCode: await previous.exitCode,
+      if (!await _usable(base)) {
+        throw const RecoveryRequired('Invalid rollback installation');
+      }
+      final previous = await _launch(
+        base,
+        withData(await store?._resolve(state['profile'])),
       );
+      if (previous == null) throw const RecoveryRequired('Base failed startup');
+      final result = await previous.exitCode;
+      if (result != 0) {
+        throw const RecoveryRequired('Base exited unsuccessfully');
+      }
+      return (version: base.version, rolledBack: true, exitCode: result);
     } finally {
       await lock.close();
+    }
+  }
+
+  Future<Map<String, dynamic>> _readJournal() async {
+    if (!await journal.exists()) return {};
+    try {
+      final state = jsonDecode(await journal.readAsString());
+      if (state is Map<String, dynamic>) return state;
+    } on FormatException {
+      // A partial journal must never select a new installation.
+    }
+    throw const RecoveryRequired('Unreadable activation journal');
+  }
+
+  Future<bool> _usable(BundleSlot slot) async {
+    try {
+      await _verify(slot);
+      return true;
+    } on FormatException {
+      return false;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<Process?> _launch(
+    BundleSlot slot,
+    Map<String, String> environment,
+  ) async {
+    try {
+      return await _start(slot, environment);
+    } on ProcessException {
+      return null;
     }
   }
 

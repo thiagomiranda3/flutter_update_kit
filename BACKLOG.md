@@ -7,10 +7,10 @@ The Getman reference app lives on its dev branch.
 ## 0.3 — Recovery and installation
 
 - [ ] Integrate verified A/B bundles into a launcher that keeps a working base.
-- [ ] Snapshot app-owned migration data before trial and restore on failure.
-- [ ] Recover interrupted trials and interrupted data restoration.
-- [ ] Watch for crashes after readiness during a probation period.
-- [ ] Detect repeated failures and enter recovery when neither slot boots.
+- [x] Snapshot app-owned migration data before trial and restore on failure.
+- [x] Recover interrupted trials and interrupted data restoration.
+- [x] Watch for crashes after readiness during a probation period.
+- [x] Detect repeated failures and enter recovery when neither slot boots.
 - [ ] Verify platform signatures and available space before installing.
 - [ ] Test power loss, invalid archives, timeouts, early exits and failed migrations.
 
