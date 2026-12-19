@@ -17,16 +17,41 @@ struct AOTPatch {
 
     static func hash(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
 
-    static func read(_ file: URL, limit: Int = limit) throws -> Data {
+    private static func checkedSize(_ file: URL, limit: Int) throws -> Int {
         // Foundation can cache metadata on a URL between verifications.
         var current = file
         current.removeAllCachedResourceValues()
         let values = try current.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true,
               let size = values.fileSize, size > 0, size <= limit else { throw AOTError.corrupt }
+        return size
+    }
+
+    static func read(_ file: URL, limit: Int = limit) throws -> Data {
+        let size = try checkedSize(file, limit: limit)
         let data = try Data(contentsOf: file)
         guard data.count == size else { throw AOTError.corrupt }
         return data
+    }
+
+    // Installed binaries are identity inputs on a staged boot. Hash them
+    // in bounded chunks instead of retaining an engine and a second App.
+    private static func fingerprint(_ file: URL) throws -> (hash: Data, size: Int) {
+        let size = try checkedSize(file, limit: limit)
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var remaining = size
+        var hasher = SHA256()
+        while remaining > 0 {
+            try autoreleasepool {
+                guard let part = try handle.read(upToCount: min(remaining, 256 * 1024)),
+                      !part.isEmpty else { throw AOTError.corrupt }
+                hasher.update(data: part)
+                remaining -= part.count
+            }
+        }
+        guard try handle.read(upToCount: 1)?.isEmpty != false else { throw AOTError.corrupt }
+        return (Data(hasher.finalize()), size)
     }
 
     // The offset table length depends only on the signed target length.
@@ -48,7 +73,7 @@ struct AOTPatch {
                 }
             }
         }
-        bytes = bytes.subdata(in: table..<bytes.count)
+        bytes = bytes.dropFirst(table)
     }
 
     init(data: Data, staged: Bool, key: Curve25519.Signing.PublicKey, runner: URL,
@@ -69,16 +94,19 @@ struct AOTPatch {
         let offset = extended ? data[188..<192].reduce(0) { ($0 << 8) | Int($1) } : Int(size)
         guard !extended || (codec == 1 && offset <= Int(size)) || ((codec == 2 || codec == 3) && offset == 0)
         else { throw AOTError.invalidPatch }
-        let original = try Self.read(base)
-        guard try Self.hash(Self.read(runner)) == data[24..<56],
-              try Self.hash(Self.read(engine)) == data[56..<88],
-              Self.hash(original) == data[88..<120] else { throw AOTError.incompatible }
-        if codec == 1 && offset > original.count { throw AOTError.invalidPatch }
-        let body = data.subdata(in: prefix..<data.count)
+        guard try Self.fingerprint(runner).hash == data[24..<56],
+              try Self.fingerprint(engine).hash == data[56..<88] else { throw AOTError.incompatible }
+        let body = data.dropFirst(prefix)
         var result: Data
         if staged {
+            let installed = try Self.fingerprint(base)
+            guard installed.hash == data[88..<120] else { throw AOTError.incompatible }
+            if codec == 1 && offset > installed.size { throw AOTError.invalidPatch }
             result = body
         } else {
+            let original = try Self.read(base)
+            guard Self.hash(original) == data[88..<120] else { throw AOTError.incompatible }
+            if codec == 1 && offset > original.count { throw AOTError.invalidPatch }
             guard Self.hash(body) == data[152..<184] else { throw AOTError.corrupt }
             // A spare byte distinguishes an exact match from truncated output.
             let blockHeader = codec == 3 ? ((Int(size) + 1023) / 1024) * 4 : 0

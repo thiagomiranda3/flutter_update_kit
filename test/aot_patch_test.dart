@@ -97,6 +97,14 @@ void main() {
   );
   if (Platform.isMacOS) {
     test('Swift validates the Dart patch, base and offline receipt', () async {
+      // Exercise a whole number of hash chunks and a short final read.
+      for (final app in [base, next]) {
+        file(app, 'MacOS/runner').writeAsBytesSync(Uint8List(256 * 1024));
+        file(
+          app,
+          'Frameworks/FlutterMacOS.framework/Versions/A/FlutterMacOS',
+        ).writeAsBytesSync(Uint8List(512 * 1024 + 3));
+      }
       file(next, binary).writeAsStringSync('longer replacement');
       final root = base.parent.path;
       File('$root/patch').writeAsBytesSync(await build());
