@@ -1,0 +1,217 @@
+// Store identity, consent, lifecycle, and resource boundary checks.
+import 'dart:convert';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/overlay.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/src/store_driver.dart';
+import 'package:flutter_update_kit/update_prompt.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class _Driver extends PlatformDriver {
+  final bool mandatory;
+  _Driver({this.mandatory = false});
+  int checks = 0, starts = 0;
+  bool accept = true;
+  @override
+  Future<PlatformOffer?> check() async {
+    checks++;
+    return starts > 0 && accept
+        ? null
+        : PlatformOffer('2', mandatory: mandatory);
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    starts++;
+    return accept;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  const channel = StoreDriver.channel;
+  final calls = <MethodCall>[];
+  late Map<String, Object?> info;
+  setUp(() {
+    calls.clear();
+    info = {
+      'phase': 'idle',
+      'version': '42',
+      'flexible': true,
+      'immediate': true,
+      'priority': 4,
+    };
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      if (call.method == 'check') return info;
+      if (call.method == 'identity') {
+        return {'bundle': 'com.example.app', 'version': '1.9'};
+      }
+      return true;
+    });
+  });
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  test('only one check and one accepted handoff per offer', () async {
+    final driver = _Driver();
+    final session = PlatformUpdates.withDriver(driver);
+    await expectLater(session.apply(), throwsStateError);
+    await Future.wait([session.check(), session.check()]);
+    expect(driver.checks, 1);
+    await Future.wait([session.apply(), session.apply()]);
+    expect(driver.starts, 1);
+    await expectLater(session.apply(), throwsStateError);
+    final pending = session.check();
+    session.dispose();
+    await expectLater(pending, throwsStateError);
+    await expectLater(session.check(), throwsStateError);
+  });
+  test(
+    'Play flexible, immediate, interrupted, ready and refused modes',
+    () async {
+      final session = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+      addTearDown(session.dispose);
+      expect((await session.check())!.priority, 4);
+      await session.apply();
+      expect(calls.last.arguments, {'version': '42', 'immediate': false});
+      await session.check();
+      await session.apply(immediate: true);
+      expect(calls.last.arguments['immediate'], true);
+      info['immediate'] = false;
+      await session.check();
+      await expectLater(session.apply(immediate: true), throwsStateError);
+      info['resume'] = true;
+      await session.check();
+      await session.apply();
+      expect(calls.last.arguments['immediate'], true);
+      info['phase'] = 'ready';
+      await session.check();
+      await session.apply();
+      expect(calls.last.method, 'complete');
+      final next = session.progress.first;
+      await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+          const MethodCall('progress', {
+            'phase': 'downloading',
+            'bytes': 3,
+            'total': 7,
+            'error': 0,
+          }),
+        ),
+        (_) {},
+      );
+      expect((await next).bytes, 3);
+    },
+  );
+  test(
+    'iOS accepts only the installed bundle in the selected storefront',
+    () async {
+      var version = '1.10';
+      var bundle = 'com.example.app';
+      final client = MockClient((r) async {
+        expect(r.url.host, 'itunes.apple.com');
+        expect(r.url.queryParameters['bundleId'], 'com.example.app');
+        expect(r.url.queryParameters['country'], 'br');
+        return http.Response(
+          jsonEncode({
+            'results': [
+              {
+                'kind': 'software',
+                'bundleId': bundle,
+                'version': version,
+                'trackId': 456,
+                'releaseNotes': 'Fixes',
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      final s = PlatformUpdates.withDriver(
+        StoreDriver(false, 'BR', httpClient: client),
+      );
+      addTearDown(s.dispose);
+      expect((await s.check())!.notes, 'Fixes');
+      expect(calls.length, 1);
+      await s.apply();
+      expect(calls.last.method, 'open');
+      expect(calls.last.arguments, {'id': 456});
+      version = '1.9.0';
+      expect(await s.check(), isNull);
+      bundle = 'com.example.foreign';
+      await expectLater(s.check(), throwsStateError);
+      await expectLater(s.apply(), throwsStateError);
+    },
+  );
+  test('store errors never look like a valid no-update response', () async {
+    for (final response in [
+      http.Response('busy', 503),
+      http.Response('x' * 1048577, 200),
+    ]) {
+      final driver = StoreDriver(
+        false,
+        'US',
+        httpClient: MockClient((_) async => response),
+      );
+      await expectLater(driver.check(), throwsA(isA<http.ClientException>()));
+      driver.dispose();
+    }
+  });
+  test('flags require known keys and boolean values', () async {
+    OverlayAssets decode(String json) => OverlayAssets.decode(
+      utf8.encode(jsonEncode({'flags.json': base64Encode(utf8.encode(json))})),
+      allowed: {'flags.json'},
+    );
+    expect(await decode('{"draft":true}').flags('flags.json', {'draft'}), {
+      'draft': true,
+    });
+    for (final data in ['{"unknown":false}', '{"draft":42}']) {
+      await expectLater(
+        decode(data).flags('flags.json', {'draft'}),
+        throwsFormatException,
+      );
+    }
+  });
+  for (final mandatory in [false, true]) {
+    testWidgets(
+      'update gate preserves the mounted host, mandatory=$mandatory',
+      (tester) async {
+        final driver = _Driver(mandatory: mandatory);
+        final session = PlatformUpdates.withDriver(driver);
+        addTearDown(session.dispose);
+        var save = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UpdatePrompt(
+                updates: session,
+                beforeApply: () async => save,
+                child: const Text('Original'),
+              ),
+            ),
+          ),
+        );
+        final element = tester.element(find.text('Original'));
+        await tester.pump();
+        expect(find.text('Update 2'), findsOneWidget);
+        expect(find.text('Later'), mandatory ? findsNothing : findsOneWidget);
+        await tester.tap(find.text('Update'));
+        await tester.pump();
+        expect(driver.starts, 0);
+        save = true;
+        await tester.tap(find.text('Update'));
+        await tester.pumpAndSettle();
+        expect(driver.starts, 1);
+        expect(tester.element(find.text('Original')), same(element));
+        expect(find.text('Update 2'), findsNothing);
+      },
+    );
+  }
+}

@@ -49,6 +49,9 @@ typedef StoreProgress = ({String phase, int bytes, int total, int error});
 
 /// Host implementations must revalidate offers before crossing an install boundary.
 abstract class PlatformDriver {
+  /// Initializes an adapter owned by one update session.
+  PlatformDriver();
+
   /// Fetches the current eligible release without presenting UI.
   Future<PlatformOffer?> check();
 

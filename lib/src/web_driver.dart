@@ -80,6 +80,6 @@ PlatformDriver createDriver(
 ) => BrowserUpdatePlugin(
   version,
   BrowserUpdatePlugin._registered ?? Uri.parse(web.document.baseURI),
-  web.window.location.reload,
+  () => web.window.location.reload(),
   http.Client(),
 );

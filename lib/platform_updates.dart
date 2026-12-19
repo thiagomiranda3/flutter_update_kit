@@ -3,8 +3,6 @@ library;
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
-
 import 'src/native_driver.dart'
     if (dart.library.js_interop) 'src/web_driver.dart';
 import 'src/platform_contract.dart';
@@ -35,7 +33,6 @@ class PlatformUpdates {
   }) : _driver = createDriver(version, country, desktop);
 
   /// Uses an alternate delivery backend, for example a local test store.
-  @visibleForTesting
   PlatformUpdates.withDriver(this._driver);
 
   /// Last verified offer, cleared on refresh or accepted handoff.
