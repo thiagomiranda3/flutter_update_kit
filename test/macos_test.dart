@@ -13,6 +13,15 @@ void main() {
     calls.clear();
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
+      if (call.method == 'aotStatus') {
+        return {
+          'highest': 9,
+          'running': 8,
+          'pending': 9,
+          'confirmed': 8,
+          'previous': 6,
+        };
+      }
       if (call.method == 'status') {
         return {
           'channel': 'beta',
@@ -28,6 +37,22 @@ void main() {
     });
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('withdraw only an explicitly selected positive sequence', () async {
+    final status = await MacAotUpdates.status();
+    expect(status, (
+      highest: 9,
+      running: 8,
+      pending: 9,
+      trial: null,
+      confirmed: 8,
+      previous: 6,
+    ));
+    await expectLater(MacAotUpdates.rollback(0), throwsArgumentError);
+    await MacAotUpdates.rollback(status.pending!);
+    expect(calls.map((call) => call.method), ['aotStatus', 'aotRollback']);
+    expect(calls.last.arguments, 9);
+  });
 
   test('code push is independent of Sparkle setup', () async {
     final data = Uint8List(249)..last = 7;

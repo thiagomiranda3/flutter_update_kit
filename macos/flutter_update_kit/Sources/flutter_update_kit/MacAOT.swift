@@ -6,12 +6,6 @@ import Foundation
 import Security
 
 public final class MacAOT {
-    private struct State: Codable {
-        var highest: UInt64 = 0
-        var pending: UInt64?
-        var confirmed: UInt64?
-    }
-
     private static var instance: MacAOT?
     private static let queue = DispatchQueue(label: "flutter_update_kit.aot", qos: .utility)
     private let root: URL
@@ -20,8 +14,9 @@ public final class MacAOT {
     private let engine: URL
     private let key: Curve25519.Signing.PublicKey
     private let lock: FileHandle
-    private var state: State
+    private var state: AOTLedger
     private var trial: UInt64?
+    private var running: UInt64?
     private var ledger: URL { root.appendingPathComponent("state.json") }
     private let files = FileManager.default
 
@@ -46,13 +41,13 @@ public final class MacAOT {
         guard fd >= 0 else { throw AOTError.unavailable }
         lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw AOTError.busy }
-        state = State()
+        state = AOTLedger()
         if files.fileExists(atPath: ledger.path) {
-            state = try JSONDecoder().decode(State.self, from: AOTPatch.read(ledger, limit: 1024))
+            state = try JSONDecoder().decode(AOTLedger.self, from: AOTPatch.read(ledger, limit: 1024)).validated()
         }
     }
 
-    private func save(_ next: State) throws {
+    private func save(_ next: AOTLedger) throws {
         try JSONEncoder().encode(next).write(to: ledger, options: .atomic)
         state = next
     }
@@ -67,19 +62,16 @@ public final class MacAOT {
     }
 
     private func stage(_ data: Data) throws {
-        guard trial == nil else { throw AOTError.busy }
+        guard trial == nil, running == state.confirmed else { throw AOTError.busy }
         let patch = try decode(data, staged: false)
-        guard patch.sequence > state.highest else { throw AOTError.stale }
+        let next = try state.staging(patch.sequence)
         try (patch.receipt + patch.executable).write(to: slot(patch.sequence), options: .atomic)
-        var next = state
-        next.pending = patch.sequence
-        next.highest = patch.sequence
         try save(next)
         prune()
     }
 
     private func prune() {
-        let keep = Set([state.pending, state.confirmed, trial].compactMap { $0 }.map { slot($0).lastPathComponent })
+        let keep = Set([state.pending, state.confirmed, state.previous, trial].compactMap { $0 }.map { slot($0).lastPathComponent })
         for file in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
             let name = file.lastPathComponent
             if name.hasPrefix("patch-"), name.hasSuffix(".bin"), !keep.contains(name) {
@@ -120,22 +112,23 @@ public final class MacAOT {
         if let candidate = state.pending {
             // Consume before loading code. A crash leaves only the old
             // confirmed slot selectable by the next process.
-            var next = state
-            next.pending = nil
-            try save(next)
+            try save(state.consumingTrial())
             do {
                 let project = try load(candidate)
+                running = candidate
                 trial = candidate
                 return project
             } catch { NSLog("Update Kit rejected AOT trial: %@", String(describing: error)) }
         }
-        if let active = state.confirmed {
-            do { return try load(active) }
+        while let active = state.confirmed {
+            do {
+                let project = try load(active)
+                running = active
+                return project
+            }
             catch {
                 NSLog("Update Kit rejected confirmed AOT: %@", String(describing: error))
-                var next = state
-                next.confirmed = nil
-                try save(next)
+                try save(state.withdrawing(active))
             }
         }
         return nil
@@ -166,12 +159,31 @@ public final class MacAOT {
                     try store.stage(bytes.data)
                 } else if call.method == "aotConfirm" {
                     if let current = store.trial {
-                        var next = store.state
-                        next.confirmed = current
-                        try store.save(next)
+                        try store.save(store.state.confirming(current))
                         store.trial = nil
                         store.prune()
                     }
+                } else if call.method == "aotStatus" {
+                    let fields = [
+                        "highest": store.state.highest, "pending": store.state.pending,
+                        "confirmed": store.state.confirmed, "previous": store.state.previous,
+                        "running": store.running, "trial": store.trial
+                    ].compactMapValues { $0.map { NSNumber(value: $0) } }
+                    DispatchQueue.main.async { result(fields) }
+                    return
+                } else if call.method == "aotRollback", let number = call.arguments as? NSNumber,
+                          number.int64Value > 0 {
+                    if let trial = store.trial {
+                        guard number.uint64Value == trial else { throw AOTError.stale }
+                        // The journal already points at the last confirmed slot.
+                        store.trial = nil
+                    } else {
+                        if store.state.pending == nil && store.running != store.state.confirmed {
+                            throw AOTError.busy
+                        }
+                        try store.save(store.state.withdrawing(number.uint64Value))
+                    }
+                    store.prune()
                 } else { throw AOTError.invalidPatch }
                 DispatchQueue.main.async { result(nil) }
             } catch {

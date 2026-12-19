@@ -5,7 +5,39 @@ import Foundation
 
 @main
 struct DecoderProbe {
+    static func checkLedger() throws {
+        let old = Data(#"{"confirmed": 2, "highest": 2}"#.utf8)
+        let initial = try JSONDecoder().decode(AOTLedger.self, from: old).validated()
+        let waiting = try initial.staging(3)
+        let cancelled = try waiting.withdrawing(3)
+        precondition(cancelled.highest == 3 && cancelled.confirmed == 2 && cancelled.pending == nil)
+        let trial = waiting.consumingTrial()
+        let interrupted = try JSONDecoder().decode(AOTLedger.self, from: JSONEncoder().encode(trial)).validated()
+        precondition(interrupted.confirmed == 2 && interrupted.highest == 3 && interrupted.pending == nil)
+        let active = try trial.confirming(3)
+        precondition(active.previous == 2 && active.confirmed == 3)
+        let next = try active.staging(4).consumingTrial().confirming(4)
+        precondition(next.previous == 3 && next.confirmed == 4)
+        let reverted = try next.withdrawing(4)
+        precondition(reverted.highest == 4 && reverted.confirmed == 3 && reverted.previous == nil)
+        let bundled = try reverted.withdrawing(3)
+        precondition(bundled.highest == 4 && bundled.confirmed == nil)
+        do {
+            _ = try reverted.staging(4)
+            fatalError("Accepted replay after rollback")
+        } catch AOTError.stale {}
+        do {
+            _ = try next.withdrawing(3)
+            fatalError("Withdrew a stale selection")
+        } catch AOTError.stale {}
+        do {
+            _ = try AOTLedger(highest: 9, confirmed: 9, previous: 9).validated()
+            fatalError("Accepted cyclic journal")
+        } catch AOTError.corrupt {}
+    }
+
     static func main() throws {
+        try checkLedger()
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let key = try Curve25519.Signing.PublicKey(rawRepresentation:
             Data(contentsOf: root.appendingPathComponent("key")))

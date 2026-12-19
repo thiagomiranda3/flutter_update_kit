@@ -105,6 +105,7 @@ void main() {
         '-target',
         '$arch-apple-macosx12.0',
         'macos/flutter_update_kit/Sources/flutter_update_kit/AOTPatch.swift',
+        'macos/flutter_update_kit/Sources/flutter_update_kit/AOTLedger.swift',
         'test/aot_decoder.swift',
         '-o',
         '$root/decoder',

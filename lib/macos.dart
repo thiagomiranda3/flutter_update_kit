@@ -101,9 +101,46 @@ abstract final class MacUpdates {
   }
 }
 
+/// Immutable state of the opt-in code loader. A null running or confirmed
+/// sequence denotes the original application. The two may differ until restart.
+typedef MacAotStatus = ({
+  int highest,
+  int? running,
+  int? pending,
+  int? trial,
+  int? confirmed,
+  int? previous,
+});
+
 /// Experimental. Requires a runner initialized with MacAOT.start() and an
 /// embedded FlutterUpdateKitAOTPublicKey. Uses a separate key from Sparkle.
 abstract final class MacAotUpdates {
+  /// Reads the loader journal without starting Sparkle.
+  static Future<MacAotStatus> status() async {
+    final data = await MacUpdates._channel.invokeMapMethod<String, int>(
+      'aotStatus',
+    );
+    if (data == null || data['highest'] == null) {
+      throw StateError('Missing AOT journal');
+    }
+    return (
+      highest: data['highest']!,
+      running: data['running'],
+      pending: data['pending'],
+      trial: data['trial'],
+      confirmed: data['confirmed'],
+      previous: data['previous'],
+    );
+  }
+
+  /// Withdraws the exact pending, trial or confirmed patch, in that order.
+  /// Changes the next launch only. Save work before restarting. The high-water
+  /// sequence stays fixed. Rolling back code does not roll back application data.
+  static Future<void> rollback(int sequence) async {
+    if (sequence <= 0) throw ArgumentError.value(sequence, 'sequence');
+    await MacUpdates._channel.invokeMethod<void>('aotRollback', sequence);
+  }
+
   /// Supply one signed aot-patch artifact. The next launch tries it once.
   static Future<void> stage(Uint8List patch) async {
     if (patch.length <= 248 || patch.length > 128 * 1024 * 1024 + 256) {

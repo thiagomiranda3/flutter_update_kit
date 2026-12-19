@@ -230,3 +230,27 @@ the draft. Promotion to a different semantic version drops the patch,
 since a new code identity requires a new attestation. For separated signing
 jobs, the `sign` command accepts an existing `aot` file path with a single
 feed seed. The consuming runner still authenticates that file independently.
+
+## Recovering a macOS code revision
+
+Runners built with the new journal retain the last confirmed patch when
+a later trial is confirmed. If reading or authenticating the active slot
+fails on launch, the loader tries its predecessor before the bundled code.
+It rechecks that slot independently. The previous ledger format remains
+readable. The highest observed sequence never decreases.
+
+```dart
+final state = await MacAotUpdates.status();
+final selected = state.pending ?? state.trial ?? state.confirmed;
+if (selected != null && await approveRollback(selected)) {
+  await MacAotUpdates.rollback(selected);
+  await saveWorkAndOfferRestart();
+}
+```
+
+A pending withdrawal cancels the next trial. Withdrawing a running trial
+or confirmed revision takes effect at restart. A stale selection fails
+without altering the journal. Inspect `running` to distinguish the loaded
+image from the next boot selection. Resume staging after restart.
+The loader changes code only. Keep application data compatible with the
+retained version or arrange migration snapshots separately.
