@@ -139,7 +139,7 @@ requires a fresh check and new approval. An ambiguous listing or malformed
 product metadata fails the check, even when the version looks current. The native adapter loads the
 [StoreKit sheet](https://developer.apple.com/documentation/storekit/skstoreproductviewcontroller)
 for up to 30 seconds. An explicit load failure can open the App Store URL
-while the original view controller is active. Timing out reports an error.
+while the original controller, window and scene are still active. Timing out reports an error.
 Scene deactivation or disposal cancels a pending presentation and returns
 false. A late reply cannot present the sheet or open an external link.
 Once presented, the sheet remains under user control.

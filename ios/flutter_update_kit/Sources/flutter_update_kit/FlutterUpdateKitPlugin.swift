@@ -67,14 +67,16 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SKStoreProdu
         case "open":
             guard let args = call.arguments as? [String: Any],
                   let id = args["id"] as? NSNumber, id.int64Value > 0,
-                  let parent = host, canPresent(parent), product == nil else {
+                  let parent = host, canPresent(parent), product == nil,
+                  let window = parent.viewIfLoaded?.window else {
                 result(FlutterError(code: "presentation", message: "Store presentation unavailable", details: nil))
                 return
             }
+            let origin = StorePresentationOrigin(host: parent, window: window, scene: window.windowScene)
             let page = SKStoreProductViewController()
             product = page
             pending = (args["request"] as? Int ?? 0, result)
-            if let scene = parent.viewIfLoaded?.window?.windowScene {
+            if let scene = window.windowScene {
                 NotificationCenter.default.addObserver(self, selector: #selector(deactivate(_:)),
                     name: UIScene.willDeactivateNotification, object: scene)
             } else {
@@ -93,7 +95,9 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SKStoreProdu
                 DispatchQueue.main.async {
                     guard let self, let page, self.product === page,
                           let reply = self.takeReply() else { return }
-                    guard let parent, self.host === parent, self.canPresent(parent) else {
+                    guard let parent, let attached = parent.viewIfLoaded?.window,
+                          origin.matches(host: self.host, window: attached, scene: attached.windowScene),
+                          self.canPresent(parent) else {
                         self.product = nil
                         reply(FlutterError(code: "busy", message: "Host presentation changed", details: nil))
                         return

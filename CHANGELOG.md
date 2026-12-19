@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Expire stalled Play metadata requests after 30 seconds and keep StoreKit
+  presentation tied to the original controller, window and scene.
+
 * Recheck the signed installer offer online before transfer and handoff
   by default for `DesktopFeed`. Use `recheckInstallers: false` for offline
   handoff. The low-level `UpdateKit` keeps its offline default.
