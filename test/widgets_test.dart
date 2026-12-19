@@ -121,6 +121,31 @@ void main() {
     },
   );
 
+  testWidgets('server delay expires without sending a check', (tester) async {
+    final kit = _CoolingKit();
+    final updater = AutoUpdater(
+      kit,
+      prepareToQuit: () async => false,
+      quit: () async {},
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UpdatePanel(updater: updater)),
+      ),
+    );
+    FilledButton button() =>
+        tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(find.textContaining('private'), findsNothing);
+    expect(button().onPressed, isNull);
+    kit.wait = const Duration(seconds: 2);
+    await tester.pump(const Duration(seconds: 5));
+    expect(button().onPressed, isNull);
+    kit.wait = Duration.zero;
+    await tester.pump(const Duration(seconds: 2));
+    expect(button().onPressed, isNotNull);
+    expect(kit.requests, isEmpty);
+  });
+
   testWidgets('manual session binds the panel and honours an ordinary exit', (
     tester,
   ) async {
@@ -170,4 +195,23 @@ class _DelayedKit extends Fake implements UpdateKit {
 
   @override
   void dispose() {}
+}
+
+class _CoolingKit extends _DelayedKit {
+  Duration wait = const Duration(seconds: 5);
+
+  @override
+  Duration nextCheckDelay([Duration minimum = Duration.zero]) => wait;
+
+  @override
+  UpdateEvent get lastEvent => (
+    phase: Phase.failed,
+    received: 0,
+    total: 0,
+    transferred: 0,
+    bytesPerSecond: 0,
+    update: null,
+    version: null,
+    error: TimeoutException('private server details'),
+  );
 }

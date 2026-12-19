@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Show localizable disk and network failures in UpdatePanel. Disable
+  repeated checks during server cooldowns without issuing extra requests.
+
 * Reuse verified, immutable Windows and Linux AOT candidates on request
   without another full tree copy. Retain the separate staging default.
 

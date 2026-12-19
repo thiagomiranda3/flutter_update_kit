@@ -86,6 +86,15 @@ advance the bar without any network activity. Supply `progressLabel` to
 customize units or use exact counts, e.g. `(e) => '${e.received} / ${e.total} B'`.
 The default display truncates to whole binary units and whole percentages.
 
+The panel keeps a failure message visible until the next operation.
+The default labels distinguish disk shortages, timeouts, access denial
+and a busy update service. Translate them with `translate` or return a
+localized message from `failureLabel`. Use typed fields such as
+`UpdateSpaceException.availableBytes` and keep exception text, paths and
+URLs out of the interface. When every feed origin has a server delay,
+the panel disables checking until a retry is allowed. Re-enabling the
+button issues no network request.
+
 Put UpdateSurface around the persistent host subtree below the app's state
 providers. Pass the original navigator as child, optional screen, theme and
 asset bundle. Offstage widgets retain local state and exclude focus while a

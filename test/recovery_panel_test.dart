@@ -22,7 +22,7 @@ class _Host {
 
   _Host(this.root, this.key);
 
-  static Future<_Host> create({http.Client? client}) async {
+  static Future<_Host> create({http.Client? client, int? free}) async {
     final host = _Host(
       await Directory.systemTemp.createTemp('panel-'),
       await Ed25519().newKeyPair(),
@@ -34,6 +34,7 @@ class _Host {
       current: '1.0.0',
       abi: 'test',
       cohort: 0,
+      freeBytes: free == null ? null : (_) async => free,
       feed: Uri.https('example.invalid', '/index.json'),
       storage: host.root,
       publicKey: base64Encode((await host.key.extractPublicKey()).bytes),
@@ -112,6 +113,99 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   const labels = RecoveryLabels.ptBR;
+  testWidgets(
+    'disk shortage reports a translatable action and safe byte counts',
+    (tester) async {
+      final host = (await tester.runAsync(() => _Host.create(free: 1)))!;
+      final updater = AutoUpdater(
+        host.kit,
+        autoDownload: false,
+        prepareToQuit: () async => false,
+        quit: () async {},
+      );
+      await tester.runAsync(() async {
+        await host.stage('1.2.0', installer: true, download: false);
+        await updater.checkForUpdates();
+        await expectLater(
+          updater.downloadUpdate(),
+          throwsA(isA<UpdateSpaceException>()),
+        );
+      });
+      Widget page({String Function(Object)? format}) => MaterialApp(
+        home: Scaffold(
+          body: UpdatePanel(
+            updater: updater,
+            translate: (key) =>
+                key.startsWith('Free up disk space') ? 'Libere espaço' : key,
+            failureLabel: format,
+          ),
+        ),
+      );
+      await tester.pumpWidget(page());
+      expect(find.text('Libere espaço'), findsOneWidget);
+      expect(find.textContaining(host.root.path), findsNothing);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+      await tester.pumpWidget(
+        page(
+          format: (error) {
+            final space = error as UpdateSpaceException;
+            return 'Disponível ${space.availableBytes} B';
+          },
+        ),
+      );
+      expect(find.text('Disponível 1 B'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'rate limit disables check without exposing the feed or retrying on its own',
+    (tester) async {
+      var calls = 0;
+      final host = (await tester.runAsync(
+        () => _Host.create(
+          client: MockClient((_) async {
+            calls++;
+            return http.Response(
+              'private response',
+              429,
+              headers: {'retry-after': '120'},
+            );
+          }),
+        ),
+      ))!;
+      final updater = AutoUpdater(
+        host.kit,
+        prepareToQuit: () async => false,
+        quit: () async {},
+      );
+      await tester.runAsync(() async {
+        await expectLater(
+          updater.checkForUpdates(),
+          throwsA(isA<UpdateHttpException>()),
+        );
+      });
+      final before = calls;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: UpdatePanel(updater: updater)),
+        ),
+      );
+      expect(find.text('Update service busy. Try again later'), findsOneWidget);
+      expect(find.textContaining('example.invalid'), findsNothing);
+      expect(find.textContaining('private response'), findsNothing);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(minutes: 5));
+      expect(calls, before);
+    },
+  );
+
   testWidgets(
     'code staged for next launch does not offer to run an installer',
     (tester) async {

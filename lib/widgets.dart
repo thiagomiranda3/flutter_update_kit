@@ -71,6 +71,10 @@ class UpdatePanel extends StatefulWidget {
   /// The received count measures assembled bytes, including local reuse.
   final String Function(UpdateEvent)? progressLabel;
 
+  /// Optional localized message for a failure. Avoid rendering raw errors,
+  /// which may include private file paths or server details.
+  final String Function(Object error)? failureLabel;
+
   /// Connects the controls to an existing updater.
   const UpdatePanel({
     super.key,
@@ -78,6 +82,7 @@ class UpdatePanel extends StatefulWidget {
     this.activate,
     this.translate,
     this.progressLabel,
+    this.failureLabel,
   });
   @override
   State<UpdatePanel> createState() => _UpdatePanelState();
@@ -86,6 +91,7 @@ class UpdatePanel extends StatefulWidget {
 class _UpdatePanelState extends State<UpdatePanel> {
   StreamSubscription<UpdateEvent>? _events;
   UpdateEvent? _last;
+  Timer? _cooldown;
   int _generation = 0;
   bool _busy = false;
 
@@ -99,8 +105,24 @@ class _UpdatePanelState extends State<UpdatePanel> {
     final generation = ++_generation;
     _busy = false;
     _last = widget.updater.kit.lastEvent;
+    _syncCooldown();
     _events = widget.updater.events.listen((event) {
-      if (mounted && generation == _generation) setState(() => _last = event);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _last = event;
+        _syncCooldown();
+      });
+    });
+  }
+
+  void _syncCooldown() {
+    _cooldown?.cancel();
+    _cooldown = null;
+    if (_last?.phase != Phase.failed) return;
+    final wait = widget.updater.kit.nextCheckDelay();
+    if (wait <= Duration.zero) return;
+    _cooldown = Timer(wait, () {
+      if (mounted) setState(_syncCooldown);
     });
   }
 
@@ -115,11 +137,27 @@ class _UpdatePanelState extends State<UpdatePanel> {
 
   @override
   void dispose() {
+    _cooldown?.cancel();
     unawaited(_events?.cancel());
     super.dispose();
   }
 
   String _label(String text) => widget.translate?.call(text) ?? text;
+  String _failure(Object error) {
+    if (widget.failureLabel case final format?) return format(error);
+    return _label(switch (error) {
+      UpdateSpaceException(phase: UpdateSpacePhase.download) =>
+        'Free up disk space before downloading the update',
+      UpdateSpaceException() =>
+        'Free up disk space before installing the update',
+      UpdateHttpException(statusCode: 429 || 503) =>
+        'Update service busy. Try again later',
+      UpdateHttpException(statusCode: 401 || 403) => 'Update access denied',
+      TimeoutException() => 'Update timed out. Try again',
+      _ => 'Update failed',
+    });
+  }
+
   String _progress(UpdateEvent event, String percentage, bool paused) {
     if (widget.progressLabel case final format?) return format(event);
     final local = MaterialLocalizations.of(context);
@@ -149,10 +187,14 @@ class _UpdatePanelState extends State<UpdatePanel> {
       await action();
     } on RequestAbortedException {
       // User cancellation and pause are already reflected by the event stream.
-    } on Object {
-      if (mounted && generation == _generation) {
+    } on Object catch (error) {
+      // Kit failures already have a persistent accessible status. Host
+      // actions such as activation may throw without emitting an event.
+      if (mounted &&
+          generation == _generation &&
+          !identical(widget.updater.kit.lastEvent?.error, error)) {
         ScaffoldMessenger.maybeOf(context)
-            ?.showSnackBar(SnackBar(content: Text(_label('Update failed'))));
+            ?.showSnackBar(SnackBar(content: Text(_failure(error))));
       }
     } finally {
       if (mounted && generation == _generation) setState(() => _busy = false);
@@ -212,13 +254,16 @@ class _UpdatePanelState extends State<UpdatePanel> {
           child: Text(
             [
               if (event?.version != null) event!.version!,
-              _label(
-                paused
-                    ? 'Paused'
-                    : ready
-                    ? 'ready'
-                    : event?.phase.name ?? 'idle',
-              ),
+              if (event?.phase == Phase.failed && event?.error != null)
+                _failure(event!.error!)
+              else
+                _label(
+                  paused
+                      ? 'Paused'
+                      : ready
+                      ? 'ready'
+                      : event?.phase.name ?? 'idle',
+                ),
             ].join(' · '),
           ),
         ),
@@ -257,6 +302,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
           FilledButton(
             onPressed:
                 _busy ||
+                    _cooldown != null ||
                     event?.phase == Phase.checking ||
                     (ready &&
                         offer?.kind != UpdateKind.installer &&
