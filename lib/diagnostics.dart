@@ -19,6 +19,7 @@ class UpdateDiagnostics {
           _entries.lastOrNull?['phase'] == 'downloading') {
         _entries.removeLast();
       }
+      final error = event.error;
       _entries.add(
         Map.unmodifiable({
           'at': DateTime.now().toUtc().toIso8601String(),
@@ -27,8 +28,13 @@ class UpdateDiagnostics {
           'received': event.received,
           'transferred': event.transferred,
           'total': event.total,
-          if (event.error != null)
-            'errorType': event.error.runtimeType.toString(),
+          if (event.bytesPerSecond > 0) 'bytesPerSecond': event.bytesPerSecond,
+          if (error != null) 'errorType': error.runtimeType.toString(),
+          if (error is UpdateHttpException) ...{
+            'statusCode': error.statusCode,
+            'fromCooldown': error.fromCooldown,
+            'retryAt': ?error.retryAt?.toIso8601String(),
+          },
         }),
       );
       if (_entries.length > 100) _entries.removeAt(0);

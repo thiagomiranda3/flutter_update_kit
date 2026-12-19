@@ -153,7 +153,15 @@ void main() {
         );
         expect(kit.feedRetryAt, isNull);
         for (var i = 0; i < 2; i++) {
-          await expectLater(kit.check(), throwsA(isA<HttpException>()));
+          await expectLater(
+            kit.check(),
+            throwsA(
+              isA<UpdateHttpException>()
+                  .having((e) => e.statusCode, 'status', status)
+                  .having((e) => e.fromCooldown, 'cached', i == 1)
+                  .having((e) => e.retryAt, 'reset', isNotNull),
+            ),
+          );
         }
         expect(calls, 1);
         expect(kit.feedRetryAt!.isUtc, isTrue);

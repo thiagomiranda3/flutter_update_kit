@@ -53,12 +53,44 @@ DateTime? _retryAfter(String? raw, DateTime now) {
   }
 }
 
-class _MissingFile extends HttpException {
-  _MissingFile(int code, Uri uri) : super('HTTP $code', uri: uri);
+/// A response rejected by the native feed or artifact client.
+/// [uri] refers to the requested object, never its temporary signed URL.
+/// Prefer the numeric fields for diagnostics. Object paths may be private.
+class UpdateHttpException extends HttpException {
+  /// Response status, including the original status during a cooldown.
+  final int statusCode;
+
+  /// UTC deadline for this origin, if the server requested a delay.
+  final DateTime? retryAt;
+
+  /// True when a previous response prevented a new network request.
+  final bool fromCooldown;
+
+  UpdateHttpException._(
+    this.statusCode,
+    Uri uri, {
+    this.retryAt,
+    this.fromCooldown = false,
+    bool oversized = false,
+  }) : super(
+         oversized
+             ? 'HTTP $statusCode or oversized response'
+             : 'HTTP $statusCode',
+         uri: uri,
+       );
 }
 
-class _TransientHttp extends HttpException {
-  _TransientHttp(int code, Uri uri) : super('HTTP $code', uri: uri);
+class _MissingFile extends UpdateHttpException {
+  _MissingFile(super.statusCode, super.uri) : super._();
+}
+
+class _TransientHttp extends UpdateHttpException {
+  _TransientHttp(
+    super.statusCode,
+    super.uri,
+    DateTime? until, {
+    super.fromCooldown,
+  }) : super._(retryAt: until);
 }
 
 bool _temporary(Object e) =>
@@ -132,7 +164,7 @@ extension _Transfer on UpdateKit {
         if (attempt >= retries || !_temporary(error)) rethrow;
         var delay = Duration(milliseconds: 250 << attempt);
         if (error is _TransientHttp) {
-          final until = _cooldowns[error.uri!.origin];
+          final until = _cooldowns[error.uri!.origin]?.until;
           if (until != null) {
             final remaining = until.difference(DateTime.now().toUtc());
             if (remaining > const Duration(seconds: 30)) rethrow;

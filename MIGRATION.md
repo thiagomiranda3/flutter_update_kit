@@ -73,6 +73,12 @@ Call session.onExitRequested() in the application's final cancellable exit
 guard. Respect its result. Call session.close() at shutdown. Supply onSparkle
 for Sparkle releases. Use session.diagnostics.exportJson() for user-approved
 diagnostic reports. It includes no raw exception text, headers or URLs.
+When `event.error` is an `UpdateHttpException`, the report includes
+`statusCode`, `fromCooldown` and the UTC `retryAt` when available. A local
+refusal during a server delay preserves the original status. For example,
+two failures with status 503 and `fromCooldown` values false then true
+represent one HTTP response. Existing `on HttpException` handlers still
+catch these failures. Positive transfer rates appear as `bytesPerSecond`.
 
 UpdatePanel shows the assembled percentage and byte counts while downloading
 or paused. The optional speed measures network traffic, so reused data may

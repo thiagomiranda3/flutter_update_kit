@@ -144,13 +144,13 @@ class UpdateKit {
 
   /// Retry count, maximum parallel requests and persistent cache budget in bytes.
   final int retries, parallelism, cacheBytes;
-  final _cooldowns = <String, DateTime>{};
+  final _cooldowns = <String, ({int status, DateTime until})>{};
   final _requests = <Completer<void>>{};
 
   /// Earliest UTC retry time requested by the primary feed origin, or null
   /// if no active cooldown is known. Resets when the instance is replaced.
   DateTime? get feedRetryAt {
-    final until = _cooldowns[feed.origin];
+    final until = _cooldowns[feed.origin]?.until;
     return until != null && until.isAfter(DateTime.now()) ? until : null;
   }
 
@@ -911,9 +911,14 @@ class UpdateKit {
     Future<void> Function(Map<String, String>)? onHeaders,
   }) async {
     if (_cancelled) throw http.RequestAbortedException(url);
-    final until = _cooldowns[url.origin];
-    if (until != null && until.isAfter(DateTime.now().toUtc())) {
-      throw _TransientHttp(429, url);
+    final cooldown = _cooldowns[url.origin];
+    if (cooldown != null && cooldown.until.isAfter(DateTime.now())) {
+      throw _TransientHttp(
+        cooldown.status,
+        url,
+        cooldown.until,
+        fromCooldown: true,
+      );
     }
     final abort = Completer<void>();
     _requests.add(abort);
@@ -1033,10 +1038,16 @@ class UpdateKit {
           code == 504 ||
           code == 500) {
         discardBody(response);
-        if (resume != null && resume.isAfter(_cooldowns[url.origin] ?? now)) {
-          _cooldowns[url.origin] = resume;
+        if (resume != null &&
+            resume.isAfter(_cooldowns[url.origin]?.until ?? now)) {
+          _cooldowns[url.origin] = (status: code, until: resume);
         }
-        throw _TransientHttp(code, url);
+        final deadline = _cooldowns[url.origin]?.until;
+        throw _TransientHttp(
+          code,
+          url,
+          deadline != null && deadline.isAfter(now) ? deadline : null,
+        );
       }
       if (offset != null &&
           (response.statusCode != 206 ||
@@ -1049,9 +1060,10 @@ class UpdateKit {
           (response.contentLength ?? 0) > limit) {
         discardBody(response);
         if (code == 404 || code == 410) throw _MissingFile(code, url);
-        throw HttpException(
-          'HTTP ${response.statusCode} or oversized response',
-          uri: url,
+        throw UpdateHttpException._(
+          code,
+          url,
+          oversized: (response.contentLength ?? 0) > limit,
         );
       }
       try {

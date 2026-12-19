@@ -1517,6 +1517,54 @@ void main() {
   );
 
   test(
+    'diagnostics distinguish an HTTP response from a local cooldown',
+    () async {
+      final limited = host(
+        client: MockClient(
+          (r) async => http.Response(
+            'private response',
+            503,
+            headers: {'retry-after': '600', 'x-private': 'private header'},
+          ),
+        ),
+      );
+      final diagnostics = UpdateDiagnostics(limited);
+      addTearDown(diagnostics.close);
+      for (final cached in [false, true]) {
+        await expectLater(
+          limited.check(),
+          throwsA(
+            isA<UpdateHttpException>()
+                .having((e) => e.statusCode, 'status', 503)
+                .having((e) => e.fromCooldown, 'cached', cached),
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final failure = diagnostics.snapshot().last;
+        expect(failure['phase'], 'failed');
+        expect(failure['statusCode'], 503);
+        expect(failure['fromCooldown'], cached);
+        expect(failure['retryAt'], limited.feedRetryAt!.toIso8601String());
+      }
+      expect(diagnostics.exportJson(), isNot(contains('private')));
+      expect(diagnostics.exportJson(), isNot(contains('github')));
+      expect(diagnostics.exportJson(), isNot(contains('update.json')));
+    },
+  );
+
+  test('a missing object reports a status without a retry deadline', () async {
+    await expectLater(
+      kit.check(),
+      throwsA(
+        isA<UpdateHttpException>()
+            .having((e) => e.statusCode, 'status', 404)
+            .having((e) => e.fromCooldown, 'cached', isFalse)
+            .having((e) => e.retryAt, 'deadline', isNull),
+      ),
+    );
+  });
+
+  test(
     'long Retry-After fails fast and suppresses checks for that origin',
     () async {
       for (final value in [

@@ -431,5 +431,7 @@ confirmed upgrade records the required pair.
   the offline signer, then retire the old key in a subsequent host build.
   Changing the primary key starts a fresh cache. Never accept keys from a feed.
 * Attach UpdateDiagnostics from diagnostics.dart to collect a bounded local
-  history of phases, byte counters, versions and error types via snapshot().
+  history of phases, byte counters, transfer rates, versions and error types
+  via snapshot(). HTTP failures include their status, any UTC retry deadline
+  and whether a cooldown prevented a fresh request.
   Call close() at shutdown. No raw error strings, URLs or tokens are retained.

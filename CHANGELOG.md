@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Expose HTTP status and retry deadlines through UpdateHttpException.
+  Distinguish local cooldowns from network responses in diagnostics.
+  Reject malformed runner metadata before allocating a trial slot.
+
 * Add optional online AOT release checks before transfer and staging.
   Budget only missing patch bytes on a validated resume.
 
