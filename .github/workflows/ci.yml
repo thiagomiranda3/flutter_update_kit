@@ -71,6 +71,16 @@ jobs:
           & $nsis tool\probe.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dart pub global run fvm:main dart run tool/handoff.dart nsis.exe
+      - name: Verify the shared Windows feed with both installer profiles
+        if: runner.os == 'Windows'
+        run: |
+          foreach ($profile in @("inno", "nsis")) {
+            $env:KIT_TEST_PROFILE = $profile
+            $env:KIT_TEST_DIR = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+            New-Item -ItemType Directory -Path $env:KIT_TEST_DIR | Out-Null
+            dart pub global run fvm:main flutter test --no-pub tool/windows_feed_test.dart
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Verify Linux AppImage replacement, launch and rollback
         if: runner.os == 'Linux'
         run: |
