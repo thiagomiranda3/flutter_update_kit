@@ -452,3 +452,34 @@ The parent recorded wall time just before starting the process. Dart sampled
 the time and process high-water mark after the first frame rasterized.
 This includes framework preparation, code validation and app initialization.
 The expanded fixture was local. The stock pilot above tests the loader alone.
+
+### Withdraw a patch during a Getman download
+
+A second local pilot used Getman dev `96a01116`, kit `acde996`, a separate
+application identifier and ad hoc signing. The adapter checked a new
+temporary GET authorization for each request and served the signed data
+from loopback. With `recheckAot: true`, an isolated profile fetched the
+offer, checked it again before transfer, downloaded the patch, then
+received a signed withdrawal on its fourth request. The result was
+`AotDelivery.changed` with zero temporary download files. No fallback was
+accepted. A separate profile was used for the successful updates so the
+test never needed to ignore a recorded withdrawal.
+
+The main profile also exercised a missing patch and a vetoed native
+fallback. It recovered from an unconfirmed 302 trial, then confirmed 302
+and 303. After offline rollback to 302 and damage to its receipt, 301
+reopened the saved request and independent draft last written by 303.
+All 16 healthy reopens verified both values across 18 launches, including
+one forced exit. The original executable, Flutter engine and bundled code
+hashes remained unchanged and the final deep code signature check passed.
+
+| Revision | Patch bytes | First rasterized frame | Peak RSS through frame |
+|---|---:|---:|---:|
+| 301 bundled | — | 330 ms | 143.4 MiB |
+| 302 confirmed | 2,300,895 | 384 ms | 175.5 MiB |
+| 303 confirmed | 2,321,600 | 405 ms | 175.4 MiB |
+
+The table uses the median of three warm starts per revision. Both patches
+targeted the same uncompressed 31,225,488-byte bundled image. These figures
+exclude the feed. Live bucket access, release signing and notarization
+remain separate validation steps.
