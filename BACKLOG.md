@@ -77,7 +77,11 @@ The Getman reference app lives on its dev branch.
 - [ ] Benchmark cold start, peak memory, disk pressure and patch size with
   code layout changes. Bound download size before entering the method channel.
 - [ ] Validate Developer ID, notarization and library validation on clean Macs.
-- [ ] Implement and test Windows and Linux runner adapters on their native hosts.
+- [x] Implement and test Windows and Linux runner adapters on their native hosts.
+  See the [Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50523484422/job/155893792135)
+  and [Windows](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50523484422/job/155893792151)
+  probes. Both reconstructed the signed candidate and rasterized a frame.
+- [ ] Test signed distribution builds with platform trust checks enabled.
 - [ ] Integrate compatible patches into the release planner and verified feed.
   Use a whole-app update for native changes or incompatible builds.
 
