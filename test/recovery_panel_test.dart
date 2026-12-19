@@ -238,6 +238,13 @@ void main() {
     expect(find.text('1.1.0 · Paused'), findsOneWidget);
     expect(find.text('Fixes'), findsOneWidget);
     expect(find.text('Update failed'), findsNothing);
+    await tester.runAsync(() async {
+      await updater.checkForUpdates();
+    });
+    await tester.pump();
+    expect(host.kit.lastEvent?.phase, Phase.available);
+    expect(updater.resumableBytes, 2);
+    await waitFor('Resume download');
     await tester.tap(find.text('Resume download'));
     await waitFor('Restart and install');
     expect(ranges, [null, 'bytes=2-4']);

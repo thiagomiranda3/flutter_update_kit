@@ -14,6 +14,27 @@ String? _validator(Map<String, String> headers) {
   }
 }
 
+// This record only hints at resumption. The server must honor If-Range,
+// and the whole file must match the signed digest before installation.
+Future<({String tag, int count})?> _resumeRecord(
+  File partial,
+  File marker,
+  int size,
+) async {
+  final hasData = await _regularOrAbsent(partial);
+  final hasMarker = await _regularOrAbsent(marker);
+  if (!hasData || !hasMarker || await marker.length() > 520) return null;
+  final count = await partial.length();
+  if (count <= 0 || count >= size) return null;
+  try {
+    final raw = utf8.decode(await marker.readAsBytes());
+    final tag = _validator({'etag': raw, 'last-modified': raw});
+    return tag == null ? null : (tag: tag, count: count);
+  } on FormatException {
+    return null;
+  }
+}
+
 // Keep server cooldowns independent of exponential backoff. A long wait
 // ends the operation instead of blocking the host or retrying too early.
 DateTime? _retryAfter(String? raw, DateTime now) {
@@ -169,24 +190,10 @@ extension _Transfer on UpdateKit {
       if (_cancelled || _closed) throw http.RequestAbortedException(url);
       final verifiedCache = <String>{};
       var assembled = false;
-      String? tag;
-      var count = 0;
-      final resumable = await _regularOrAbsent(partial);
-      final hasMarker = await _regularOrAbsent(marker);
-      if (!fullOnly && resumable && hasMarker && await marker.length() <= 520) {
-        try {
-          final raw = utf8.decode(await marker.readAsBytes());
-          tag = _validator({'etag': raw, 'last-modified': raw});
-          count = await partial.length();
-        } on FormatException {
-          // A torn validator is a cache miss. Restart at byte zero.
-        }
-      }
-      if (tag == null || count <= 0 || count >= asset.size) {
-        count = 0;
-        tag = null;
-        await erase();
-      }
+      final record = await _resumeRecord(partial, marker, asset.size);
+      String? tag = fullOnly ? null : record?.tag;
+      var count = fullOnly ? 0 : record?.count ?? 0;
+      if (tag == null) await erase();
       await checkSpace(count);
       if (count == 0) await partial.create(exclusive: true);
       final output = await partial.open(

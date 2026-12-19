@@ -111,6 +111,12 @@ running. An accepted pause keeps the partial bytes and validator. The
 current download future reports `DownloadPaused` and the cancellation
 event carries that error and the saved byte count. Once it settles, call
 `updater.downloadUpdate()` again, or check the feed after a restart.
+A fresh check discovers saved partial transfers after restart.
+`updater.resumableBytes` reports the candidate byte count and
+`updater.canResumeDownload` controls the resume action. The available
+event reports these bytes in `received` with zero `transferred`.
+Clearing the download cache clears the hint.
+
 A later scheduled download can resume too. With `FlutterUpdateKit.initialize`
 from `desktop.dart`, use `session.pauseChecks()` to suspend polling until
 `session.resumeChecks()`. Active operations finish normally. Each interval

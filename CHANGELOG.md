@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Restore the resume action and saved byte count after a fresh desktop
+  check, including after process restart. Clear it with the download cache.
+
 * Pin a minimum signed release sequence in the host for initial checks,
   signing-key changes and activation of pending updates.
 

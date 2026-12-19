@@ -63,6 +63,13 @@ extension DownloadCache on UpdateKit {
             FileSystemEntityType.notFound;
     if (include) await _requireDirectory(chunks);
     final local = await scan(_root, _temporaryDownload);
+    final event = lastEvent;
+    if (remove &&
+        event != null &&
+        event.received > 0 &&
+        (event.phase == Phase.available || event.error is DownloadPaused)) {
+      _emit(Phase.available, version: event.version, update: event.update);
+    }
     final cached = include
         ? await scan(chunks, _chunkDownload)
         : (files: 0, bytes: 0);

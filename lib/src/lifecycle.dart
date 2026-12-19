@@ -117,13 +117,25 @@ class AutoUpdater {
   /// Requests a pause. Await the current operation before [downloadUpdate].
   bool pauseDownload() => canPauseDownload && kit.pauseDownload();
 
-  /// Whether the latest pause still refers to the current approved offer.
-  bool get canResumeDownload {
-    final paused = kit.lastEvent?.error;
-    return paused is DownloadPaused &&
-        _offer?.kind == paused.update.kind &&
-        _offer?.release._sameRelease(paused.update.release) == true;
+  /// Saved prefix discovered during a fresh check or an accepted pause.
+  /// This is a progress hint. The server can still require a full download.
+  int get resumableBytes {
+    final event = kit.lastEvent;
+    final update = event?.update;
+    if (event == null ||
+        event.received == 0 ||
+        update == null ||
+        (event.phase != Phase.available && event.error is! DownloadPaused) ||
+        _offer?.kind != update.kind ||
+        (!identical(_offer, update) &&
+            _offer?.release._sameRelease(update.release) != true)) {
+      return 0;
+    }
+    return event.received;
   }
+
+  /// Whether this offer has an interrupted transfer, including after restart.
+  bool get canResumeDownload => resumableBytes > 0;
 
   /// Cancels the current transfer.
   void cancel() => kit.cancel();

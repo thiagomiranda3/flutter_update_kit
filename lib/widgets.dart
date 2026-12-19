@@ -137,7 +137,9 @@ class _UpdatePanelState extends State<UpdatePanel> {
         event?.phase == Phase.downloading || event?.phase == Phase.retrying;
     final ready = event?.phase == Phase.ready;
     final offer = event?.update;
-    final paused = event?.error is DownloadPaused && updater.canResumeDownload;
+    final paused =
+        (event?.error is DownloadPaused || event?.phase == Phase.available) &&
+        updater.canResumeDownload;
     final stagedAot = ready && offer?.stagedAot == true;
     final available =
         event?.phase == Phase.available &&

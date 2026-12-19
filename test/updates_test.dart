@@ -837,6 +837,19 @@ void main() {
           freeBytes: lowSpace ? (_) async => available : null,
         );
         expect((await fresh.recoveryStatus()).pending, isNull);
+        final restarted = AutoUpdater(
+          fresh,
+          autoDownload: false,
+          prepareToQuit: () async => false,
+          quit: () async {},
+        );
+        await restarted.checkForUpdates();
+        final expectedPrefix = resume == 'unsupported' || resume == 'cancel'
+            ? 0
+            : 2;
+        expect(restarted.resumableBytes, expectedPrefix);
+        expect(restarted.canResumeDownload, expectedPrefix > 0);
+        expect(fresh.lastEvent!.transferred, 0);
         if (lowSpace) {
           await expectLater(stage(fresh), throwsA(isA<FileSystemException>()));
           expect(ranges, [null]);
@@ -1049,6 +1062,8 @@ void main() {
         .whereType<File>()
         .singleWhere((f) => f.path.endsWith('.validator'));
     await marker.writeAsBytes([0xff, 0xfe]);
+    await next.check();
+    expect(next.lastEvent!.received, 0);
     await next.download(offer);
     expect(requests.length, 2);
     expect(requests.last.containsKey('range'), isFalse);
@@ -1157,7 +1172,17 @@ void main() {
         chunkFiles: 0,
         chunkBytes: 0,
       ));
+      final controller = AutoUpdater(
+        kit,
+        autoDownload: false,
+        prepareToQuit: () async => false,
+        quit: () async {},
+      );
+      await controller.checkForUpdates();
+      expect(controller.resumableBytes, 2);
       expect(await kit.clearDownloadCache(), usage);
+      expect(controller.resumableBytes, 0);
+      expect(controller.canResumeDownload, isFalse);
       expect(await unrelated.readAsString(), 'keep');
       expect(await partial.exists(), isFalse);
       expect(await abandoned.exists(), isFalse);

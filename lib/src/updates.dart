@@ -763,7 +763,30 @@ class UpdateKit {
       source.url.resolve("."),
       source.assets,
     );
-    _emit(Phase.available, version: release.version, update: update);
+    var saved = 0;
+    final artifact = update.artifact;
+    if (artifact != null && kind != UpdateKind.sparkle) {
+      final id = _id(release);
+      try {
+        final record = await _resumeRecord(
+          _file('$id.part'),
+          _file('$id.validator'),
+          artifact.size,
+        );
+        saved = record?.count ?? 0;
+      } on FileSystemException {
+        // Failure to read optional progress cannot invalidate a signed offer.
+        // Transfer repeats all checks before writing to these paths.
+      }
+    }
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+    _emit(
+      Phase.available,
+      version: release.version,
+      update: update,
+      received: saved,
+      total: saved == 0 ? 0 : artifact!.size,
+    );
     return update;
   }
 

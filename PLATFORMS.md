@@ -71,7 +71,9 @@ download**. Custom hosts can call `updates.pauseDownload()` while
 request fresh approval, then call `apply(expected: offer)` again. The
 default desktop driver checks the signed feed again and refuses a changed
 offer. The server may require a full transfer. Resuming after an app restart
-requires a new check. Play, StoreKit, Sparkle and browser reloads retain
+requires a new check. A matching partial file and validator restore the
+resume action. Stored bytes remain untrusted until verification finishes.
+Play, StoreKit, Sparkle and browser reloads retain
 their own controls.
 
 For a public HTTPS feed, pass these options directly to `DesktopFeed`.
