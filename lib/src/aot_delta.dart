@@ -9,6 +9,7 @@ import 'dart:typed_data';
   required bool adaptive,
   int extraHeaderBytes = 0,
   bool blocks = true,
+  void Function(String codec, int compressedBytes)? onSample,
 }) {
   final encoder = ZLibEncoder(raw: true, level: 9);
   Uint8List difference(int offset) {
@@ -29,6 +30,7 @@ import 'dart:typed_data';
     kind: 'xor',
     offset: next.length,
   );
+  onSample?.call('xor', result.bytes.length);
   if (adaptive) {
     if (next.length != base.length) {
       var common = 0;
@@ -38,18 +40,21 @@ import 'dart:typed_data';
         common++;
       }
       final shifted = difference(common);
+      onSample?.call('shift', shifted.length);
       if (shifted.length + extraHeaderBytes < result.bytes.length) {
         result = (bytes: shifted, kind: 'shift', offset: common);
       }
     }
     if (blocks && next.length >= 4096 && base.length >= 4096) {
       final moved = encoder.convert(_relocated(base, next));
+      onSample?.call('blocks', moved.length);
       if (moved.length + (result.kind == 'xor' ? extraHeaderBytes : 0) <
           result.bytes.length) {
         result = (bytes: Uint8List.fromList(moved), kind: 'blocks', offset: 0);
       }
     }
     final full = encoder.convert(next);
+    onSample?.call('full', full.length);
     if (full.length + (result.kind == 'xor' ? extraHeaderBytes : 0) <
         result.bytes.length) {
       result = (bytes: Uint8List.fromList(full), kind: 'full', offset: 0);

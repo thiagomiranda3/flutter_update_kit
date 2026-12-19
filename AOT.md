@@ -259,3 +259,13 @@ without altering the journal. Inspect `running` to distinguish the loaded
 image from the next boot selection. Resume staging after restart.
 The loader changes code only. Keep application data compatible with the
 retained version or arrange migration snapshots separately.
+
+### Reproduce patch selection
+
+Run `fvm dart run tool/compare_aot.dart BEFORE_IMAGE AFTER_IMAGE`
+against the two regular App binaries under `App.framework/Versions/A`.
+The JSON report includes each candidate's compressed size with its macOS
+header, encoder time, peak process RSS through encoding and a byte
+reconstruction check. Peak RSS includes the Dart VM, JIT and both input
+buffers. Measure release builds on the same machine for useful comparisons.
+This command neither signs nor executes the input images.
