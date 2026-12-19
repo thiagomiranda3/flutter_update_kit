@@ -1090,9 +1090,6 @@ class UpdateKit {
     final id = _id(release);
     final destination = _file('$id${p.extension(asset.name)}');
     if (!await _valid(destination, asset)) {
-      if (freeBytes != null && await _budget(_root) < asset.size) {
-        throw const FileSystemException('Insufficient download space');
-      }
       await _transfer(update, id, destination, reuseFrom);
     }
     if (_cancelled) throw http.RequestAbortedException(feed);

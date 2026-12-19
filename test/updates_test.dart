@@ -34,6 +34,8 @@ void main() {
     int retries = 2,
     List<Uri> mirrors = const [],
     bool recheckInstallers = false,
+    Future<int> Function(Directory)? freeBytes,
+    int reserveBytes = 0,
     http.Client? client,
   }) {
     final instance = UpdateKit(
@@ -49,6 +51,8 @@ void main() {
       retries: retries,
       mirrors: mirrors,
       recheckInstallers: recheckInstallers,
+      freeBytes: freeBytes,
+      reserveBytes: reserveBytes,
       client:
           client ??
           MockClient((r) async {
@@ -745,7 +749,14 @@ void main() {
     },
   );
 
-  for (final resume in ['resume', 'changed', 'unsupported', 'cancel']) {
+  for (final resume in [
+    'resume',
+    'changed',
+    'space',
+    'changedSpace',
+    'unsupported',
+    'cancel',
+  ]) {
     test(
       'pause a full download across clients and verify the result ($resume)',
       () async {
@@ -776,7 +787,7 @@ void main() {
               Stream.value(bytes.sublist(2)),
               206,
               headers: {
-                'etag': resume == 'changed' ? '"new"' : '"file"',
+                'etag': resume.startsWith('changed') ? '"new"' : '"file"',
                 'content-range': 'bytes 2-4/5',
               },
             );
@@ -816,13 +827,33 @@ void main() {
           expect((await client.downloadCacheUsage()).temporaryFiles, 2);
         }
         expect(body.hasListener, isFalse);
-        final fresh = host(client: adapter);
+        var available = 102;
+        final lowSpace = resume.toLowerCase().endsWith('space');
+        final fresh = host(
+          client: adapter,
+          reserveBytes: lowSpace ? 100 : 0,
+          freeBytes: lowSpace ? (_) async => available : null,
+        );
         expect((await fresh.recoveryStatus()).pending, isNull);
+        if (lowSpace) {
+          await expectLater(stage(fresh), throwsA(isA<FileSystemException>()));
+          expect(ranges, [null]);
+          expect((await fresh.downloadCacheUsage()).temporaryFiles, 2);
+          available = 103;
+          if (resume == 'changedSpace') {
+            await expectLater(
+              stage(fresh),
+              throwsA(isA<FileSystemException>()),
+            );
+            expect(ranges, [null, 'bytes=2-4']);
+            available = 105;
+          }
+        }
         await stage(fresh);
         expect(await boot(fresh), '2.0.0');
         expect(ranges, switch (resume) {
-          'resume' => [null, 'bytes=2-4'],
-          'changed' => [null, 'bytes=2-4', null],
+          'resume' || 'space' => [null, 'bytes=2-4'],
+          'changed' || 'changedSpace' => [null, 'bytes=2-4', null],
           _ => [null, null],
         });
       },

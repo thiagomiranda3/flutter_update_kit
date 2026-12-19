@@ -147,6 +147,18 @@ extension _Transfer on UpdateKit {
     final clock = Stopwatch()..start();
     int transferred = 0;
     var fullOnly = false;
+    var preservePrefix = false;
+
+    Future<void> checkSpace(int prefix) async {
+      // AOT has an independent preflight before it enters the transfer.
+      if (alternate != null || freeBytes == null) return;
+      preservePrefix = prefix > 0;
+      if (await _budget(_root) < asset.size - prefix) {
+        throw const FileSystemException('Insufficient download space');
+      }
+      preservePrefix = false;
+      if (_cancelled || _closed) throw http.RequestAbortedException(url);
+    }
 
     Future<void> erase() async {
       if (await marker.exists()) await marker.delete();
@@ -173,8 +185,9 @@ extension _Transfer on UpdateKit {
         count = 0;
         tag = null;
         await erase();
-        await partial.create(exclusive: true);
       }
+      await checkSpace(count);
+      if (count == 0) await partial.create(exclusive: true);
       final output = await partial.open(
         mode: count == 0 ? FileMode.write : FileMode.append,
       );
@@ -221,10 +234,12 @@ extension _Transfer on UpdateKit {
             await _reconstruct(asset, url, seed, append);
           }
         } on _RangeUnavailable {
+          final wasResuming = tag != null;
           if (await marker.exists()) await marker.delete();
           tag = null;
           await output.truncate(0);
           await output.setPosition(0);
+          if (wasResuming) await checkSpace(0);
           count = 0;
         }
         assembled = count != 0;
@@ -278,6 +293,7 @@ extension _Transfer on UpdateKit {
     try {
       await _retry(attempt, url);
     } catch (error) {
+      if (preservePrefix) rethrow;
       if (_pauseRequested &&
           error is http.RequestAbortedException &&
           await _regularOrAbsent(marker) &&

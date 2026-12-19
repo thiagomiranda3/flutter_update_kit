@@ -1,5 +1,10 @@
 ## Unreleased
 
+* Account for partial bytes in download space checks and recheck the full
+  file budget when a server refuses resumption.
+* Defer a macOS AOT trial on resource pressure during preparation.
+  Commit the trial journal before loading code.
+
 * Add desktop schedule controls and wait for automatic downloads before
   starting a new check interval. Filter user cancellations from onError.
 * Redact bearer-provider and authenticated transport failures.

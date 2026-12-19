@@ -118,6 +118,11 @@ starts after the previous automatic check and download settle. User pauses
 and cancellations remain visible in diagnostics and skip `onError`. The server may require a full
 download. An ordinary cancel discards the partial file.
 
+When a `freeBytes` probe is configured, a resume only needs room for
+the missing bytes plus `reserveBytes`. Insufficient room preserves the
+partial file for a later retry. If the server invalidates the range, the
+kit drops the obsolete prefix and checks capacity again for the full file.
+
 For Windows and Linux, check `await kit.pendingInstaller()` on launch or after download. Save the returned release as `approved`, obtain consent for that release, persist app state and call `await kit.launchInstaller(expected: approved)`. Exit the old app only after successful handoff. Windows relies on the EXE's own signing, user interaction, process coordination and relaunch policy. For AppImage updates, Linux requires an APPIMAGE environment path to a writable regular .AppImage file. The Linux adapter restores the old file if spawning fails. It cannot detect a crash after successful spawning. DEB and RPM updates open the desktop package handler, which manages approval and installation. The library does not elevate privileges.
 
 ### Desktop app lifecycle
