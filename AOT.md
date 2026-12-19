@@ -176,6 +176,21 @@ callback configured on the supervisor. Keep both slots available and call
 Production validation on signed Windows and Linux distribution builds
 and long-term cleanup of application slots remain open.
 
+### Recover a confirmed Flutter runner
+
+The [Windows job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50547686561/job/155969478664)
+and [Linux job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50547686561/job/155969478655)
+built two versions of a small Flutter release fixture on each platform.
+The signed code updates were 87,051 and 98,121 bytes respectively. These
+sizes reflect the fixture, not a typical production patch.
+
+The reconstructed 2.0.0 rendered a frame, migrated a copy of the draft
+and confirmed. On its next launch it wrote another edit to that profile,
+reported readiness and exited with code 17 during probation. The launcher
+restored 1.0.0 with its original draft. The test read the newer edit from
+the preserved profile after rollback. Both jobs used disposable publisher
+keys and simulated HTTP, without exercising production OS signing.
+
 ### Measure staged runner memory
 
 The worker writes 256 KiB at a time into a private copy. It retains up to
