@@ -51,6 +51,20 @@ Future<void> main() async {
       return;
     }
     if (data != null) await data.writeAsString('migrated', flush: true);
+    if (scenario == 'interruptedMigration') {
+      // Let the probe stop the disposable launcher after the child has
+      // migrated its private profile but before it reports a healthy frame.
+      final marker = Platform.environment['TEST_MIGRATION']!;
+      await File(marker).writeAsString(data!.path, flush: true);
+      for (var attempt = 0; attempt < 300; attempt++) {
+        if (await File('$marker.stop').exists()) {
+          await File('$marker.done').writeAsString('stopped', flush: true);
+          exit(17);
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      exit(18);
+    }
     if (Platform.environment['GETMAN_TRIAL'] == 'crash') exit(17);
     if (Platform.environment['GETMAN_TRIAL'] == 'hang') {
       await Future<void>.delayed(const Duration(minutes: 1));

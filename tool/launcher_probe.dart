@@ -124,6 +124,66 @@ Future<void> main(List<String> args) async {
     stdout.writeln(
       'Compiled launcher restored the signed base and retained migrated data',
     );
+
+    // Start a fresh installation. Interrupt only this test's child process
+    // and leave a torn scratch journal beside the durable trial record.
+    final interrupted = File(p.join(temp.path, 'interrupted.json'));
+    final marker = File(p.join(temp.path, 'migration'));
+    final settings = jsonDecode(await config.readAsString());
+    settings['journal'] = interrupted.path;
+    await config.writeAsString(jsonEncode(settings));
+    final process = await Process.start(
+      launcher,
+      [config.path],
+      environment: {
+        'GETMAN_TRIAL': 'interruptedMigration',
+        'TEST_MIGRATION': marker.path,
+      },
+      mode: ProcessStartMode.inheritStdio,
+    );
+    Future<void> waitFor(File signal) async {
+      for (var attempt = 0; attempt < 300; attempt++) {
+        if (await signal.exists()) return;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      throw StateError('Missing migration signal');
+    }
+
+    try {
+      await waitFor(marker);
+      if (!process.kill(ProcessSignal.sigkill) ||
+          await process.exitCode.timeout(const Duration(seconds: 10)) != -9) {
+        throw StateError('Launcher did not stop during the trial');
+      }
+    } finally {
+      await File('${marker.path}.stop').writeAsString('stop');
+    }
+    await waitFor(File('${marker.path}.done'));
+    final trial = jsonDecode(await interrupted.readAsString());
+    final migrated = File(await marker.readAsString());
+    if (trial['trial'] != candidate['signature'] ||
+        trial['active'] != base['signature'] ||
+        !p.isWithin(profiles.root.absolute.path, migrated.path) ||
+        migrated.path == saved.path ||
+        await migrated.readAsString() != 'migrated') {
+      throw StateError('Missing interrupted trial');
+    }
+    final scratch = File('${interrupted.path}.next');
+    await scratch.writeAsString('{"active":', flush: true);
+    await invoke();
+    final recovered = jsonDecode(await interrupted.readAsString());
+    if (recovered['active'] != base['signature'] ||
+        recovered['rejected'] != candidate['signature'] ||
+        recovered.containsKey('trial') ||
+        recovered['profile'] != null ||
+        await scratch.exists() ||
+        await original.readAsString() != 'original' ||
+        await migrated.readAsString() != 'migrated') {
+      throw StateError('Interrupted migration changed the confirmed profile');
+    }
+    stdout.writeln(
+      'Recovered after launcher interruption and a torn scratch journal',
+    );
   } finally {
     await temp.delete(recursive: true);
   }
