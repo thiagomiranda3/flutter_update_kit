@@ -50,6 +50,14 @@ whether to restart after the download completes.
 
 ## Sparkle builds and release notes
 
+`MacUpdates.probeMetadata()` returns the answer from its own information
+cycle without starting an interactive download. The response phase is
+`available`, `current` or a failure such as `aborted`. The native adapter
+rejects overlapping probes and background checks while Sparkle is busy.
+`PlatformUpdates` uses this direct answer and falls back to the event
+stream on older native plugins. The original `MacUpdates.probe()` still
+acknowledges dispatch immediately.
+
 On macOS the prompt shows the marketing version and the Sparkle build when
 they differ. Deferring a release applies to that pair. A later build can
 therefore reappear under the same marketing version. `PlatformOffer.critical`

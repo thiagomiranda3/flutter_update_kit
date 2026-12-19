@@ -10,6 +10,26 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     private var installNow: (() -> Void)?
     private var readyBuild: String?
 
+    // The metadata reply belongs to one accepted information cycle. Events
+    // from automatic delivery remain visible to the ordinary event stream.
+    private var probeReply: FlutterResult?
+    private var probeAnswer: [String: String]?
+    private var probeID: UUID?
+
+    private func finishProbe() {
+        guard let reply = probeReply else { return }
+        let answer = probeAnswer ?? ["phase": "aborted"]
+        probeReply = nil
+        probeAnswer = nil
+        probeID = nil
+        reply(answer)
+    }
+
+    public func updater(_ updater: SPUUpdater,
+                        didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        if updateCheck == .updateInformation { finishProbe() }
+    }
+
     public func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         guard let name = releaseChannel else { return [] }
         return [name]
@@ -65,6 +85,11 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
         if let error = error as NSError? {
             payload["domain"] = error.domain
             payload["code"] = String(error.code)
+        }
+        if probeReply != nil, probeAnswer == nil,
+           phase == "available" || phase == "current" || phase == "aborted" || phase == "cancelled" {
+            // Exclude localized error details from the direct metadata reply.
+            probeAnswer = payload.filter { $0.key != "error" }
         }
         channel?.invokeMethod("event", arguments: payload)
     }
@@ -177,8 +202,23 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
                 install()
                 return
             case "check", "background", "probe":
-                guard updater.canCheckForUpdates else {
+                // Sparkle silently ignores background and information checks
+                // during an active session, even if its UI is available.
+                guard updater.canCheckForUpdates, probeReply == nil,
+                      call.method == "check" || !updater.sessionInProgress else {
                     result(FlutterError(code: "busy", message: "Sparkle is busy.", details: nil))
+                    return
+                }
+                if call.method == "probe", options["awaitResult"] as? Bool == true {
+                    let id = UUID()
+                    probeID = id
+                    probeReply = result
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+                        guard let self, self.probeID == id else { return }
+                        self.probeAnswer = ["phase": "aborted"]
+                        self.finishProbe()
+                    }
+                    updater.checkForUpdateInformation()
                     return
                 }
                 if call.method == "background" { updater.checkForUpdatesInBackground() }

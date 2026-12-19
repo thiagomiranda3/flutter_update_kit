@@ -146,6 +146,38 @@ void main() {
     },
   );
 
+  for (final phase in ['available', 'current', 'aborted']) {
+    test(
+      'native Sparkle cycle takes precedence over an unrelated event ($phase)',
+      () async {
+        final driver = SparkleDriver();
+        addTearDown(driver.dispose);
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method != 'probe') return null;
+          expect(call.arguments, {'awaitResult': true});
+          await messenger.handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(
+              const MethodCall('event', {
+                'phase': 'available',
+                'build': '200',
+                'version': '1.9',
+              }),
+            ),
+            (_) {},
+          );
+          return {'phase': phase, 'build': '205', 'version': '2.0'};
+        });
+        if (phase == 'aborted') {
+          await expectLater(driver.check(), throwsStateError);
+        } else {
+          final offer = await driver.check();
+          expect(offer?.build, phase == 'current' ? isNull : '205');
+        }
+      },
+    );
+  }
+
   test('disposing during a pending Sparkle probe drops its listener', () async {
     final driver = SparkleDriver();
     final started = Completer<void>();

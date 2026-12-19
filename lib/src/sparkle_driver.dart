@@ -32,7 +32,11 @@ class SparkleDriver extends PlatformDriver {
     });
     try {
       final event = await Future.any<Map<String, String>>([
-        MacUpdates.probe().then((_) => response.future),
+        // An older plugin only acknowledges the probe. New plugins return
+        // the exact cycle result, even if unrelated events arrived first.
+        MacUpdates.probeMetadata().then(
+          (result) async => result ?? await response.future,
+        ),
         cancel.future.then((_) => throw StateError('Sparkle driver closed')),
       ]).timeout(const Duration(seconds: 30));
       if (_closed) throw StateError('Sparkle driver closed');

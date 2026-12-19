@@ -76,6 +76,16 @@ abstract final class MacUpdates {
     await _channel.invokeMethod<void>('probe');
   }
 
+  /// Requests the result of this specific information-only Sparkle cycle.
+  /// Returns a map containing phase and optional build metadata. A null
+  /// reply means the native plugin only supports the legacy [events] stream.
+  static Future<Map<String, String>?> probeMetadata() async {
+    await start();
+    return _channel.invokeMapMethod<String, String>('probe', {
+      'awaitResult': true,
+    });
+  }
+
   /// Starts an interactive check unless background delivery is requested.
   static Future<void> check({bool background = false}) async {
     await start();
