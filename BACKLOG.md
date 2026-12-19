@@ -37,7 +37,7 @@ The Getman reference app lives on its dev branch.
 
 - [ ] Generate typed extension points for registered methods, classes and services.
 - [x] Compile bounded Dart modules alongside the host AOT application.
-- [ ] Switch screens, themes, translations, fonts and images independently.
+- [x] Switch screens, themes, translations, fonts and images independently.
 - [x] Preserve BLoCs, navigation, forms and pending edits across compatible swaps.
 - [x] Bound interpreter execution and reject invalid results before mounting UI.
 - [ ] Research runtime limits for AOT changes. Keep native code behind signed restart.

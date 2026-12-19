@@ -162,6 +162,31 @@ void main() {
     },
   );
 
+  test(
+    'read translations, theme and image from an immutable allowlist',
+    () async {
+      const labels = 'assets/pt.arb',
+          theme = 'assets/theme.json',
+          image = 'assets/icon.png';
+      final data = {
+        labels: base64Encode(utf8.encode('{"title":"Novo"}')),
+        theme: base64Encode(utf8.encode('{"dark":true}')),
+        image: base64Encode([1, 2]),
+      };
+      final bundle = OverlayAssets.decode(
+        utf8.encode(jsonEncode(data)),
+        allowed: {labels, theme, image},
+      );
+      expect(await bundle.translations(labels, {'title'}), {'title': 'Novo'});
+      expect(await bundle.theme(theme, (data) => data['dark'] as bool), isTrue);
+      expect((await bundle.load(image)).getUint8(1), 2);
+      expect(() => bundle.registerFont('unknown.ttf'), throwsFormatException);
+      await expectLater(
+        bundle.translations(labels, {'missing'}),
+        throwsFormatException,
+      );
+    },
+  );
   testWidgets('screen actions use only callbacks provided by the host', (
     tester,
   ) async {

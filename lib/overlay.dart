@@ -28,11 +28,37 @@ class OverlayAssets extends CachingAssetBundle {
     );
   }
 
+  bool contains(String key) => _data.containsKey(key);
+
+  /// Read plain ARB strings. Keep message interpolation and plurals in the host.
+  Future<Map<String, String>> translations(
+    String key,
+    Set<String> labels,
+  ) async {
+    if (!key.endsWith('.arb')) throw ArgumentError('Expected an ARB resource');
+    final document = jsonDecode(await loadString(key)) as Map<String, dynamic>;
+    final result = <String, String>{};
+    for (final name in labels) {
+      final value = document[name];
+      if (value is! String || value.length > 4096) {
+        throw FormatException('Invalid label $name');
+      }
+      result[name] = value;
+    }
+    return Map.unmodifiable(result);
+  }
+
+  /// Only the host maps a validated object into a ThemeData or app tokens.
+  Future<T> theme<T>(String key, T Function(Map<String, dynamic>) parse) async {
+    if (!key.endsWith('.json')) throw ArgumentError('Expected a JSON theme');
+    return parse(jsonDecode(await loadString(key)) as Map<String, dynamic>);
+  }
+
   @override
   Future<ByteData> load(String key) async {
     final asset = _data[key];
     if (asset == null) return parent.load(key);
-    return ByteData.sublistView(asset);
+    return ByteData.sublistView(asset.asUnmodifiableView());
   }
 
   Future<String> registerFont(String key) async {
