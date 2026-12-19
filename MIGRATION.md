@@ -77,13 +77,20 @@ actual range requests and retries if the preview was optimistic.
 Sparkle keeps control over network usage, so setting a limit leaves
 Sparkle handoff manual. A separate `downloadUpdate()` uses the allowance
 you pass as `maxTransferBytes` or no limit if omitted. Concurrent callers
-share the first download and its original limit.
+share the first download and its original limit. To review a release on
+an otherwise automatic session, use
+`await updater.checkForUpdates(manual: true, checkOnly: true)`. The first
+caller determines the policy for simultaneous checks. UpdatePanel uses
+this option when retrying a check after a transfer limit error so the
+next download needs an explicit action.
 
 Call session.onExitRequested() in the application's final cancellable exit
 guard. Respect its result. Call session.close() at shutdown. Supply onSparkle
 for Sparkle releases. Use session.diagnostics.exportJson() for user-approved
 diagnostic reports. It includes no raw exception text, headers or URLs.
-When `event.error` is an `UpdateHttpException`, the report includes
+A `TransferLimitException` records `transferLimit`, `committedBytes` and
+`requestedBytes`. The committed count includes reservations for pending
+parallel GETs. When `event.error` is an `UpdateHttpException`, the report includes
 `statusCode`, `fromCooldown` and the UTC `retryAt` when available. A local
 refusal during a server delay preserves the original status. For example,
 two failures with status 503 and `fromCooldown` values false then true

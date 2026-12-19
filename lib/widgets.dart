@@ -153,6 +153,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
       UpdateHttpException(statusCode: 429 || 503) =>
         'Update service busy. Try again later',
       UpdateHttpException(statusCode: 401 || 403) => 'Update access denied',
+      TransferLimitException() => 'Download exceeds the transfer limit',
       TimeoutException() => 'Update timed out. Try again',
       _ => 'Update failed',
     });
@@ -241,7 +242,10 @@ class _UpdatePanelState extends State<UpdatePanel> {
           available && identical(offer, updater.available)) {
         await updater.downloadUpdate();
       } else {
-        await updater.checkForUpdates(manual: true);
+        await updater.checkForUpdates(
+          manual: true,
+          checkOnly: event?.error is TransferLimitException,
+        );
       }
     }
 

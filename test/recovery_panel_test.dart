@@ -8,6 +8,7 @@ import 'package:cryptography/cryptography.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -113,6 +114,54 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   const labels = RecoveryLabels.ptBR;
+  testWidgets(
+    'a limit failure refreshes metadata before offering manual transfer',
+    (tester) async {
+      final host = (await tester.runAsync(_Host.create))!;
+      final diagnostics = UpdateDiagnostics(host.kit);
+      addTearDown(diagnostics.close);
+      final updater = AutoUpdater(
+        host.kit,
+        prepareToQuit: () async => false,
+        quit: () async {},
+      );
+      await tester.runAsync(() async {
+        await host.stage('1.2.0', installer: true, download: false);
+        await updater.checkForUpdates(checkOnly: true);
+        await expectLater(
+          updater.downloadUpdate(maxTransferBytes: 4),
+          throwsA(isA<TransferLimitException>()),
+        );
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: UpdatePanel(updater: updater)),
+        ),
+      );
+      expect(find.text('Download exceeds the transfer limit'), findsOneWidget);
+      final event = diagnostics.snapshot().last;
+      expect(event['transferLimit'], 4);
+      expect(event['committedBytes'], 0);
+      expect(event['requestedBytes'], 5);
+      expect(diagnostics.exportJson(), isNot(contains(host.root.path)));
+      expect(host.requests, 1);
+      await tester.tap(find.text('Check for updates'));
+      for (
+        var i = 0;
+        i < 200 && find.text('Download').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('Download'), findsOneWidget);
+      expect(host.requests, 2);
+      expect(host.kit.lastEvent?.phase, Phase.available);
+    },
+  );
+
   testWidgets(
     'disk shortage reports a translatable action and safe byte counts',
     (tester) async {

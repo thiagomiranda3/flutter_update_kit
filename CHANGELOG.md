@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Add `checkOnly` to review offers on automatic sessions. Show transfer
+  limit errors in UpdatePanel and report the safe byte counts in diagnostics.
+
 * Set `maxAutoDownloadBytes` to defer larger automatic downloads while
   retaining manual approval and local reconstruction.
 

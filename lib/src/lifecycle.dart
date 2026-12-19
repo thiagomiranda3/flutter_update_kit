@@ -70,18 +70,29 @@ class AutoUpdater {
   Update? get available => _offer;
 
   /// Coalesce simultaneous calls so startup and manual checks cannot stage
-  /// duplicate installers. The first request determines the skip policy.
-  Future<Update?> checkForUpdates({bool manual = false, File? reuseFrom}) {
+  /// duplicate installers. The first request determines the skip policy
+  /// and whether to check only. Set [checkOnly] to review the offer without
+  /// starting a download or requesting a native Sparkle handoff.
+  Future<Update?> checkForUpdates({
+    bool manual = false,
+    File? reuseFrom,
+    bool checkOnly = false,
+  }) {
     if (_install != null || _handedOff) {
       return Future.error(StateError('Installation started'));
     }
     return _check ??= _checkOnce(
       manual,
       reuseFrom,
+      checkOnly,
     ).whenComplete(() => _check = null);
   }
 
-  Future<Update?> _checkOnce(bool manual, File? reuseFrom) async {
+  Future<Update?> _checkOnce(
+    bool manual,
+    File? reuseFrom,
+    bool checkOnly,
+  ) async {
     // Enter kit.check synchronously when idle so cancel() immediately after
     // checkForUpdates() cannot be lost to a later operation reset.
     final active = _download;
@@ -95,7 +106,7 @@ class AutoUpdater {
     _offer = null;
     final update = await kit.check(manual: manual);
     _offer = update;
-    if (!autoDownload || update == null) return update;
+    if (checkOnly || !autoDownload || update == null) return update;
     // Let the asynchronous available event reach subscribers before any
     // automatic transfer or irreversible native handoff.
     await Future<void>.value();
