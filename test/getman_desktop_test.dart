@@ -139,7 +139,20 @@ void main() {
               expect(revised.phase, 'idle');
               await expectLater(first.apply(expected: offer), throwsStateError);
               expect(reads, 1);
-              expect(await first.apply(expected: revised), isFalse);
+              expect(first.supportsStaging, isTrue);
+              final staged = first.stage(expected: revised);
+              expect(first.stage(expected: revised), same(staged));
+              await expectLater(
+                first.apply(expected: revised),
+                throwsStateError,
+              );
+              expect(await staged, isTrue);
+              expect(first.available, isNull);
+              await expectLater(
+                first.apply(expected: revised),
+                throwsStateError,
+              );
+              expect(saves, 0);
               expect(reads, 2);
             }
           } finally {
@@ -151,10 +164,11 @@ void main() {
           expect(restored.phase, 'ready');
           expect(restored.estimatedDownloadBytes, isNull);
           expect(restored.downloadedBytes, restored.totalBytes);
+          await expectLater(second.stage(expected: restored), throwsStateError);
           expect(await second.apply(expected: restored), isFalse);
           expect(restored.requiresFullDownload, isFalse);
           expect(checks, ignoredRange ? 5 : 3);
-          expect(saves, 2);
+          expect(saves, ignoredRange ? 1 : 2);
           expect(reads, ignoredRange ? 2 : 1);
           expect(estimate.requests, 1);
           expect(estimate.bytes, bytes.length);

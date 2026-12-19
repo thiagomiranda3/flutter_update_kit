@@ -14,6 +14,7 @@ export 'src/platform_contract.dart'
         GitHubDesktopFeed,
         CheckCooldown,
         DownloadControl,
+        InstallerStaging,
         PausableDownload,
         PlatformDriver,
         PlatformOffer,
@@ -29,6 +30,7 @@ class PlatformUpdates {
   final PlatformDriver _driver;
   Future<PlatformOffer?>? _checking;
   Future<bool>? _applying;
+  bool _stageOnly = false;
   PlatformOffer? _offer;
   bool _disposed = false;
 
@@ -110,6 +112,16 @@ class PlatformUpdates {
         .whenComplete(() => _checking = null);
   }
 
+  /// Whether the current adapter supports a separate installer download.
+  bool get supportsStaging => !_disposed && _driver is InstallerStaging;
+
+  /// Download the displayed desktop installer without requesting shutdown.
+  /// On success, check again for a verified ready offer, now or after a
+  /// restart. Use [apply] on that offer only after new user consent.
+  /// Cancellation, pause or a required size review returns false.
+  Future<bool> stage({required PlatformOffer expected}) =>
+      _request(expected, stageOnly: true);
+
   /// Requests the current offer. True reports handoff, not successful installation.
   ///
   /// With [DesktopFeed.confirmLargerDownload], a larger transfer returns
@@ -118,18 +130,38 @@ class PlatformUpdates {
   /// Other stores handle their own presentation and restart policy.
   /// Pass the exact [expected] offer shown to the user if consent or saving
   /// can overlap a new check. A superseded offer requires fresh consent.
-  Future<bool> apply({bool immediate = false, PlatformOffer? expected}) {
+  Future<bool> apply({bool immediate = false, PlatformOffer? expected}) =>
+      _request(expected, immediate: immediate);
+
+  Future<bool> _request(
+    PlatformOffer? expected, {
+    bool stageOnly = false,
+    bool immediate = false,
+  }) {
     if (_disposed) return Future.error(StateError('Session closed'));
     if (expected != null && !identical(expected, _offer)) {
       return Future.error(StateError('Offer changed while awaiting approval'));
     }
-    if (_applying != null) return _applying!;
+    if (_applying != null) {
+      if (_stageOnly != stageOnly) {
+        return Future.error(StateError('A different update action is running'));
+      }
+      return _applying!;
+    }
     final offer = _offer;
     if (_checking != null || offer == null) {
       return Future.error(StateError('Check for updates first'));
     }
-    return _applying ??=
-        Future.sync(() => _driver.apply(offer, immediate: immediate))
+    if (stageOnly && (!supportsStaging || offer.phase == 'ready')) {
+      return Future.error(StateError('No installer to stage'));
+    }
+    _stageOnly = stageOnly;
+    return _applying =
+        Future<bool>.sync(
+              () => stageOnly
+                  ? (_driver as InstallerStaging).stage(offer)
+                  : _driver.apply(offer, immediate: immediate),
+            )
             .then((accepted) {
               if (accepted) _offer = null;
               return accepted;

@@ -105,6 +105,12 @@ abstract interface class CheckCooldown {
   Duration get checkCooldown;
 }
 
+/// Optional desktop capability for staging an installer without exiting.
+abstract interface class InstallerStaging {
+  /// Download and verify this offer. Never prepare to quit or launch it.
+  Future<bool> stage(PlatformOffer offer);
+}
+
 /// Optional capability for stopping an application-owned transfer.
 abstract interface class DownloadControl {
   /// True only while the adapter can prevent installer handoff.

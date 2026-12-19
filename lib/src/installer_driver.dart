@@ -9,7 +9,7 @@ import 'platform_contract.dart';
 /// Bridges a dedicated signed installer updater to PlatformUpdates.
 /// The session owns the updater, including disposal of its kit.
 class InstallerDriver extends PlatformDriver
-    implements PausableDownload, CheckCooldown {
+    implements PausableDownload, CheckCooldown, InstallerStaging {
   final AutoUpdater _updater;
 
   /// Optional reference file for differential transfer.
@@ -122,7 +122,13 @@ class InstallerDriver extends PlatformDriver
   }
 
   @override
-  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+  Future<bool> stage(PlatformOffer offer) => _request(offer, install: false);
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) =>
+      _request(offer, install: true);
+
+  Future<bool> _request(PlatformOffer offer, {required bool install}) async {
     final approved = _approved;
     if (approved == null ||
         !identical(_checked, offer) ||
@@ -130,6 +136,7 @@ class InstallerDriver extends PlatformDriver
       throw StateError('Stale installer');
     }
     if (approved.installerReady) {
+      if (!install) throw StateError('Installer already staged');
       return _updater.quitAndInstall(expected: approved.release);
     }
     _downloading = true;
@@ -158,6 +165,11 @@ class InstallerDriver extends PlatformDriver
       _downloading = false;
     }
     if (_cancelled) return false;
+    if (!install) {
+      _checked = null;
+      _approved = null;
+      return true;
+    }
     return _updater.quitAndInstall(expected: approved.release);
   }
 
