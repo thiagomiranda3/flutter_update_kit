@@ -126,6 +126,34 @@ class Artifact {
   };
 }
 
+/// A publisher consumes aggregate measurements from its own trusted monitor.
+/// No client telemetry is collected. No data means no expansion.
+class RolloutHealth {
+  final String version;
+  final int samples, failures, minimumSamples, maxFailureBasisPoints;
+  RolloutHealth({
+    required this.version,
+    required this.samples,
+    required this.failures,
+    required this.minimumSamples,
+    required this.maxFailureBasisPoints,
+  }) {
+    _version(version);
+    _require(
+      samples >= 0 &&
+          failures >= 0 &&
+          failures <= samples &&
+          minimumSamples > 0 &&
+          maxFailureBasisPoints >= 0 &&
+          maxFailureBasisPoints <= 10000,
+      'Invalid health sample',
+    );
+  }
+  bool get passes =>
+      samples >= minimumSamples &&
+      failures * 10000 <= samples * maxFailureBasisPoints;
+}
+
 class Release {
   final String app, channel, target, version, notes;
   final int rollout;
@@ -137,6 +165,38 @@ class Release {
 
   bool requiredAt(DateTime now) =>
       mandatory || (mandatoryAfter != null && !now.isBefore(mandatoryAfter!));
+
+  Release withHealth(
+    RolloutHealth health, {
+    required int nextSequence,
+    required int requestedRollout,
+  }) {
+    _require(
+      sequence < nextSequence &&
+          health.version == version &&
+          requestedRollout >= 0 &&
+          requestedRollout <= 100,
+      'Wrong release or policy sequence',
+    );
+    final paused = !health.passes || requestedRollout == 0;
+    return Release(
+      app: app,
+      channel: channel,
+      target: target,
+      version: version,
+      notes: notes,
+      abi: abi,
+      baseline: baseline,
+      module: module,
+      installer: installer,
+      sparkle: sparkle,
+      sequence: nextSequence,
+      rollout: paused ? 0 : requestedRollout,
+      mandatory: !paused && mandatory,
+      mandatoryAfter: paused ? null : mandatoryAfter,
+      revoked: revoked,
+    );
+  }
 
   Release promote({
     required String toChannel,

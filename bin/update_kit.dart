@@ -24,18 +24,15 @@ Future<void> main(List<String> args) async {
     stdout.writeln(base64Encode(await pair.extractPrivateKeyBytes()));
     return;
   }
-  if (args.length == 4 && (args.first == 'publish' || args.first == 'verify')) {
+  if ((args.length == 3 && args.first == 'verify') ||
+      (args.length == 4 &&
+          ['publish', 'verify', 'promote', 'gate'].contains(args.first))) {
     final manifest = File(args[1]).absolute;
     final key = SimplePublicKey(
       base64Decode(args[2]),
       type: KeyPairType.ed25519,
     );
     final release = await Release.verify(await manifest.readAsString(), key);
-    final repository = args[3];
-    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$')
-        .hasMatch(repository)) {
-      throw ArgumentError('Expected owner/repository');
-    }
     final assets = [manifest.path];
     for (final artifact in [release.module, release.installer].nonNulls) {
       final file = File(p.join(manifest.parent.path, artifact.name));
@@ -59,6 +56,40 @@ Future<void> main(List<String> args) async {
         }),
       );
       return;
+    }
+    if (args.first == 'gate' || args.first == 'promote') {
+      final config = jsonDecode(
+        await File(args[3]).readAsString(),
+      ) as Map<String, dynamic>;
+      final next = args.first == 'gate'
+          ? release.withHealth(
+              RolloutHealth(
+                version: config['version'],
+                samples: config['samples'],
+                failures: config['failures'],
+                minimumSamples: config['minimumSamples'],
+                maxFailureBasisPoints: config['maxFailureBasisPoints'],
+              ),
+              nextSequence: config['sequence'],
+              requestedRollout: config['rollout'],
+            )
+          : release.promote(
+              toChannel: config['channel'],
+              toVersion: config['version'],
+              nextSequence: config['sequence'],
+              rollout: config['rollout'] ?? 100,
+            );
+      final seed = await stdin.transform(utf8.decoder).join();
+      final signer = await Ed25519().newKeyPairFromSeed(
+        base64Decode(seed.trim()),
+      );
+      stdout.writeln(await next.sign(signer));
+      return;
+    }
+    final repository = args[3];
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$')
+        .hasMatch(repository)) {
+      throw ArgumentError('Expected owner/repository');
     }
     final version = 'v${release.version}';
     final result = await Process.run('gh', [

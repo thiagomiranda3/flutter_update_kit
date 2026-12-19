@@ -37,6 +37,7 @@ class UpdateKit {
   final Directory _root;
   final SimplePublicKey _key;
   final List<SimplePublicKey> _additional;
+  final Set<String> _revokedKeys;
   final bool overlays;
   final String? zstdPath;
   final Future<int> Function(Directory)? freeBytes;
@@ -68,6 +69,7 @@ class UpdateKit {
     required Directory storage,
     required String publicKey,
     List<String> additionalPublicKeys = const [],
+    Set<String> revokedPublicKeys = const {},
     this.overlays = false,
     this.zstdPath,
     this.freeBytes,
@@ -79,7 +81,10 @@ class UpdateKit {
     this.cacheBytes = 0,
     this.timeout = const Duration(seconds: 30),
     http.Client? client,
-  }) : mirrors = List.unmodifiable(mirrors),
+  }) : _revokedKeys = Set.unmodifiable(
+         revokedPublicKeys.map((k) => base64Encode(base64Decode(k))),
+       ),
+       mirrors = List.unmodifiable(mirrors),
        feed =
            feed ??
            github?._api ??
@@ -315,12 +320,17 @@ class UpdateKit {
 
   Future<Release> _authenticate(String envelope) async {
     for (final key in _additional) {
+      if (_revokedKeys.contains(base64Encode(key.bytes))) continue;
       try {
         return await Release.verify(envelope, key);
       } on FormatException {
         continue;
       }
     }
+    _require(
+      !_revokedKeys.contains(base64Encode(_key.bytes)),
+      'Signer no longer trusted',
+    );
     return Release.verify(envelope, _key);
   }
 

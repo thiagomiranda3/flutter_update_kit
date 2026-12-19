@@ -45,9 +45,9 @@ The Getman reference app lives on its dev branch.
 ## 0.7 — Distribution and reliability
 
 - [x] Stable, beta, alpha and nightly channels with promotion without recompilation.
-- [ ] Staged rollout, pause, revocation, mandatory deadlines and automatic health gates.
+- [x] Staged rollout, pause, revocation, mandatory deadlines and automatic health gates.
 - [ ] Public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted mirrors.
-- [ ] Signing key rotation and revocation, replay protection across restarts.
+- [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
 - [ ] Verify MSIX, DEB and RPM handoff with the OS on real desktop systems.
 

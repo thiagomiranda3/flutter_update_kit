@@ -628,6 +628,50 @@ void main() {
     },
   );
 
+  test(
+    'aggregate guard pauses unhealthy releases and rejects old signing keys',
+    () async {
+      await publish('1.2.0');
+      final release = await Release.verify(
+        utf8.decode(server['update.json']!),
+        await key.extractPublicKey(),
+      );
+      Release gate(int n, int failures) => release.withHealth(
+        RolloutHealth(
+          version: '1.2.0',
+          samples: n,
+          failures: failures,
+          minimumSamples: 50,
+          maxFailureBasisPoints: 100,
+        ),
+        nextSequence: 2,
+        requestedRollout: 80,
+      );
+      expect(gate(10, 0).rollout, 0);
+      expect(gate(100, 2).rollout, 0);
+      expect(gate(100, 1).rollout, 80);
+      final newKey = await Ed25519().newKeyPair();
+      final updater = UpdateKit(
+        app: 'demo',
+        target: 'macos-arm64',
+        channel: 'stable',
+        abi: 'A',
+        current: '1.0.0',
+        storage: dir,
+        publicKey: base64Encode((await newKey.extractPublicKey()).bytes),
+        additionalPublicKeys: [public],
+        revokedPublicKeys: {public},
+        feed: Uri.https('example.org', '/feed.json'),
+        client: MockClient(
+          (r) async => http.Response.bytes(server['update.json']!, 200),
+        ),
+      );
+      addTearDown(updater.dispose);
+      await expectLater(updater.check(), throwsFormatException);
+      await publish('1.2.1', signer: newKey);
+      expect((await updater.check())!.release.version, '1.2.1');
+    },
+  );
   test('a hung EVC worker times out, recovers last good logic and unblocks the caller', () async {
     Future<void> patch(String version, String source) async {
       final bytes = compileLogic({
