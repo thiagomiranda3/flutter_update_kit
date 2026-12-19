@@ -1,0 +1,92 @@
+# Experimental macOS code push
+
+This opt-in experiment selects Dart code before the first Flutter engine
+starts. It uses the stock Flutter macOS runner, Swift Package Manager and
+a conventional release build with an App.framework. It does not change
+code in a running VM. Test only with disposable profiles and ad hoc builds.
+Developer ID, notarization, library validation on distribution hosts and
+store distribution have not been validated. Keep the platform protections
+enabled. Use an ordinary signed app update when the experiment cannot run.
+
+## Configure a disposable host
+
+1. Generate a dedicated key with `fvm dart run bin/update_kit.dart keygen`.
+   Redirect stdout to a protected file outside the repository. Copy only
+   the base64 public key from stderr to the string
+   `FlutterUpdateKitAOTPublicKey` in the runner Info.plist. Keep the
+   Sparkle and module keys separate.
+2. In the macOS runner import `flutter_update_kit` and replace the initial
+   view controller construction with the following call, once on the main
+   thread before any engine starts.
+
+```swift
+let flutterViewController = FlutterViewController(project: MacAOT.start())
+```
+
+3. In Dart, import `package:flutter_update_kit/macos.dart`. Await
+   `MacAotUpdates.confirm()` after opening storage and rendering a healthy
+   frame. A normal launch without a trial accepts this call. On a trial,
+   wait for confirmation before staging another update.
+4. Save the exact host release. Build a second release using the same SDK,
+   host configuration, architectures, assets, plugins and build number.
+   The command below compares both bundles and rejects host changes.
+   Supply trusted builds from CI. Patches always target the installed base.
+
+```sh
+fvm dart run bin/update_kit.dart aot-patch Base.app Next.app 1 patch-1.bin < /secure/aot.key
+```
+
+5. Fetch the patch as bounded bytes from a trusted location and call
+   `await MacAotUpdates.stage(bytes)`. The prototype leaves transport and
+   scheduling to the host. Choose an increasing sequence for each attempt,
+   including retries. Close and reopen the app to try it.
+
+## Build compatibility
+
+Keep the exact original bundle. Xcode may change the runner's resource
+seal when signing a new App.framework and generate a fresh build UUID for
+a native asset even when its executable code is identical. For ad hoc
+macOS builds the publisher runs `codesign --verify --deep --strict` on
+both apps before accepting these specific metadata differences. It compares
+the remaining bytes, including entitlement data. The engine must match
+exactly. Unknown layouts or unrelated binary changes require a native
+release. The patch still identifies the exact original runner on disk.
+No build metadata is altered in either app.
+
+## What happens on disk
+
+The publisher signs a fixed-size header with Ed25519. It includes the
+format version, sequence, target size and SHA-256 digests of the host
+executable, Flutter engine, original App binary, target App binary and
+compressed payload. The payload is a raw DEFLATE stream of bytewise XOR
+differences with a zero-extended or truncated base. This works best for
+small changes at stable offsets. A layout change can make a patch large.
+The format bounds inputs and output at 128 MiB each and currently buffers
+them in memory. Measure latency, memory and transfer size for each build.
+
+The loader checks the signature and base before decoding. It writes a
+receipt plus the reconstructed executable in Application Support, then
+atomically records the pending sequence. Only one process owns the store.
+At boot, it consumes the pending sequence before attempting to load it.
+It revalidates the signed receipt and executable, copies resources from
+the installed framework, verifies the reconstructed framework with macOS
+and asks Flutter to use that bundle. It never edits the installed app.
+Each launch recreates a temporary framework. The next owner removes it.
+
+If the trial exits before confirmation, the next launch chooses the last
+confirmed patch or bundled code. A rejected or damaged confirmed patch
+falls back to bundled code. A hang still needs process termination. This
+mechanism cannot reverse data migrations, detect failures after confirmation
+or protect against deletion of the local sequence ledger. Keep changes
+backwards compatible. A missing key or unreadable state leaves the base
+app available. Use the separate whole-app supervisor for process monitoring
+and app-owned data snapshots.
+
+## Reproduce with Getman
+
+From the Getman dev checkout run
+`python3 tool/update_pilot/run.py --aot --local-kit ../flutter_update_kit`.
+The pilot uses disposable keys, loopback transport and an isolated sandbox.
+The test changes only Getman's version parser in a disposable checkout.
+It identifies the executing code from the prefixes the parser accepts.
+The release planner and public feeds do not select these patches yet.

@@ -2,6 +2,8 @@
 
 Development preview. See MIGRATION.md before enabling automatic deployment.
 
+* Pilot stock-engine macOS AOT patches with an offline signer, opt-in runner,
+  pre-launch verification, health confirmation and offline rollback.
 * Add external supervised launch, profile copies and startup probation.
 * Add content-defined installer maps, verified chunk reuse, parallel requests
   and optional bounded Zstandard frames.

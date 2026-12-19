@@ -66,10 +66,12 @@ The Getman reference app lives on its dev branch.
 
 ## Desktop AOT code push — stock SDK experiment
 
-- [ ] Sign macOS code-only deltas bound to a specific installed release.
-- [ ] Choose an authenticated App.framework before starting the stock engine.
-- [ ] Test a failed trial, retry with a higher sequence, health confirmation,
+- [x] Sign macOS code-only deltas bound to a specific installed release.
+- [x] Choose an authenticated App.framework before starting the stock engine.
+- [x] Test a failed trial, retry with a higher sequence, health confirmation,
   offline restart and corruption recovery in a sandboxed Getman dev build.
+- [ ] Benchmark cold start, peak memory, disk pressure and patch size with
+  code layout changes. Bound download size before entering the method channel.
 - [ ] Validate Developer ID, notarization and library validation on clean Macs.
 - [ ] Implement and test Windows and Linux runner adapters on their native hosts.
 - [ ] Integrate compatible patches into the release planner and verified feed.

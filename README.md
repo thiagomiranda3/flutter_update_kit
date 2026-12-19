@@ -2,7 +2,7 @@
 
 See the [migration and deployment guide](MIGRATION.md) for the development checkout and the [roadmap](BACKLOG.md) for outstanding verification. The published 0.2.0-dev.1 API predates these additions.
 
-Experimental desktop updater for direct distribution. One Flutter package supports two paths.
+Experimental desktop updater for direct distribution. The release planner supports two paths. A separate [macOS AOT experiment](AOT.md) can deliver compiled Dart code at the next launch.
 
 * Ship a complete desktop build when changing native dependencies, the engine or compiled application code. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.
 * Ship a smaller signed Dart bytecode module for a feature the host exposes. The host can remount it immediately or activate it on next launch. An unconfirmed trial rolls back on the next boot. If both saved copies fail verification, the host uses its embedded UI.
@@ -124,6 +124,12 @@ gh release upload v1.1.0 macos-arm64.json dist/view.evc appcast.xml dist/demo-1.
 ### Differential installers
 
 Set `"differential": true` when signing an installer to include hashes for aligned 2 MiB blocks. Call `await kit.download(offer, reuseFrom: previousFile)` with a previously downloaded installer or the installed AppImage. Matching blocks may be reused at different offsets or repeated. They are copied locally and contiguous changed blocks are fetched via HTTP ranges. If the server ignores Range, the partial output is reset and the complete file is fetched. The final signed digest is always checked. The Windows seed must be the previous setup executable, not an installed program. Progress measures bytes assembled including reused blocks. Sparkle handles macOS deltas independently.
+
+## Experimental macOS code push
+
+The [stock-engine AOT experiment](AOT.md) uses a separate opt-in runner
+and signed code-only patches. It runs on the next launch. Keep the regular
+update path for distribution until the native release checks are complete.
 
 ## macOS
 
