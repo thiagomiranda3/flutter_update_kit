@@ -213,6 +213,22 @@ Future<void> main(List<String> args) async {
       await original.readAsString() != 'draft') {
     throw StateError('Incorrect profile selection after migration');
   }
+  Future<void> checkProfiles(
+    ProfileRole originalRole,
+    ProfileRole trialRole,
+  ) async {
+    final inventory = await supervisor.listProfiles();
+    if (inventory.length != 2 ||
+        inventory.first.name != 'original' ||
+        inventory.first.role != originalRole ||
+        inventory.last.name != journal['profile'] ||
+        inventory.last.role != trialRole ||
+        inventory.any((item) => item.bytes <= 0)) {
+      throw StateError('Unexpected profile inventory for $target');
+    }
+  }
+
+  await checkProfiles(ProfileRole.previous, ProfileRole.active);
   final preview = await supervisor.previewRollback(installed, staged);
   if (!preview.restoresProfile || preview.rollbackVersion != '1.0.0') {
     throw StateError('Missing signed recovery target');
@@ -227,6 +243,7 @@ Future<void> main(List<String> args) async {
       await saved.readAsString() != 'new-edit') {
     throw StateError('Flutter recovery lost the original or newer edit');
   }
+  await checkProfiles(ProfileRole.active, ProfileRole.retained);
   if (getman) {
     await render(staged, 'inspect', saved.parent);
     stdout.writeln(
