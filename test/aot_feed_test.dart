@@ -103,6 +103,8 @@ void main() {
     );
     expect(calls, 1);
     expect(client.lastEvent!.phase, Phase.ready);
+    expect(client.lastEvent!.update!.stagedAot, isTrue);
+    expect(offer.stagedAot, isFalse);
     expect(await client.pendingInstaller(), isNull);
     expect(hits, ['/update.json', '/revision.aot']);
     expect(

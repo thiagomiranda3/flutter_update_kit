@@ -67,7 +67,18 @@ extension CodePushFeed on UpdateKit {
       _require(await _allowedAot(release), 'AOT policy changed');
       if (_cancelled || _closed) throw http.RequestAbortedException(feed);
       await stage(bytes);
-      _emit(Phase.ready, version: release.version, update: update);
+      _emit(
+        Phase.ready,
+        version: release.version,
+        update: Update._(
+          release,
+          update.kind,
+          update._envelope,
+          update._directory,
+          update._assets,
+          stagedAot: true,
+        ),
+      );
       return true;
     } finally {
       try {

@@ -109,6 +109,94 @@ Future<void> settle(WidgetTester tester) async {
 
 void main() {
   const labels = RecoveryLabels.ptBR;
+  testWidgets(
+    'code staged for next launch does not offer to run an installer',
+    (tester) async {
+      final host = (await tester.runAsync(_Host.create))!;
+      final kit = host.kit;
+      final updater = AutoUpdater(
+        kit,
+        autoDownload: false,
+        prepareToQuit: () async => fail('Unexpected quit'),
+        quit: () async => fail('Unexpected quit'),
+      );
+      await tester.runAsync(() async {
+        final patch = utf8.encode('patch');
+        final release = Release(
+          app: kit.app,
+          channel: kit.channel,
+          version: '1.2.0',
+          target: kit.target,
+          abi: kit.abi,
+          notes: 'Code changes',
+          baseline: kit.current,
+          sequence: 1,
+          installer: Artifact(
+            'full.deb',
+            200,
+            sha256.convert(List.filled(200, 0)).toString(),
+          ),
+          aot: Artifact(
+            'delta.aot',
+            patch.length,
+            sha256.convert(patch).toString(),
+          ),
+        );
+        host.server['index.json'] = utf8.encode(await release.sign(host.key));
+        host.server['delta.aot'] = patch;
+        final offer = (await updater.checkForUpdates())!;
+        expect(
+          await kit.stageAot(
+            offer,
+            runningVersion: kit.current,
+            stage: (bytes) async => expect(bytes, patch),
+          ),
+          isTrue,
+        );
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: UpdatePanel(updater: updater)),
+        ),
+      );
+      expect(find.text('Code changes'), findsOneWidget);
+      expect(
+        find.text('Code update ready for the next launch'),
+        findsOneWidget,
+      );
+      expect(find.byType(FilledButton), findsNothing);
+    },
+  );
+
+  testWidgets('discarding a staged update clears old panel notes and actions', (
+    tester,
+  ) async {
+    final host = (await tester.runAsync(_Host.create))!;
+    final kit = host.kit;
+    final updater = AutoUpdater(
+      kit,
+      autoDownload: false,
+      prepareToQuit: () async => fail('Unexpected quit'),
+      quit: () async => fail('Unexpected quit'),
+    );
+    await tester.runAsync(() async {
+      await host.stage('1.1.0', installer: true, notes: 'Changes');
+      await updater.checkForUpdates();
+      await updater.downloadUpdate();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UpdatePanel(updater: updater)),
+      ),
+    );
+    expect(find.text('Changes'), findsOneWidget);
+    expect(find.text('Restart and install'), findsOneWidget);
+    await tester.runAsync(() => kit.discardStaged(updater.available!.release));
+    await tester.pumpAndSettle();
+    expect(find.text('Changes'), findsNothing);
+    expect(find.text('Check for updates'), findsOneWidget);
+  });
+
   testWidgets('approve an offline rollback after veto and staged discard', (
     tester,
   ) async {

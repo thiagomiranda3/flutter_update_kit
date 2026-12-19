@@ -130,22 +130,30 @@ class _UpdatePanelState extends State<UpdatePanel> {
   Widget build(BuildContext context) {
     final event = _last;
     final updater = widget.updater;
-    final offer = updater.available;
     final downloading =
         event?.phase == Phase.downloading || event?.phase == Phase.retrying;
     final ready = event?.phase == Phase.ready;
-    final notes = offer?.release.notes ?? '';
+    final offer = event?.update;
+    final stagedAot = ready && offer?.stagedAot == true;
+    final available =
+        event?.phase == Phase.available &&
+        offer != null &&
+        identical(offer, updater.available);
+    final notes =
+        (offer ?? (downloading ? updater.available : null))?.release.notes ??
+        '';
     final button = ready
         ? (offer?.kind == UpdateKind.installer
               ? 'Restart and install'
               : 'Apply update')
-        : (event?.phase == Phase.available ? 'Download' : 'Check for updates');
+        : (available ? 'Download' : 'Check for updates');
     Future<void> action() async {
+      if (widget.updater != updater || updater.kit.lastEvent != event) return;
       if (ready && offer?.kind == UpdateKind.installer) {
         await updater.quitAndInstall(expected: offer!.release);
       } else if (ready) {
         await widget.activate?.call();
-      } else if (event?.phase == Phase.available) {
+      } else if (available && identical(offer, updater.available)) {
         await updater.downloadUpdate();
       } else {
         await updater.checkForUpdates(manual: true);
@@ -167,7 +175,12 @@ class _UpdatePanelState extends State<UpdatePanel> {
         ),
         if (notes.isNotEmpty)
           Text(notes, maxLines: 6, overflow: TextOverflow.ellipsis),
-        if (downloading) ...[
+        if (stagedAot)
+          Semantics(
+            liveRegion: true,
+            child: Text(_label('Code update ready for the next launch')),
+          )
+        else if (downloading) ...[
           LinearProgressIndicator(
             semanticsLabel: _label('Download progress'),
             value: event!.total == 0 ? null : event.received / event.total,

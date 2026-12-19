@@ -486,6 +486,10 @@ class Update {
 
   /// Selected delivery mechanism.
   final UpdateKind kind;
+
+  /// True only on the ready event after successful code-only staging.
+  /// [kind] and [artifact] still describe the original native fallback.
+  final bool stagedAot;
   final String _envelope;
   final Uri _directory;
   final Map<String, Uri> _assets;
@@ -494,8 +498,9 @@ class Update {
     this.kind,
     this._envelope,
     this._directory,
-    this._assets,
-  );
+    this._assets, {
+    this.stagedAot = false,
+  });
 
   /// Selected file, or null for a Sparkle handoff.
   Artifact? get artifact =>
