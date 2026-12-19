@@ -21,8 +21,9 @@ void main(List<String> args) {
     stdout.writeln(
       '${section["title"]} ${section["grantedPoints"]}/${section["maxPoints"]}',
     );
-    if (section['grantedPoints'] != section['maxPoints'])
+    if (section['grantedPoints'] != section['maxPoints']) {
       stderr.writeln(section['summary']);
+    }
   }
   if (scores['grantedPoints'] != scores['maxPoints'] ||
       scores['grantedPoints'] < 160 ||
