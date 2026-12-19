@@ -75,6 +75,34 @@ class _Controlled extends _ProgressDriver implements DownloadControl {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  for (final dispose in [false, true]) {
+    test('metadata drops a stalled subscription, dispose = $dispose', () async {
+      final listening = Completer<void>();
+      final stalled = StreamController<List<int>>(onListen: listening.complete);
+      final reader = MetadataReader(
+        MockClient.streaming(
+          (_, _) async => http.StreamedResponse(stalled.stream, 200),
+        ),
+        timeout: Duration(milliseconds: dispose ? 30000 : 100),
+      );
+      addTearDown(reader.dispose);
+      final pending = reader.read(Uri.https('example.org', '/app.json'));
+      await listening.future;
+      if (dispose) reader.dispose();
+      await expectLater(
+        pending,
+        throwsA(
+          dispose
+              ? isA<http.RequestAbortedException>()
+              : isA<TimeoutException>(),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(stalled.hasListener, isFalse);
+      await stalled.close();
+    });
+  }
+
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const channel = StoreDriver.channel;

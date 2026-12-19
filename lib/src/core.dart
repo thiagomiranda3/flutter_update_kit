@@ -16,6 +16,8 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
+import 'response_body.dart';
+
 part 'manifest.dart';
 part 'aot_feed.dart';
 part 'updates.dart';

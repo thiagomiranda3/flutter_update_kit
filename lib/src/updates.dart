@@ -700,7 +700,7 @@ class UpdateKit {
         // later. Dispose the orphaned stream without contacting a redirect.
         final response = _client.send(request).then((response) async {
           if (abort.isCompleted) {
-            await response.stream.listen(null).cancel();
+            discardBody(response);
             throw http.RequestAbortedException(url);
           }
           return response;
@@ -713,7 +713,7 @@ class UpdateKit {
 
       var response = await send(request);
       if (token != null && githubAsset && response.statusCode == 302) {
-        await response.stream.listen(null).cancel();
+        discardBody(response);
         final location = Uri.parse(response.headers['location'] ?? '');
         _require(
           location.scheme == 'https' &&
@@ -743,7 +743,7 @@ class UpdateKit {
           code == 503 ||
           code == 504 ||
           code == 500) {
-        await response.stream.listen(null).cancel();
+        discardBody(response);
         if (resume != null && resume.isAfter(_cooldowns[url.origin] ?? now)) {
           _cooldowns[url.origin] = resume;
         }
@@ -753,25 +753,29 @@ class UpdateKit {
           (response.statusCode != 206 ||
               (ifRange != null && _validator(headers) != ifRange) ||
               headers['content-range'] != 'bytes $range/$size')) {
-        await response.stream.listen(null).cancel();
+        discardBody(response);
         throw const _RangeUnavailable();
       }
       if ((offset == null && response.statusCode != 200) ||
           (response.contentLength ?? 0) > limit) {
-        await response.stream.listen(null).cancel();
+        discardBody(response);
         throw HttpException(
           'HTTP ${response.statusCode} or oversized response',
           uri: url,
         );
       }
-      await onHeaders?.call(headers);
+      try {
+        await onHeaders?.call(headers);
+      } catch (_) {
+        discardBody(response);
+        rethrow;
+      }
       int count = 0;
-      await for (final chunk in response.stream.timeout(timeout)) {
-        if (abort.isCompleted) throw http.RequestAbortedException(url);
+      await consumeBody(response, url, abort, (chunk) {
         count += chunk.length;
         _require(count <= limit, 'Download too large');
-        await consume(chunk);
-      }
+        return consume(chunk);
+      }, idleTimeout: timeout);
       if (abort.isCompleted) throw http.RequestAbortedException(url);
       if (offset != null) _require(count == limit, 'Truncated range response');
     } finally {

@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:pub_semver/pub_semver.dart';
 
+import 'response_body.dart';
+
 /// A release that the current installation can act on.
 class PlatformOffer {
   /// Human-readable release version or Google Play version code.
@@ -194,20 +196,19 @@ class MetadataReader {
     if (abort.isCompleted ||
         response.statusCode != 200 ||
         (response.contentLength ?? 0) > limit) {
-      await response.stream.listen(null).cancel();
+      discardBody(response);
       throw http.ClientException(
         'Invalid update response (${response.statusCode})',
         request.url,
       );
     }
     final bytes = BytesBuilder(copy: false);
-    await for (final chunk in response.stream) {
-      if (abort.isCompleted) throw http.RequestAbortedException(request.url);
+    await consumeBody(response, request.url, abort, (chunk) {
       if (bytes.length + chunk.length > limit) {
         throw const FormatException('Update metadata too large');
       }
       bytes.add(chunk);
-    }
+    });
     final data = jsonDecode(utf8.decode(bytes.takeBytes()));
     if (data is! Map<String, dynamic>) {
       throw const FormatException('Expected update metadata object');

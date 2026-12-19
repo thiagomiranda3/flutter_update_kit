@@ -505,6 +505,49 @@ void main() {
     },
   );
 
+  test(
+    'cancel a stalled body and retry without waiting for adapter cleanup',
+    () async {
+      await publish('2.0.0');
+      final cleanup = Completer<void>();
+      final stalled = StreamController<List<int>>(
+        onCancel: () => cleanup.future,
+      );
+      addTearDown(() {
+        cleanup.complete();
+        unawaited(stalled.close());
+      });
+      var calls = 0;
+      final client = MockClient.streaming((request, _) async {
+        final name = request.url.pathSegments.last;
+        if (name == 'main.evc' && ++calls == 1) {
+          stalled.add([0]);
+          return http.StreamedResponse(stalled.stream, 200);
+        }
+        return http.StreamedResponse(Stream.value(server[name]!), 200);
+      });
+      final updater = host(client: client);
+      final offer = (await updater.check())!;
+      final progress = updater.events.firstWhere(
+        (event) => event.phase == Phase.downloading,
+      );
+      final active = updater.download(offer);
+      await progress;
+      await Future<void>.delayed(Duration.zero);
+      updater.cancel();
+      await expectLater(
+        active.timeout(const Duration(seconds: 1)),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      expect(stalled.hasListener, isFalse);
+      expect(updater.lastEvent?.phase, Phase.cancelled);
+      expect((await updater.recoveryStatus()).pending, isNull);
+      await updater.download(offer);
+      expect(await boot(updater), '2.0.0');
+      expect(calls, 2);
+    },
+  );
+
   test('cancel while obtaining private feed access never dispatches the late token', () async {
     final started = Completer<void>();
     final token = Completer<String>();
