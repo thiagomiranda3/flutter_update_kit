@@ -2,12 +2,15 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 
 import 'platform_contract.dart';
 
 /// Store adapter for Android Play or iOS App Store distribution.
-class StoreDriver extends PlatformDriver implements CheckCooldown {
+class StoreDriver extends PlatformDriver
+    with WidgetsBindingObserver
+    implements CheckCooldown {
   /// Channel implemented by the Android and iOS plugins.
   static const channel = MethodChannel('flutter_update_kit/store');
 
@@ -25,6 +28,8 @@ class StoreDriver extends PlatformDriver implements CheckCooldown {
   int? _id;
   static int _request = 0;
   int? _opening;
+  bool _applying = false;
+  bool _interrupted = false;
   final _events = StreamController<StoreProgress>.broadcast();
   static StoreDriver? _owner;
 
@@ -95,6 +100,7 @@ class StoreDriver extends PlatformDriver implements CheckCooldown {
     }
     _id = null;
     final local = await channel.invokeMapMethod<String, String>('identity');
+    if (_applying && _interrupted) return null;
     if (local == null ||
         (local['bundle'] ?? '').isEmpty ||
         (local['version'] ?? '').isEmpty) {
@@ -145,11 +151,52 @@ class StoreDriver extends PlatformDriver implements CheckCooldown {
 
   @override
   Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
-    if (_disposed) throw StateError('Store session closed');
+    if (_disposed || _applying) {
+      throw StateError('Store session closed or busy');
+    }
+    final binding = WidgetsBinding.instance;
+    final state = binding.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return false;
+    _interrupted = false;
+    _applying = true;
+    binding.addObserver(this);
+    try {
+      return await _applyInForeground(offer, immediate);
+    } on http.RequestAbortedException {
+      if (!_interrupted) rethrow;
+      return false;
+    } finally {
+      binding.removeObserver(this);
+      _applying = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _interrupt();
+  }
+
+  // A pause followed by a quick resume still invalidates the old approval.
+  // Native code ignores cancellation once the store has taken control.
+  void _interrupt() {
+    if (!_applying || _interrupted) return;
+    _interrupted = true;
+    _metadata.cancelPending();
+    final request = _opening;
+    if (request != null) {
+      channel.invokeMethod<void>('cancelOpen', {'request': request}).ignore();
+    }
+  }
+
+  Future<bool> _applyInForeground(PlatformOffer offer, bool immediate) async {
     if (!android) {
       final id = _id;
       if (id == null) throw StateError('Check the App Store first');
       final latest = await check();
+      if (_interrupted) {
+        _id = null;
+        return false;
+      }
       if (_disposed ||
           _id != id ||
           latest?.version != offer.version ||
@@ -196,12 +243,9 @@ class StoreDriver extends PlatformDriver implements CheckCooldown {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _interrupt();
+    if (_applying) WidgetsBinding.instance.removeObserver(this);
     _metadata.dispose();
-    final request = _opening;
-    if (request != null) {
-      // An older native plugin may not implement cancellation yet.
-      channel.invokeMethod<void>('cancelOpen', {'request': request}).ignore();
-    }
     if (_owner == this) {
       channel.setMethodCallHandler(null);
       _owner = null;

@@ -28,6 +28,13 @@ A late reply from a cancelled lookup cannot impose a delay.
 
 ## Foreground checks
 
+A store handoff starts only while the app is active. Leaving the foreground
+during an approved iOS metadata refresh aborts that lookup. During a
+pending native Play lookup or StoreKit product load, the client withdraws
+that specific request. A quick resume does not revive it. Check again and
+ask for a fresh action. Once Play or StoreKit has taken over, the store
+controls completion.
+
 `UpdatePrompt` checks on mount, resume and relevant store events. Pass
 `checkInterval: const Duration(hours: 6)` for recurring foreground checks.
 The interval starts after the previous operation finishes. Pausing the app,

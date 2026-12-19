@@ -389,10 +389,15 @@ class MetadataReader {
     return data;
   }
 
+  /// Abort one lookup without closing the reader or the borrowed client.
+  void cancelPending() {
+    final pending = _pending;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
+
   /// Stops in-flight work, leaving borrowed clients open.
   void dispose() {
     _closed = true;
-    final pending = _pending;
-    if (pending != null && !pending.isCompleted) pending.complete();
+    cancelPending();
   }
 }

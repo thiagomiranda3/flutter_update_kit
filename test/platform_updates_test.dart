@@ -192,6 +192,93 @@ void main() {
       },
     );
   }
+  for (final ready in [true, false]) {
+    testWidgets(
+      'Play lookup is withdrawn only once when leaving the foreground (ready=$ready)',
+      (tester) async {
+        final reply = Completer<bool>();
+        int? opening;
+        var cancellations = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'check') {
+            return {...info, 'phase': ready ? 'ready' : 'idle'};
+          }
+          if (call.method == 'cancelOpen') {
+            expect(call.arguments['request'], opening);
+            cancellations++;
+            reply.complete(false);
+            return null;
+          }
+          expect(call.method, ready ? 'complete' : 'start');
+          opening = call.arguments['request'] as int;
+          return reply.future;
+        });
+        final session = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+        addTearDown(session.dispose);
+        await session.check();
+        final pending = session.apply();
+        await tester.pump();
+        expect(opening, isPositive);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pump();
+        expect(await pending, isFalse);
+        expect(cancellations, 1);
+      },
+    );
+  }
+
+  testWidgets(
+    'iOS revalidation cannot open a product after a pause and quick resume',
+    (tester) async {
+      var requests = 0;
+      final stalled = Completer<http.Response>();
+      final listing = http.Response(
+        jsonEncode({
+          'results': [
+            {
+              'bundleId': 'com.example.app',
+              'kind': 'software',
+              'version': '2.0',
+              'trackId': 456,
+            },
+          ],
+        }),
+        200,
+      );
+      final session = PlatformUpdates.withDriver(
+        StoreDriver(
+          false,
+          'BR',
+          httpClient: MockClient((_) async {
+            if (++requests == 2) return stalled.future;
+            return listing;
+          }),
+        ),
+      );
+      addTearDown(session.dispose);
+      await session.check();
+      final pending = session.apply();
+      await tester.pump();
+      expect(requests, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(await pending, isFalse);
+      stalled.complete(listing);
+      await tester.pump();
+      expect(calls.where((e) => e.method == 'open'), isEmpty);
+      await session.check();
+      expect(await session.apply(), isTrue);
+      expect(calls.where((e) => e.method == 'open'), hasLength(1));
+    },
+  );
+
   test('only one check and one accepted handoff per offer', () async {
     final driver = _Driver();
     final session = PlatformUpdates.withDriver(driver);

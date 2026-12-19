@@ -1,5 +1,10 @@
 ## Unreleased
 
+* Withdraw pending mobile store requests on focus loss and abort an iOS
+  metadata refresh that outlives the approving foreground session.
+* Tie Sparkle answers to the information cycle that requested them while
+  preserving event delivery for older hosts.
+
 * Let Back and Escape defer an optional prompt while retaining the host
   route. Keep mandatory prompts and pending saves protected.
 
