@@ -52,6 +52,15 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
         var payload = ["phase": phase]
         payload["version"] = item?.displayVersionString
         payload["build"] = item?.versionString
+        if phase == "available", let item {
+            payload["critical"] = item.isCriticalUpdate ? "true" : "false"
+            // Sparkle owns external links and HTML. Only pass bounded inline
+            // plain text to the cross-platform prompt.
+            if item.itemDescriptionFormat == "plain-text", let notes = item.itemDescription,
+               notes.utf8.count <= 16384 {
+                payload["notes"] = notes
+            }
+        }
         payload["error"] = error?.localizedDescription
         if let error = error as NSError? {
             payload["domain"] = error.domain

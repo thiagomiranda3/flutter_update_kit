@@ -20,12 +20,13 @@ class _Driver extends PlatformDriver {
   _Driver({this.mandatory = false});
   int checks = 0, starts = 0;
   bool accept = true;
+  String? build;
   @override
   Future<PlatformOffer?> check() async {
     checks++;
     return starts > 0 && accept
         ? null
-        : PlatformOffer('2', mandatory: mandatory);
+        : PlatformOffer('2', mandatory: mandatory, build: build);
   }
 
   @override
@@ -423,6 +424,34 @@ void main() {
       expect(driver.starts, 1);
     },
   );
+
+  testWidgets('deferral is specific to the displayed build', (tester) async {
+    final driver = _Driver()..build = '204';
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            checkInterval: const Duration(seconds: 5),
+            child: const Text('Host'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Update 2 (204)'), findsOneWidget);
+    await tester.tap(find.text('Later'));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('Update 2 (204)'), findsNothing);
+    driver.build = '205';
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump();
+    expect(find.text('Update 2 (205)'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('a slow save cannot be superseded by a timer', (tester) async {
     final driver = _Driver();

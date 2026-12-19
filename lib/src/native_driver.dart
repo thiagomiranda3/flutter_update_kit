@@ -1,12 +1,11 @@
 // Native dispatch for the common Flutter interface.
-import 'dart:async';
 import 'dart:io';
 
 import '../flutter_update_kit.dart';
-import '../macos.dart';
 import '../preflight.dart';
 import 'installer_driver.dart';
 import 'platform_contract.dart';
+import 'sparkle_driver.dart';
 import 'store_driver.dart';
 
 /// Registers the Dart-only Windows and Linux installer backend.
@@ -28,7 +27,7 @@ PlatformDriver createDriver(
   if (Platform.isIOS || Platform.isAndroid) {
     return StoreDriver(Platform.isAndroid, country);
   }
-  if (Platform.isMacOS) return _Sparkle();
+  if (Platform.isMacOS) return SparkleDriver();
   final platform = DesktopUpdatePlugin._platform ?? Platform.operatingSystem;
   if ((platform == 'linux' || platform == 'windows') &&
       desktop != null &&
@@ -69,34 +68,4 @@ PlatformDriver createDriver(
     );
   }
   throw UnsupportedError('Configure a matching signed feed for $platform');
-}
-
-class _Sparkle extends PlatformDriver {
-  @override
-  Future<PlatformOffer?> check() async {
-    final response = Completer<PlatformOffer?>();
-    final sub = MacUpdates.events.listen((event) {
-      if (response.isCompleted) return;
-      switch (event['phase']) {
-        case 'available':
-          response.complete(PlatformOffer(event['version']!));
-        case 'current':
-          response.complete(null);
-        case 'aborted':
-          response.completeError(StateError('Sparkle check failed'));
-      }
-    });
-    try {
-      await MacUpdates.probe();
-      return await response.future.timeout(const Duration(seconds: 30));
-    } finally {
-      await sub.cancel();
-    }
-  }
-
-  @override
-  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
-    await MacUpdates.check();
-    return true;
-  }
 }

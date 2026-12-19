@@ -1,7 +1,10 @@
 // Plugin contract tests. The Getman native pilot covers the Sparkle process.
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/macos.dart';
+import 'package:flutter_update_kit/src/sparkle_driver.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,6 +101,68 @@ void main() {
       expect(calls.where((call) => call.method == 'install'), hasLength(1));
     },
   );
+
+  test(
+    'Sparkle metadata distinguishes builds and does not install on probe',
+    () async {
+      final driver = SparkleDriver();
+      addTearDown(driver.dispose);
+      String build = '204';
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        if (call.method == 'probe') {
+          await messenger.handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(
+              MethodCall('event', {
+                'phase': 'available',
+                'build': build,
+                'version': '2.0',
+                'critical': 'true',
+                'notes': 'Restart to apply.',
+              }),
+            ),
+            (_) {},
+          );
+        }
+        return null;
+      });
+      final first = (await driver.check())!;
+      expect(first.version, '2.0');
+      expect(first.build, '204');
+      expect(first.critical, isTrue);
+      expect(first.mandatory, isFalse);
+      expect(first.notes, 'Restart to apply.');
+      build = '205';
+      final second = (await driver.check())!;
+      await expectLater(
+        driver.apply(first, immediate: false),
+        throwsStateError,
+      );
+      expect(calls.where((c) => c.method == 'check'), isEmpty);
+      expect(await driver.apply(second, immediate: false), isTrue);
+      expect(calls.where((c) => c.method == 'check'), hasLength(1));
+      expect(calls.where((c) => c.method == 'install'), isEmpty);
+    },
+  );
+
+  test('disposing during a pending Sparkle probe drops its listener', () async {
+    final driver = SparkleDriver();
+    final started = Completer<void>();
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'probe') started.complete();
+      return null;
+    });
+    final pending = driver.check();
+    await started.future;
+    driver.dispose();
+    driver.dispose();
+    await expectLater(
+      pending.timeout(const Duration(seconds: 1)),
+      throwsStateError,
+    );
+    await expectLater(driver.check(), throwsStateError);
+  });
 
   test('probe and status leave automatic preferences unchanged', () async {
     await MacUpdates.start(channel: 'beta', manageRelaunch: true);

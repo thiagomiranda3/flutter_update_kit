@@ -39,6 +39,20 @@ counts and an indeterminate indicator otherwise. A failed refresh offers
 a new check, including when updating is required. The user still chooses
 whether to restart after the download completes.
 
+## Sparkle builds and release notes
+
+On macOS the prompt shows the marketing version and the Sparkle build when
+they differ. Deferring a release applies to that pair. A later build can
+therefore reappear under the same marketing version. `PlatformOffer.critical`
+reports Sparkle's classification. To make critical offers persistent, pass
+`require: (offer) => offer.critical` to `UpdatePrompt`. Sparkle retains
+the native installation and consent flow.
+
+Only embedded `plain-text` release notes up to 16 KiB are included in the
+Flutter prompt. Sparkle handles external notes and HTML in its own UI.
+Disposing a session stops Dart from waiting on its probe. It leaves the
+shared native updater and automatic update preferences intact.
+
 ## Desktop progress and cancellation
 
 For Windows and Linux, the prompt shows assembled installer bytes and lets

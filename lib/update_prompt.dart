@@ -98,7 +98,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   PlatformOffer? _offer;
   bool _busy = false;
   bool _refresh = false;
-  String? _dismissed;
+  (String, String?)? _dismissed;
   bool _retry = false;
   double? _fraction;
   int _generation = 0;
@@ -293,7 +293,11 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final labels = widget.labels;
     final offer = _offer;
     final required = offer != null && _required(offer);
-    final visible = offer != null && (required || _dismissed != offer.version);
+    final identity = offer == null ? null : (offer.version, offer.build);
+    final visible = offer != null && (required || _dismissed != identity);
+    final label = offer?.build == null || offer?.build == offer?.version
+        ? offer?.version ?? ''
+        : '${offer!.version} (${offer.build})';
     final cancellable = widget.updates.canCancelDownload;
     final pending =
         cancellable ||
@@ -309,15 +313,12 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
             ModalBarrier(
               dismissible: !required && !_busy,
               color: Colors.black54,
-              onDismiss: () => setState(() => _dismissed = offer.version),
+              onDismiss: () => setState(() => _dismissed = identity),
             ),
             Center(
               child: AlertDialog(
                 scrollable: true,
-                title: Text(
-                  labels.title?.call(offer.version) ??
-                      'Update ${offer.version}',
-                ),
+                title: Text(labels.title?.call(label) ?? 'Update $label'),
                 content: pending && !_retry
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
@@ -349,7 +350,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                     TextButton(
                       onPressed: _busy
                           ? null
-                          : () => setState(() => _dismissed = offer.version),
+                          : () => setState(() => _dismissed = identity),
                       child: Text(labels.later),
                     ),
                   FilledButton(

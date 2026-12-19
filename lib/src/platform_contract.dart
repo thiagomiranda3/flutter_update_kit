@@ -13,6 +13,13 @@ class PlatformOffer {
   /// Human-readable release version or Google Play version code.
   final String version;
 
+  /// Native Sparkle build, which may change independently of [version].
+  final String? build;
+
+  /// Whether Sparkle marked the update as critical. The host decides if
+  /// this should block dismissal via the prompt's require callback.
+  final bool critical;
+
   /// Plain text from the store or verified manifest.
   final String notes;
 
@@ -48,6 +55,8 @@ class PlatformOffer {
   /// Describes an available release. A null offer means current.
   const PlatformOffer(
     this.version, {
+    this.build,
+    this.critical = false,
     this.notes = '',
     this.mandatory = false,
     this.phase = 'idle',
