@@ -159,6 +159,15 @@ class DesktopFeed {
   /// Optional trusted, absolute local Zstandard executable for signed frames.
   final String? zstdPath;
 
+  /// Additional attempts after a transient failure, from zero to five.
+  final int retries;
+
+  /// Maximum concurrent chunk requests, from one to eight.
+  final int parallelism;
+
+  /// Deadline for response headers, idle reads and credential callbacks.
+  final Duration timeout;
+
   /// Disk budget for verified FastCDC chunks across upgrades. Zero disables it.
   final int cacheBytes;
 
@@ -208,6 +217,9 @@ class DesktopFeed {
     this.channel = 'stable',
     this.previousInstaller,
     this.zstdPath,
+    this.retries = 2,
+    this.parallelism = 3,
+    this.timeout = const Duration(seconds: 30),
     this.cacheBytes = 0,
     this.reserveBytes = 0,
     this.mirrors = const [],
@@ -243,6 +255,9 @@ class GitHubDesktopFeed extends DesktopFeed {
     super.accessToken,
     super.previousInstaller,
     super.zstdPath,
+    super.retries,
+    super.parallelism,
+    super.timeout,
     super.cacheBytes,
     super.reserveBytes,
     super.windowsInstaller,

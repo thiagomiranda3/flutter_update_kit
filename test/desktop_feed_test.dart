@@ -1,4 +1,5 @@
 // Exercise the common desktop configuration with real artifacts and disk cache.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,66 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  for (final github in [false, true]) {
+    test(
+      'desktop transport limits reach the client (github=$github)',
+      () async {
+        final root = await Directory.systemTemp.createTemp('transport-');
+        addTearDown(() => root.delete(recursive: true));
+        final key = base64Encode(List.filled(32, 0));
+        DesktopFeed config({int parallelism = 1}) => github
+            ? GitHubDesktopFeed(
+                app: 'demo',
+                target: 'linux-x64',
+                directory: root.path,
+                publicKey: key,
+                source: GitHubReleases(
+                  owner: 'demo',
+                  repository: 'app',
+                  manifest: 'feed.json',
+                ),
+                prepareToQuit: () async => false,
+                quit: () async {},
+                retries: 0,
+                parallelism: parallelism,
+                timeout: const Duration(milliseconds: 250),
+              )
+            : DesktopFeed(
+                app: 'demo',
+                target: 'linux-x64',
+                directory: root.path,
+                publicKey: key,
+                url: Uri.https('example.invalid', '/feed.json'),
+                prepareToQuit: () async => false,
+                quit: () async {},
+                retries: 0,
+                parallelism: parallelism,
+                timeout: const Duration(milliseconds: 250),
+              );
+        expect(
+          () => createInstallerDriver('1.0.0', config(parallelism: 9)),
+          throwsFormatException,
+        );
+        final delayed = Completer<http.Response>();
+        var calls = 0;
+        final session = http.runWithClient(
+          () => PlatformUpdates.withDriver(
+            createInstallerDriver('1.0.0', config()),
+          ),
+          () => MockClient((r) async {
+            if (++calls == 1) return http.Response('', 503);
+            return delayed.future;
+          }),
+        );
+        addTearDown(session.dispose);
+        await expectLater(session.check(), throwsA(isA<UpdateHttpException>()));
+        expect(calls, 1);
+        await expectLater(session.check(), throwsA(isA<TimeoutException>()));
+        expect(calls, 2);
+        delayed.complete(http.Response('', 200));
+      },
+    );
+  }
   test(
     'desktop host can rotate signing keys and retire the old primary',
     () async {

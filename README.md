@@ -56,6 +56,11 @@ shutdown. To build a custom UI, use `await updates.check()`, display the
 returned offer and call `await updates.apply()` on approval. A successful
 handoff means that the platform accepted the request. Recheck on resume.
 
+Both `DesktopFeed` and `GitHubDesktopFeed` accept `retries` (0–5),
+`parallelism` (1–8) and a positive `timeout`. The defaults are two retries,
+three parallel chunk requests and 30 seconds for each header wait, idle
+read or credential lookup.
+
 The [example](example/lib/main.dart) defaults to a local simulation. The
 [offline desktop example](example/lib/offline.dart) signs and applies
 a theme overlay while retaining a draft. Use the [runtime export](PLATFORMS.md#runtime-only-dependency)

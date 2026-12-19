@@ -294,14 +294,17 @@ class UpdateKit {
       _key.bytes.length == 32 &&
           _additional.length <= 4 &&
           _additional.every((k) => k.bytes.length == 32) &&
-          parallelism >= 1 &&
+          (cohort == null || (cohort! >= 0 && cohort! < 100)),
+      'Invalid key or cohort',
+    );
+    _require(
+      parallelism >= 1 &&
           parallelism <= 8 &&
           cacheBytes >= 0 &&
           retries >= 0 &&
           retries <= 5 &&
-          (cohort == null || (cohort! >= 0 && cohort! < 100)) &&
           timeout > Duration.zero,
-      'Invalid key or cohort',
+      'Invalid parallelism, retry count, cache size or timeout',
     );
     _require(feed == null || github == null, 'Choose only one feed source');
     _require(
