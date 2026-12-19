@@ -124,7 +124,9 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                 }
                 "complete" -> {
                     if (!ready) reply.error("not_ready", "Download is incomplete", null)
-                    else play.completeUpdate()
+                    else if (call.argument<String>("version") != info.availableVersionCode().toString()) {
+                        reply.error("unavailable", "Downloaded version changed", null)
+                    } else play.completeUpdate()
                         .addOnSuccessListener { reply.success(true) }
                         .addOnFailureListener { reply.error("complete", it.message, null) }
                 }

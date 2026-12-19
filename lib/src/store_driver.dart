@@ -102,7 +102,10 @@ class StoreDriver extends PlatformDriver {
       return await channel.invokeMethod<bool>('open', {'id': _id}) ?? false;
     }
     if (offer.phase == 'ready') {
-      return await channel.invokeMethod<bool>('complete') ?? false;
+      return await channel.invokeMethod<bool>('complete', {
+            'version': offer.version,
+          }) ??
+          false;
     }
     final fullScreen = offer.resume || immediate || !offer.flexible;
     if (!offer.resume && fullScreen && !offer.immediate) {

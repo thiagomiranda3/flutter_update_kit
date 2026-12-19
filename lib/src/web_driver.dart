@@ -64,6 +64,10 @@ class BrowserUpdatePlugin extends PlatformDriver {
 
   @override
   Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    final latest = await check();
+    if (latest?.version != offer.version) {
+      throw StateError('Web deployment changed, check again');
+    }
     reload();
     return true;
   }

@@ -34,7 +34,14 @@ void main() {
       final offer = await driver.check();
       expect(offer?.version, '1.0.0+10');
       expect(reloaded, isFalse);
-      await driver.apply(offer!, immediate: false);
+      build = '11';
+      await expectLater(
+        driver.apply(offer!, immediate: false),
+        throwsStateError,
+      );
+      expect(reloaded, isFalse);
+      build = '10';
+      await driver.apply(offer, immediate: false);
       expect(reloaded, isTrue);
     },
   );

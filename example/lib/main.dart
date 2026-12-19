@@ -115,7 +115,7 @@ class _ConsoleState extends State<Console> {
     });
     try {
       if (apply) {
-        final accepted = await updates.apply();
+        final accepted = await updates.apply(expected: offer);
         if (!mounted) return;
         if (accepted && !live) version = offer!.version;
         if (accepted && live) {

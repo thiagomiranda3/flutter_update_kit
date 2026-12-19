@@ -134,7 +134,12 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
           generation != _generation) {
         return;
       }
+      if (_refresh || !identical(widget.updates.available, offer)) {
+        _refresh = true;
+        return;
+      }
       final accepted = await widget.updates.apply(
+        expected: offer,
         immediate: _required(offer) && offer.immediate,
       );
       if (!mounted || generation != _generation) return;
@@ -177,7 +182,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
           ExcludeFocus(excluding: visible && required, child: widget.child),
           if (visible) ...[
             ModalBarrier(
-              dismissible: !required,
+              dismissible: !required && !_busy,
               color: Colors.black54,
               onDismiss: () => setState(() => _dismissed = offer.version),
             ),
@@ -201,7 +206,9 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                       child: const Text('Later'),
                     ),
                   FilledButton(
-                    onPressed: _busy || pending ? null : () => _apply(offer),
+                    onPressed: _busy || (pending && _error == null)
+                        ? null
+                        : () => _apply(offer),
                     child: Text(
                       _error ?? (offer.phase == 'ready' ? 'Restart' : 'Update'),
                     ),

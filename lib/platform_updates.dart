@@ -59,8 +59,13 @@ class PlatformUpdates {
   ///
   /// On Google Play set [immediate] for a supported full-screen flow.
   /// Other stores handle their own presentation and restart policy.
-  Future<bool> apply({bool immediate = false}) {
+  /// Pass the exact [expected] offer shown to the user if consent or saving
+  /// can overlap a new check. A superseded offer requires fresh consent.
+  Future<bool> apply({bool immediate = false, PlatformOffer? expected}) {
     if (_disposed) return Future.error(StateError('Session closed'));
+    if (expected != null && !identical(expected, _offer)) {
+      return Future.error(StateError('Offer changed while awaiting approval'));
+    }
     if (_applying != null) return _applying!;
     final offer = _offer;
     if (_checking != null || offer == null) {

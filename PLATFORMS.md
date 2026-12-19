@@ -13,7 +13,10 @@ The default demo simulates consent without contacting a store. Add
 Always pass the version being built in `--dart-define=APP_VERSION=1.0.0+1`.
 The platform-specific checks below need a real, configured host. Use
 `PlatformUpdates.check()` for manual checks. Call `apply()` from a user
-action, and dispose the session at shutdown.
+action, and dispose the session at shutdown. Pass the exact object seen by
+the user as `expected` when saving or asking for confirmation asynchronously.
+If a newer check supersedes that object, present the current offer again.
+The built-in prompt handles this automatically.
 
 ## Android
 
@@ -26,7 +29,10 @@ Follow [Google's internal app sharing procedure](https://developer.android.com/g
 ```dart
 final offer = await updates.check();
 if (offer != null && await userAccepts(offer)) {
-  await updates.apply(immediate: offer.resume || offer.priority >= 5 && offer.immediate);
+  await updates.apply(
+    expected: offer,
+    immediate: offer.resume || offer.priority >= 5 && offer.immediate,
+  );
 }
 ```
 
@@ -81,7 +87,8 @@ and [Google Play policy](https://support.google.com/googleplay/android-developer
 Serve the generated Flutter output over HTTPS. Keep version.json, index.html
 and bootstrap scripts fresh and deploy assets atomically. Do not serve stale
 metadata through a service worker. The client checks relative to the HTML
-base URL with a unique query parameter. Only the current page is reloaded.
+base URL with a unique query parameter. A second metadata check after consent
+rejects a changed deployment before reloading the current page.
 For example, deploy 1.0.0+1, leave the tab open, deploy 1.0.0+2 and run
 a check. Verify one reload after approval and no offer after the new boot.
 

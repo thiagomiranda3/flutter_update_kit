@@ -94,6 +94,7 @@ void main() {
       await session.check();
       await session.apply();
       expect(calls.last.method, 'complete');
+      expect(calls.last.arguments, {'version': '42'});
       final next = session.progress.first;
       await messenger.handlePlatformMessage(
         channel.name,
@@ -150,6 +151,48 @@ void main() {
       await expectLater(s.apply(), throwsStateError);
     },
   );
+  test('approval refers to the exact checked offer', () async {
+    final driver = _Driver();
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    final original = (await session.check())!;
+    final fresh = (await session.check())!;
+    await expectLater(session.apply(expected: original), throwsStateError);
+    expect(driver.starts, 0);
+    expect(await session.apply(expected: fresh), isTrue);
+  });
+
+  testWidgets('a concurrent refresh during save requires a new tap', (
+    tester,
+  ) async {
+    final driver = _Driver();
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    var refresh = true;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            beforeApply: () async {
+              if (refresh) await session.check();
+              return true;
+            },
+            child: const Text('Workspace'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(driver.starts, 0);
+    refresh = false;
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(driver.starts, 1);
+  });
+
   test('store errors never look like a valid no-update response', () async {
     for (final response in [
       http.Response('busy', 503),
