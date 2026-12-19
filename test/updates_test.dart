@@ -539,6 +539,70 @@ void main() {
     );
   }
 
+  test(
+    'respect Retry-After on the feed and allow subsequent downloads',
+    () async {
+      await publish('2.1.0');
+      final watch = Stopwatch();
+      var calls = 0;
+      final limited = host(
+        client: MockClient((r) async {
+          if (++calls == 1) {
+            watch.start();
+            return http.Response('', 429, headers: {'Retry-After': '1'});
+          }
+          expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(990));
+          return http.Response.bytes(server[r.url.pathSegments.last]!, 200);
+        }),
+      );
+      await stage(limited);
+      expect(calls, 3);
+    },
+  );
+
+  test(
+    'long Retry-After fails fast and suppresses checks for that origin',
+    () async {
+      for (final value in [
+        HttpDate.format(DateTime.now().toUtc().add(const Duration(minutes: 5))),
+        '999999999999999999999999999999999999',
+      ]) {
+        var calls = 0;
+        final limited = host(
+          client: MockClient((r) async {
+            calls++;
+            return http.Response('', 503, headers: {'retry-after': value});
+          }),
+        );
+        for (var i = 0; i < 2; i++) {
+          await expectLater(
+            limited.check().timeout(const Duration(seconds: 2)),
+            throwsA(isA<HttpException>()),
+          );
+        }
+        expect(calls, 1);
+      }
+    },
+  );
+
+  test('cancel an advertised delay without sending another request', () async {
+    int calls = 0;
+    final limited = host(
+      client: MockClient((r) async {
+        calls++;
+        return http.Response('', 429, headers: {'retry-after': '25'});
+      }),
+    );
+    limited.events.listen((e) {
+      if (e.phase == Phase.retrying) limited.cancel();
+    });
+    await expectLater(
+      limited.check().timeout(const Duration(seconds: 2)),
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    expect(calls, 1);
+  });
+
   test('no retries for rejected bytes and cancelled retry timers', () async {
     await publish('2.1.0');
     server['main.evc'] = [0, 1, 2, 3, 4];

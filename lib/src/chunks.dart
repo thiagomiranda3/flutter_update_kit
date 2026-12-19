@@ -260,6 +260,9 @@ extension _ChunkTransfer on UpdateKit {
             throw const _RangeUnavailable();
           }
           return (bytes: inflated, transferred: c.frameSize!);
+        } on _TransientHttp {
+          // Do not turn a rate limit into an immediate full download.
+          rethrow;
         } on http.RequestAbortedException {
           rethrow;
         } on Exception {

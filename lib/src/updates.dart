@@ -96,6 +96,7 @@ class UpdateKit {
 
   /// Retry count, maximum parallel requests and persistent cache budget in bytes.
   final int retries, parallelism, cacheBytes;
+  final _cooldowns = <String, DateTime>{};
   final _requests = <Completer<void>>{};
 
   /// Maximum wait for network operations.
@@ -588,6 +589,10 @@ class UpdateKit {
     Future<void> Function(Map<String, String>)? onHeaders,
   }) async {
     if (_cancelled) throw http.RequestAbortedException(url);
+    final until = _cooldowns[url.origin];
+    if (until != null && until.isAfter(DateTime.now().toUtc())) {
+      throw _TransientHttp(429, url);
+    }
     final abort = Completer<void>();
     _requests.add(abort);
     try {
@@ -642,12 +647,19 @@ class UpdateKit {
         for (final e in response.headers.entries) e.key.toLowerCase(): e.value,
       };
       final code = response.statusCode;
-      if (code == 408 ||
+      final now = DateTime.now().toUtc();
+      final resume = _retryAfter(headers['retry-after'], now);
+      if (code == 429 ||
+          (code == 403 && github != null && resume != null) ||
+          code == 408 ||
           code == 502 ||
           code == 503 ||
           code == 504 ||
           code == 500) {
         await response.stream.listen(null).cancel();
+        if (resume != null && resume.isAfter(_cooldowns[url.origin] ?? now)) {
+          _cooldowns[url.origin] = resume;
+        }
         throw _TransientHttp(code, url);
       }
       if (offset != null &&

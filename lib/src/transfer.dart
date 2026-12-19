@@ -14,6 +14,24 @@ String? _validator(Map<String, String> headers) {
   }
 }
 
+// Keep server cooldowns independent of exponential backoff. A long wait
+// ends the operation instead of blocking the host or retrying too early.
+DateTime? _retryAfter(String? raw, DateTime now) {
+  if (raw == null || raw.length > 64) return null;
+  final value = raw.trim();
+  const horizon = Duration(days: 1);
+  if (RegExp(r'^[0-9]+$').hasMatch(value)) {
+    final seconds = int.tryParse(value) ?? horizon.inSeconds;
+    return now.add(Duration(seconds: min(seconds, horizon.inSeconds)));
+  }
+  try {
+    final parsed = HttpDate.parse(value);
+    return parsed.isAfter(now.add(horizon)) ? now.add(horizon) : parsed;
+  } on Object {
+    return null;
+  }
+}
+
 class _TransientHttp extends HttpException {
   _TransientHttp(int code, Uri uri) : super('HTTP $code', uri: uri);
 }
@@ -66,13 +84,26 @@ extension _Transfer on UpdateKit {
       } catch (error) {
         if (_cancelled || _closed) throw http.RequestAbortedException(url);
         if (attempt >= retries || !_temporary(error)) rethrow;
+        var delay = Duration(milliseconds: 250 << attempt);
+        if (error is _TransientHttp) {
+          final until = _cooldowns[error.uri!.origin];
+          if (until != null) {
+            final remaining = until.difference(DateTime.now().toUtc());
+            if (remaining > const Duration(seconds: 30)) rethrow;
+            if (remaining > delay) delay = remaining;
+          }
+        }
         _emit(Phase.retrying, error: error);
         final abort = _abort = Completer<void>();
-        await Future.any([
-          abort.future,
-          Future<void>.delayed(Duration(milliseconds: 250 << attempt)),
-        ]);
-        _abort = null;
+        final timer = Timer(delay + const Duration(milliseconds: 1), () {
+          if (!abort.isCompleted) abort.complete();
+        });
+        try {
+          await abort.future;
+        } finally {
+          timer.cancel();
+          _abort = null;
+        }
       }
     }
   }
