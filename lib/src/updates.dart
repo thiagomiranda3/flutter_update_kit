@@ -172,7 +172,7 @@ class UpdateKit {
        mirrors = List.unmodifiable(mirrors),
        feed =
            feed ??
-           github?._api ??
+           github?.api ??
            (throw ArgumentError('Choose an HTTPS feed or GitHub Releases')),
        _key = SimplePublicKey(
          base64Decode(publicKey),

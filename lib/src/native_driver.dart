@@ -41,6 +41,7 @@ PlatformDriver createDriver(
 
 /// Builds the signed installer adapter after native platform selection.
 InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
+  final github = config is GitHubDesktopFeed ? config.source : null;
   final path = config.previousInstaller;
   if (path != null && !p.isAbsolute(path)) {
     throw ArgumentError('Expected an absolute previous installer path');
@@ -66,7 +67,9 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         abi: 'installer-only',
         storage: Directory(config.directory),
         publicKey: config.publicKey,
-        feed: config.url,
+        feed: github == null ? config.url : null,
+        github: github,
+        accessToken: config.accessToken,
         cacheBytes: config.cacheBytes,
         zstdPath: config.zstdPath,
         mirrors: config.mirrors,

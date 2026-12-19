@@ -91,9 +91,41 @@ Only temporary transport failures use mirrors. An invalid signature stops
 the check. The live example accepts `PREVIOUS_INSTALLER` and
 `UPDATE_CACHE_BYTES` as additional Dart defines.
 
-For an authenticated feed or custom transport settings, create an
-`UpdateKit` for installers and dedicate it to one session. Supply your own
-free space and trust callbacks for this custom configuration.
+### GitHub Releases and authenticated feeds
+
+Use `GitHubDesktopFeed` with `PlatformUpdates` to select a release by tag on
+Windows or Linux. Provide a platform-specific signed JSON asset and a
+different application support directory for each app. Omit `accessToken`
+for public repositories.
+
+```dart
+final desktop = GitHubDesktopFeed(
+  source: GitHubReleases(
+    owner: 'OWNER',
+    repository: 'REPOSITORY',
+    manifest: 'stable-windows-x64.json',
+    maxPages: 3,
+  ),
+  app: 'my-app',
+  target: 'windows-x64',
+  directory: supportDirectory.path,
+  publicKey: embeddedPublicKey,
+  accessToken: obtainShortLivedReadToken,
+  prepareToQuit: saveWork,
+  quit: quitApp,
+);
+final updates = PlatformUpdates(version: installedVersion, desktop: desktop);
+```
+
+The kit calls the credential provider separately for each GitHub API
+request. It strips credentials on CDN redirects. A custom `DesktopFeed`
+can also take `accessToken` if its HTTPS origin serves files directly.
+Keep permanent credentials off devices and use only one authentication
+mechanism. Bearer credentials cannot be combined with mirrors or presigning.
+
+For a custom HTTP client, create an `UpdateKit` for installers and dedicate
+it to one session. Supply your own free space and trust callbacks for this
+custom configuration.
 
 ```dart
 final updates = PlatformUpdates.withDriver(

@@ -7,9 +7,11 @@ import 'src/native_driver.dart'
     if (dart.library.js_interop) 'src/web_driver.dart';
 import 'src/platform_contract.dart';
 
+export 'src/github_releases.dart' show GitHubReleases;
 export 'src/platform_contract.dart'
     show
         DesktopFeed,
+        GitHubDesktopFeed,
         DownloadControl,
         PausableDownload,
         PlatformDriver,

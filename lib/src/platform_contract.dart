@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:pub_semver/pub_semver.dart';
 
+import 'github_releases.dart';
 import 'response_body.dart';
 
 /// A release that the current installation can act on.
@@ -114,7 +115,7 @@ abstract class PlatformDriver {
 
 /// Configuration for signed Windows or Linux installer feeds.
 class DesktopFeed {
-  /// HTTPS URL of the signed manifest.
+  /// HTTPS URL of the signed manifest or release discovery endpoint.
   final Uri url;
 
   /// Base64 public Ed25519 verification key.
@@ -151,6 +152,10 @@ class DesktopFeed {
   /// Additional free space in bytes to preserve during download and handoff.
   final int reserveBytes;
 
+  /// Supplies a fresh, short-lived bearer credential per request. Restricted
+  /// to the configured origin and incompatible with mirrors and presigning.
+  final Future<String> Function()? accessToken;
+
   /// Optional private object gateway. Supply a temporary GET URL with
   /// only a query added, preserving origin and path. Incompatible with mirrors.
   final Future<Uri> Function(Uri object, Map<String, String> headers)? presign;
@@ -186,10 +191,39 @@ class DesktopFeed {
     this.reserveBytes = 0,
     this.mirrors = const [],
     this.presign,
+    this.accessToken,
     this.windowsThumbprint,
     this.recheckInstallers = true,
     this.verifyInstaller,
   });
+}
+
+/// Signed desktop installer feed resolved through GitHub Releases.
+/// Public repositories need no credential. Private repositories use
+/// [accessToken] on GitHub API requests and omit it from CDN requests.
+class GitHubDesktopFeed extends DesktopFeed {
+  /// Selects the repository, signed manifest filename and pagination limit.
+  final GitHubReleases source;
+
+  /// Pins the release source and the same trust and exit policy as [DesktopFeed].
+  GitHubDesktopFeed({
+    required this.source,
+    required super.publicKey,
+    required super.app,
+    required super.target,
+    required super.directory,
+    required super.prepareToQuit,
+    required super.quit,
+    super.channel,
+    super.accessToken,
+    super.previousInstaller,
+    super.zstdPath,
+    super.cacheBytes,
+    super.reserveBytes,
+    super.windowsThumbprint,
+    super.recheckInstallers,
+    super.verifyInstaller,
+  }) : super(url: source.api);
 }
 
 /// Normalizes App Store versions that omit patch or minor components.

@@ -17,7 +17,10 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
 import 'file_read.dart';
+import 'github_releases.dart';
 import 'response_body.dart';
+
+export 'github_releases.dart' show GitHubReleases;
 
 part 'local_files.dart';
 part 'manifest.dart';

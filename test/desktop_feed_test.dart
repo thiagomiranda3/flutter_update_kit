@@ -12,6 +12,126 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  for (final source in ['https', 'github', 'private']) {
+    test(
+      'desktop session downloads an authenticated installer ($source)',
+      () async {
+        final root = await Directory.systemTemp.createTemp('desktop-auth-');
+        addTearDown(() => root.delete(recursive: true));
+        final key = await Ed25519().newKeyPair();
+        final public = base64Encode((await key.extractPublicKey()).bytes);
+        final file = await File('${root.path}/demo.AppImage')
+            .writeAsBytes([4, 3, 2, 1]);
+        final wire = await Release(
+          app: 'demo',
+          target: 'linux-x64',
+          channel: 'stable',
+          version: '2.0.0',
+          installer: await Artifact.fromFile(file),
+        ).sign(key);
+        var issued = 0;
+        var prepared = 0;
+        Future<String> token() async => 'temporary-${++issued}';
+        Future<bool> prepare() async {
+          prepared++;
+          return false;
+        }
+
+        Future<void> quit() async => fail('Unexpected quit');
+        final desktop = source == 'https'
+            ? DesktopFeed(
+                url: Uri.https('private.invalid', '/feed.json'),
+                accessToken: token,
+                app: 'demo',
+                target: 'linux-x64',
+                directory: root.path,
+                publicKey: public,
+                prepareToQuit: prepare,
+                quit: quit,
+              )
+            : GitHubDesktopFeed(
+                source: GitHubReleases(
+                  owner: 'publisher',
+                  repository: 'application',
+                  manifest: 'feed.json',
+                ),
+                accessToken: source == 'private' ? token : null,
+                app: 'demo',
+                target: 'linux-x64',
+                directory: root.path,
+                publicKey: public,
+                prepareToQuit: prepare,
+                quit: quit,
+              );
+        final requests = <(String, String?, bool)>[];
+        final session = http.runWithClient(
+          () => PlatformUpdates.withDriver(
+            createInstallerDriver('1.0.0', desktop),
+          ),
+          () => MockClient((r) async {
+            requests.add((
+              r.url.host,
+              r.headers['authorization'],
+              r.followRedirects,
+            ));
+            if (r.url.path.endsWith('/releases')) {
+              return http.Response(
+                jsonEncode([
+                  {
+                    'draft': false,
+                    'prerelease': false,
+                    'tag_name': 'v2.0.0',
+                    'assets': [
+                      {'name': 'feed.json', 'id': 11, 'state': 'uploaded'},
+                      {'name': 'demo.AppImage', 'id': 12, 'state': 'uploaded'},
+                    ],
+                  },
+                ]),
+                200,
+              );
+            }
+            if (r.url.path.endsWith('feed.json') ||
+                r.url.path.endsWith('/11')) {
+              return http.Response(wire, 200);
+            }
+            if (r.url.path.endsWith('/12')) {
+              return http.Response(
+                '',
+                302,
+                headers: {
+                  'location':
+                      'https://release-assets.githubusercontent.com/file',
+                },
+              );
+            }
+            return http.Response.bytes(await file.readAsBytes(), 200);
+          }),
+        );
+        addTearDown(session.dispose);
+        final offer = (await session.check())!;
+        expect(offer.version, '2.0.0');
+        expect(await session.apply(expected: offer), isFalse);
+        expect(prepared, 1);
+        if (source == 'github') {
+          expect(issued, 0);
+          expect(requests.every((r) => r.$2 == null), isTrue);
+          expect(requests.last.$1, 'github.com');
+        } else {
+          final origin = source == 'private'
+              ? 'api.github.com'
+              : 'private.invalid';
+          expect(issued, source == 'private' ? 5 : 3);
+          expect(requests, [
+            for (var i = 1; i <= issued; i++)
+              (origin, 'Bearer temporary-$i', false),
+            if (source == 'private')
+              ('release-assets.githubusercontent.com', null, false),
+          ]);
+        }
+      },
+    );
+  }
+
   test(
     'a previous desktop installer seeds a verified cache across sessions',
     () async {

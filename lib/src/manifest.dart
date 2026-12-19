@@ -13,7 +13,7 @@ enum UpdateKind {
   sparkle,
 }
 
-final _filename = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,179}$');
+final _filename = releaseFilename;
 final _digest = RegExp(r'^[a-f0-9]{64}$');
 const _manifestLimit = Release.maxManifestBytes;
 const _moduleLimit = 32 * 1024 * 1024;

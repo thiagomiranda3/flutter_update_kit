@@ -2,30 +2,7 @@
 // GitHub metadata never supplies hostnames, commands or keys to the client.
 part of 'core.dart';
 
-/// Release tag source for a public or private GitHub repository.
-class GitHubReleases {
-  /// Account name, repository name and signed JSON asset basename.
-  final String owner, repository, manifest;
-
-  /// Maximum 30-entry pages to scan, from one (the default) to ten.
-  final int maxPages;
-
-  /// Validates the repository components and manifest filename.
-  GitHubReleases({
-    required this.owner,
-    required this.repository,
-    required this.manifest,
-    this.maxPages = 1,
-  }) {
-    _require(maxPages >= 1 && maxPages <= 10, 'Invalid GitHub page limit');
-    for (final part in [owner, repository, manifest]) {
-      _require(_filename.hasMatch(part), 'Invalid GitHub name');
-    }
-    _require(manifest.endsWith('.json'), 'Expected a JSON manifest asset');
-  }
-
-  Uri get _api =>
-      Uri.https('api.github.com', '/repos/$owner/$repository/releases');
+extension _GitHubSource on GitHubReleases {
   Uri _asset(String tag) => Uri.https(
     'github.com',
     '/$owner/$repository/releases/download/$tag/$manifest',
@@ -120,8 +97,8 @@ extension _ReleaseFeed on UpdateKit {
     ({Uri url, String version, Map<String, Uri> assets})? best;
     for (var page = 1; page <= source.maxPages; page++) {
       final address = page == 1
-          ? source._api
-          : source._api.replace(
+          ? source.api
+          : source.api.replace(
               queryParameters: {'page': '$page', 'per_page': '30'},
             );
       final body = await _readRemote(address, 4 * 1024 * 1024);
