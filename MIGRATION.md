@@ -251,8 +251,9 @@ Pass `includeSharedChunks: true` to both calls to include the chunk cache
 shared by channels and ABIs for this app and target. Coordinate that cleanup
 across app processes. The next transfer may need to start over.
 
-To enable optional compression, configure zstdPath with an absolute trusted
-Zstandard executable on publisher and client. Publish the generated .zst
+To enable optional compression, configure `zstdPath` with an absolute trusted
+Zstandard executable on the publisher and on `DesktopFeed` or `UpdateKit`.
+Cancellation stops active decoders and skips full-file fallback. Publish the generated .zst
 sidecar alongside the original installer. Signed frame hashes are checked
 before decompression. Decoding has a memory limit, size limit and timeout.
 A client without the tool can use the original file. Keep the executable

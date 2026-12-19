@@ -45,6 +45,11 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
   if (path != null && !p.isAbsolute(path)) {
     throw ArgumentError('Expected an absolute previous installer path');
   }
+  if (config.zstdPath case final executable?) {
+    if (!p.isAbsolute(executable)) {
+      throw ArgumentError('Expected an absolute Zstandard path');
+    }
+  }
   if (config.windowsThumbprint case final thumbprint?) {
     if (!config.target.startsWith('windows-') ||
         !RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(thumbprint)) {
@@ -63,6 +68,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         publicKey: config.publicKey,
         feed: config.url,
         cacheBytes: config.cacheBytes,
+        zstdPath: config.zstdPath,
         mirrors: config.mirrors,
         presign: config.presign,
         freeBytes: availableBytes,

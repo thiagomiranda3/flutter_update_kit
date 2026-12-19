@@ -309,7 +309,7 @@ extension _ChunkTransfer on UpdateKit {
           if (sha256.convert(frame).toString() != c.frameDigest) {
             throw const _RangeUnavailable();
           }
-          final inflated = await _zstd(zstdPath!, frame, decompressTo: c.size);
+          final inflated = await _inflate(frame, c.size);
           if (sha256.convert(inflated).toString() != c.digest) {
             throw const _RangeUnavailable();
           }

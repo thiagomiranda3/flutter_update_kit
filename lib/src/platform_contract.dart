@@ -130,6 +130,9 @@ class DesktopFeed {
   /// Only matching blocks contribute to a signed transfer.
   final String? previousInstaller;
 
+  /// Optional trusted, absolute local Zstandard executable for signed frames.
+  final String? zstdPath;
+
   /// Disk budget for verified FastCDC chunks across upgrades. Zero disables it.
   final int cacheBytes;
 
@@ -166,6 +169,7 @@ class DesktopFeed {
     required this.quit,
     this.channel = 'stable',
     this.previousInstaller,
+    this.zstdPath,
     this.cacheBytes = 0,
     this.reserveBytes = 0,
     this.mirrors = const [],

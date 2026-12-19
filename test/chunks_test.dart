@@ -204,6 +204,82 @@ void main() {
     expect(await source.readAsString(), 'bytes');
   });
 
+  test(
+    'cancel a stalled decoder before fallback and await child exit',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('kit-decoder-');
+      addTearDown(() => dir.delete(recursive: true));
+      final decoder = await File(
+        '${dir.path}/decoder',
+      ).writeAsString('#!/bin/sh\ntouch "\$0.started"\nexec /bin/sleep 30\n');
+      expect(
+        (await Process.run('/bin/chmod', ['700', decoder.path])).exitCode,
+        0,
+      );
+      final marker = File('${decoder.path}.started');
+      final key = await Ed25519().newKeyPair();
+      final data = Uint8List(100000);
+      final frame = Uint8List(10);
+      final digest = sha256.convert(data).toString();
+      final asset = Artifact(
+        'app.exe',
+        data.length,
+        digest,
+        chunks: [
+          ContentChunk(
+            data.length,
+            digest,
+            frame.length,
+            sha256.convert(frame).toString(),
+          ),
+        ],
+      );
+      final envelope = await Release(
+        app: 'demo',
+        channel: 'stable',
+        target: 'windows-x64',
+        version: '1.0.1',
+        installer: asset,
+      ).sign(key);
+      final requests = <String>[];
+      final kit = UpdateKit(
+        app: 'demo',
+        channel: 'stable',
+        target: 'windows-x64',
+        current: '1.0.0',
+        abi: 'v1',
+        storage: dir,
+        publicKey: base64Encode((await key.extractPublicKey()).bytes),
+        client: MockClient((r) async {
+          requests.add(r.url.path);
+          if (r.url.path.endsWith('.json')) return http.Response(envelope, 200);
+          return http.Response.bytes(
+            frame,
+            206,
+            headers: {'content-range': 'bytes 0-9/10'},
+          );
+        }),
+        feed: Uri.https('host.example', '/feed.json'),
+        zstdPath: decoder.absolute.path,
+      );
+      addTearDown(kit.dispose);
+      final done = expectLater(
+        kit.download((await kit.check())!),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      for (int i = 0; i < 500 && !await marker.exists(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(await marker.exists(), isTrue);
+      kit.cancel();
+      await done.timeout(const Duration(seconds: 5));
+      expect(kit.lastEvent?.phase, Phase.cancelled);
+      expect(requests, ['/feed.json', '/app.exe.zst']);
+      expect(await kit.pendingInstaller(), isNull);
+    },
+    skip: Platform.isWindows,
+  );
+
   final zstd = Platform.environment['KIT_TEST_ZSTD'];
   test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {
     final dir = await Directory.systemTemp.createTemp();

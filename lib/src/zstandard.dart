@@ -6,6 +6,7 @@ Future<Uint8List> _zstd(
   String executable,
   Uint8List input, {
   int? decompressTo,
+  Future<void>? cancel,
 }) async {
   _require(p.isAbsolute(executable), 'Use a trusted absolute zstd path');
   final child = await Process.start(executable, [
@@ -15,13 +16,20 @@ Future<Uint8List> _zstd(
   ]);
   final limit = decompressTo ?? ContentChunk.maximum + 65536;
   final builder = BytesBuilder(copy: false);
-  final timer = Timer(const Duration(seconds: 20), () => child.kill());
+  var finished = false;
+  final exit = child.exitCode.whenComplete(() => finished = true);
+  void stop() {
+    if (!finished) child.kill(ProcessSignal.sigkill);
+  }
+
+  if (cancel != null) unawaited(cancel.then((_) => stop()));
+  final timer = Timer(const Duration(seconds: 20), stop);
   try {
     await Future.wait<void>([
       child.stderr.drain<void>(),
       child.stdout.forEach((bytes) {
         if (builder.length + bytes.length > limit) {
-          child.kill();
+          stop();
           throw const FormatException('Oversized Zstandard output');
         }
         builder.add(bytes);
@@ -32,14 +40,36 @@ Future<Uint8List> _zstd(
       }(),
     ]);
     _require(
-      await child.exitCode == 0 &&
+      await exit == 0 &&
           (decompressTo == null || builder.length == decompressTo),
       'Invalid Zstandard frame',
     );
     return builder.takeBytes();
   } finally {
     timer.cancel();
-    child.kill();
+    stop();
+    await exit;
+  }
+}
+
+extension _FrameDecoder on UpdateKit {
+  Future<Uint8List> _inflate(Uint8List frame, int size) async {
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+    final abort = Completer<void>();
+    _requests.add(abort);
+    try {
+      return await _zstd(
+        zstdPath!,
+        frame,
+        decompressTo: size,
+        cancel: abort.future,
+      );
+    } catch (_) {
+      if (abort.isCompleted) throw http.RequestAbortedException(feed);
+      rethrow;
+    } finally {
+      _requests.remove(abort);
+    }
   }
 }
 

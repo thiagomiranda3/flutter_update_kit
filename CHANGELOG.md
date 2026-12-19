@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Expose Zstandard decoding on `DesktopFeed`, stop decoders on cancellation
+  and clean failed publisher sidecars without replacing existing files.
+
 * Preview whole-app rollback with `--check-rollback` or `previewRollback`.
   Retain the selected profile on transient installation reads. Clean up
   unused migration copies after a failed trial journal write.

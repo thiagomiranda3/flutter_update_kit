@@ -84,17 +84,26 @@ void main() {
       ]);
     },
   );
-  test('a relative desktop seed cannot depend on the working directory', () {
-    final config = DesktopFeed(
-      app: 'demo',
-      target: 'windows-x64',
-      publicKey: '',
-      directory: 'example',
-      url: Uri.https('updates.invalid', '/feed.json'),
-      previousInstaller: 'previous.exe',
-      prepareToQuit: () async => false,
-      quit: () async {},
+  for (final decoder in [false, true]) {
+    test(
+      'relative desktop paths cannot depend on the working directory (decoder=$decoder)',
+      () {
+        final config = DesktopFeed(
+          app: 'demo',
+          target: 'windows-x64',
+          publicKey: '',
+          directory: 'example',
+          url: Uri.https('updates.invalid', '/feed.json'),
+          previousInstaller: decoder ? null : 'previous.exe',
+          zstdPath: decoder ? 'zstd' : null,
+          prepareToQuit: () async => false,
+          quit: () async {},
+        );
+        expect(
+          () => createInstallerDriver('1.0.0', config),
+          throwsArgumentError,
+        );
+      },
     );
-    expect(() => createInstallerDriver('1.0.0', config), throwsArgumentError);
-  });
+  }
 }
