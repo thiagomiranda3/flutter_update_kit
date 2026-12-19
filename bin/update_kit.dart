@@ -3,12 +3,29 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/aot_patch.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'aot-patch') {
+    if (args.length != 5 || stdin.hasTerminal) {
+      throw ArgumentError('aot-patch BASE.app NEXT.app SEQUENCE OUT < seed');
+    }
+    final seed = await stdin.transform(utf8.decoder).join();
+    final patch = await buildMacAotPatch(
+      installed: Directory(args[1]),
+      updated: Directory(args[2]),
+      sequence: int.parse(args[3]),
+      signer: await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim())),
+    );
+    final file = await File(args[4]).create(exclusive: true);
+    await file.writeAsBytes(patch, flush: true);
+    stdout.writeln('Signed AOT patch (${patch.length} bytes)');
+    return;
+  }
   if (args.length == 3 && args.first == "bind") {
     stdout.write(generateBinding(await File(args[1]).readAsString(), args[2]));
     return;
