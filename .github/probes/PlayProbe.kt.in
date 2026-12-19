@@ -21,6 +21,8 @@ object PlayProbe {
                     play.setUpdatePriority(3)
                     play.setClientVersionStalenessDays(5)
                 }
+                "replace" -> play.setUpdateAvailable(43, AppUpdateType.IMMEDIATE)
+                "immediate" -> return@setMethodCallHandler reply.success(play.isImmediateFlowVisible)
                 "visible" -> return@setMethodCallHandler reply.success(play.isConfirmationDialogVisible)
                 "accept" -> play.userAcceptsUpdate()
                 "progress" -> {
@@ -28,6 +30,7 @@ object PlayProbe {
                     play.setTotalBytesToDownload(1000L)
                     play.setBytesDownloaded(400L)
                 }
+                "cancel" -> play.userCancelsDownload()
                 "finish" -> play.downloadCompletes()
                 "installing" -> return@setMethodCallHandler reply.success(play.isInstallSplashScreenVisible)
                 "installed" -> play.installCompletes()

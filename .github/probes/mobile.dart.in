@@ -70,12 +70,81 @@ void main() {
   });
 
   if (Platform.isAndroid) {
+    const probe = MethodChannel('kit_probe/play');
+    const deadline = Duration(seconds: 15);
+
+    Future<void> accept(Future<bool> applying, String visible) async {
+      final accepted = applying.timeout(deadline);
+      // Handle a failed dispatch even while polling the test double.
+      accepted.ignore();
+      for (var i = 0; i < 100; i++) {
+        if (await probe.invokeMethod<bool>(visible) == true) break;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(await probe.invokeMethod<bool>(visible), isTrue);
+      await probe.invokeMethod<void>('accept');
+      expect(await accepted, isTrue);
+    }
+
+    testWidgets(
+      'Play refuses a replaced offer and opens only the current mode',
+      (tester) async {
+        await tester.pumpWidget(const SizedBox());
+        await probe.invokeMethod<void>('offer');
+        final updates = PlatformUpdates(version: '1.0.0');
+        addTearDown(updates.dispose);
+        final old = (await updates.check())!;
+        await probe.invokeMethod<void>('replace');
+        await expectLater(
+          updates.apply(expected: old).timeout(deadline),
+          throwsA(
+            isA<PlatformException>().having(
+              (e) => e.code,
+              'code',
+              'unavailable',
+            ),
+          ),
+        );
+        expect(await probe.invokeMethod<bool>('visible'), isFalse);
+        expect(await probe.invokeMethod<bool>('immediate'), isFalse);
+        final replacement = (await updates.check())!;
+        expect(replacement.version, '43');
+        expect(replacement.flexible, isFalse);
+        expect(replacement.immediate, isTrue);
+        await accept(
+          updates.apply(expected: replacement, immediate: true),
+          'immediate',
+        );
+        expect(await probe.invokeMethod<bool>('visible'), isFalse);
+      },
+    );
+
+    testWidgets('Play cancellation can be retried after checking again', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      await probe.invokeMethod<void>('offer');
+      final updates = PlatformUpdates(version: '1.0.0');
+      addTearDown(updates.dispose);
+      final offer = (await updates.check())!;
+      await accept(updates.apply(expected: offer), 'visible');
+      await probe.invokeMethod<void>('progress');
+      final cancelled = updates.progress.firstWhere(
+        (e) => e.phase == 'cancelled',
+      );
+      await probe.invokeMethod<void>('cancel');
+      await cancelled.timeout(deadline);
+      final retry = (await updates.check())!;
+      expect(retry.version, offer.version);
+      expect(retry.downloadFraction, isNull);
+      await expectLater(updates.apply(expected: offer), throwsStateError);
+      await accept(updates.apply(expected: retry), 'visible');
+    });
+
     testWidgets('Play flexible update through the Kotlin adapter', (
       tester,
     ) async {
       await tester.pumpWidget(const SizedBox());
-      const probe = MethodChannel('kit_probe/play');
-      const deadline = Duration(seconds: 15);
       await probe.invokeMethod<void>('offer');
       final updates = PlatformUpdates(version: '1.0.0');
       addTearDown(updates.dispose);
@@ -86,16 +155,7 @@ void main() {
       expect(offer.stalenessDays, 5);
       expect(offer.priority, 3);
 
-      final accepted = updates.apply(expected: offer).timeout(deadline);
-      // Handle a failed dispatch even while polling the test double.
-      accepted.ignore();
-      for (var i = 0; i < 100; i++) {
-        if (await probe.invokeMethod<bool>('visible') == true) break;
-        await Future<void>.delayed(const Duration(milliseconds: 50));
-      }
-      expect(await probe.invokeMethod<bool>('visible'), isTrue);
-      await probe.invokeMethod<void>('accept');
-      expect(await accepted, isTrue);
+      await accept(updates.apply(expected: offer), 'visible');
       final progress = updates.progress.firstWhere(
         (event) => event.phase == 'downloading' && event.bytes == 400,
       );
