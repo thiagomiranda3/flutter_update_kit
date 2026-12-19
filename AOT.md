@@ -201,6 +201,28 @@ restored 1.0.0 with its original draft. The test read the newer edit from
 the preserved profile after rollback. Both jobs used disposable publisher
 keys and simulated HTTP, without exercising production OS signing.
 
+### Run the Getman desktop pilot
+
+Run **Getman desktop recovery** in GitHub Actions to build the pinned
+[Getman dev revision](https://github.com/thiagomiranda3/Getman/commit/96a011165726eab76263db1ac507744e0a6348a6)
+on Windows and Linux. It also runs when the workflow or its Getman
+entry point changes on main. The two jobs use disposable checkout
+directories, keys and application profiles. No artifact is published.
+
+1. Build the original version parser and a second Dart image that accepts
+   a leading v. Keep all native libraries and assets from the first build.
+2. Exercise a missing patch with an inert fallback, then stage the signed
+   code image twice. The second attempt allows no additional copy space.
+3. Open Getman and persist a collection request and an independent draft.
+   Confirm the patched program only after both values have migrated.
+4. Edit both records on the next launch, force exit 17 after readiness,
+   then verify the original data in the restored app and the newer edits
+   in the preserved profile. The test uses an isolated direct inspection
+   of the newer tree after the supervised rollback.
+
+The pilot uses a simulated feed and an instrumented entry point. It
+neither updates an installed Getman nor changes its distribution feed.
+
 ### Measure staged runner memory
 
 The worker writes 256 KiB at a time into a private copy. It retains up to

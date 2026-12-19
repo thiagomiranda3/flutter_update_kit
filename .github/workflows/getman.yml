@@ -1,0 +1,98 @@
+name: Getman desktop recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/probes/getman.dart.in
+      - .github/workflows/getman.yml
+permissions:
+  contents: read
+jobs:
+  pilot:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux
+          - os: windows-latest
+            target: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+          path: kit
+      - name: Check out a fixed public Getman dev revision
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: thiagomiranda3/Getman
+          ref: 96a011165726eab76263db1ac507744e0a6348a6
+          persist-credentials: false
+          path: getman
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        with:
+          sdk: '3.14.0'
+      - name: Install Linux dependencies
+        if: matrix.target == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgtk-3-dev clang cmake pkg-config libmpv-dev mpv xvfb xauth libgl1-mesa-dri dbus-daemon
+      - name: Prepare the kit with its pinned SDK
+        working-directory: kit
+        run: |
+          dart pub global activate fvm 4.3.2
+          dart pub global run fvm:main install
+          dart pub global run fvm:main flutter pub get
+      - name: Build original and changed Getman code in an isolated checkout
+        working-directory: getman
+        run: |
+          set -euo pipefail
+          cp ../kit/.github/probes/getman.dart.in lib/runner_probe_io.dart
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("pubspec.yaml")
+          text = path.read_text()
+          start = text.index("  flutter_update_kit:\n")
+          end = text.index("  get_it:", start)
+          path.write_text(text[:start] + "  flutter_update_kit:\n    path: ../kit\n" + text[end:])
+          PY
+          if [[ "$TARGET" == linux ]]; then
+            bundle=build/linux/x64/release/bundle
+            image=lib/libapp.so
+          else
+            export CL=/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+            bundle=build/windows/x64/runner/Release
+            image=data/app.so
+          fi
+          dart pub global run fvm:main flutter pub get
+          dart pub global run fvm:main dart analyze --fatal-infos lib/runner_probe_io.dart
+          dart pub global run fvm:main flutter build "$TARGET" --release --no-pub --target lib/runner_probe_io.dart
+          mkdir -p ../kit/build
+          cp -R "$bundle" ../kit/build/probe-base
+          cp -R "$bundle" ../kit/build/probe-next
+          python - <<'PY'
+          from pathlib import Path
+          path = Path("lib/features/updates/presentation/update_decision.dart")
+          source = path.read_text()
+          old = "final parts = v.split('.');"
+          assert source.count(old) == 1
+          path.write_text(source.replace(old, "final parts = v.replaceFirst(RegExp(r'^v'), '').split('.');"))
+          PY
+          dart pub global run fvm:main flutter build "$TARGET" --release --no-pub --target lib/runner_probe_io.dart
+          cp "$bundle/$image" "../kit/build/probe-next/$image"
+      - name: Verify patch delivery, saved request, independent draft and rollback
+        working-directory: kit
+        run: |
+          display=()
+          if [[ "$TARGET" == linux ]]; then display=(dbus-run-session -- xvfb-run -a); fi
+          "${display[@]}" dart pub global run fvm:main dart run .github/probes/runner.dart --getman

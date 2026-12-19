@@ -1,0 +1,109 @@
+// Disposable CI entry point for Getman dev. Use only with the kit runner
+// probe and its per-test profile. No store or production update feed.
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_update_kit/supervisor.dart';
+import 'package:getman/core/di/injection_container.dart' as di;
+import 'package:getman/core/navigation/app_messenger.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_bloc.dart';
+import 'package:getman/features/collections/presentation/bloc/collections_event.dart';
+import 'package:getman/features/home/presentation/widgets/exit_flush_guard.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_bloc.dart';
+import 'package:getman/features/tabs/presentation/bloc/tabs_event.dart';
+import 'package:getman/features/updates/presentation/update_decision.dart';
+import 'package:getman/main.dart' as app;
+import 'package:google_fonts/google_fonts.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+  try {
+    final action = Platform.environment['KIT_PROFILE_ACTION'];
+    final profile = Directory(Platform.environment['UPDATE_PROFILE']!);
+    if (!File('${profile.path}/request').existsSync()) {
+      throw StateError('Expected a disposable profile');
+    }
+    // The second AOT build understands a prefixed version.
+    final modern = isNewerVersion('v2.0.0', '1.0.0');
+    final (from, to) = switch ((action, modern)) {
+      ('seed', false) => ('', 'original'),
+      ('migrate', true) => ('original', 'migrated'),
+      ('fail', true) => ('migrated', 'edited'),
+      ('fail', false) => ('original', ''),
+      ('inspect', true) => ('edited', ''),
+      _ => throw StateError('Unexpected action or Dart revision'),
+    };
+    final initial = await di.initSettings(
+      storageDirectoryOverride: profile.path,
+    );
+    final settings = initial.copyWith(checkForUpdatesOnStartup: false);
+    await di.initServices(settings);
+    runApp(app.MyApp(initialSettings: settings));
+    await WidgetsBinding.instance.endOfFrame;
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    final context = appMessengerKey.currentContext!;
+    if (!context.mounted) throw StateError('Getman did not mount');
+    final tabs = context.read<TabsBloc>();
+    final tree = context.read<CollectionsBloc>();
+    final guard = context.findAncestorWidgetOfExactType<ExitFlushGuard>()!;
+    if (tree.state.isLoading) {
+      await tree.stream.firstWhere((s) => !s.isLoading);
+    }
+    if (tabs.state.isLoading || tabs.state.activeTab == null) {
+      await tabs.stream.firstWhere((s) => !s.isLoading && s.activeTab != null);
+    }
+    final tab = tabs.state.activeTab!;
+    const id = 'runner-migration';
+    const url = 'https://updates.invalid/getman';
+    if (from.isNotEmpty) {
+      final stored = tree.state.configById[id];
+      if (stored?.url != '$url/saved' ||
+          stored?.body != 'saved-$from' ||
+          tab.config.url != '$url/draft' ||
+          tab.config.body != 'draft-$from') {
+        throw StateError('Missing saved request or draft during $action');
+      }
+    }
+    if (to.isNotEmpty) {
+      final stored = tab.config.copyWith(url: '$url/saved', body: 'saved-$to');
+      tree.add(
+        from.isEmpty
+            ? SaveRequestToCollection('Pilot', stored, id: id)
+            : UpdateNodeRequest(id, stored),
+      );
+      await tree.stream.firstWhere(
+        (s) => s.configById[id]?.body == stored.body,
+      );
+      final draft = tab.config.copyWith(url: '$url/draft', body: 'draft-$to');
+      tabs.add(UpdateTab(tab.copyWith(config: draft)));
+      await tabs.stream.firstWhere(
+        (s) => s.activeTab?.config.body == draft.body,
+      );
+    }
+    await tree.flushPendingSaves();
+    await tabs.flushPendingSaves();
+    await guard.flushStorage!();
+    runApp(const SizedBox.shrink());
+    await WidgetsBinding.instance.endOfFrame;
+    await di.reset();
+    if (action == 'fail' && !modern) {
+      await File('${profile.path}/recovered')
+          .writeAsString('1.0.0', flush: true);
+    } else if (modern && to.isNotEmpty) {
+      await File('${profile.path}/request').writeAsString(
+        action == 'migrate' ? 'draft-v2' : 'new-edit',
+        flush: true,
+      );
+    }
+    stdout.writeln('Getman verified $action, read $from and wrote $to');
+    await stdout.flush();
+    await reportHealthy();
+    if (action == 'fail' && modern) exit(17);
+    exit(action == 'seed' || action == 'inspect' ? 42 : 0);
+  } on Object catch (error, stack) {
+    stderr.writeln('$error\n$stack');
+    exit(1);
+  }
+}

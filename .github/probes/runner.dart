@@ -14,14 +14,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  final getman = args.length == 1 && args.single == '--getman';
+  if (args.isNotEmpty && !getman) throw ArgumentError('Unexpected probe');
   final base = Directory('build/probe-base').absolute;
   final next = Directory('build/probe-next').absolute;
   final target = Platform.operatingSystem;
-  final entry = Platform.isWindows
-      ? 'update_kit_example.exe'
-      : 'update_kit_example';
-  const app = 'probe';
+  final binary = getman ? 'getman' : 'update_kit_example';
+  final entry = Platform.isWindows ? '$binary.exe' : binary;
+  final app = getman ? 'getman-pilot' : 'probe';
   final key = await Ed25519().newKeyPair();
   final signature = await signBundle(base, app, '1.0.0', entry, key);
   final patch = await buildRunnerPatch(
@@ -157,28 +158,41 @@ Future<void> main() async {
     throw StateError('Retry created a duplicate runner');
   }
   stdout.writeln('$target verified the reusable runner without another copy');
-  final process = await Process.start(
-    p.join(staged.root.path, entry),
-    const [],
-    workingDirectory: staged.root.path,
-    mode: ProcessStartMode.inheritStdio,
-  );
-  final result = await process.exitCode.timeout(
-    const Duration(seconds: 45),
-    onTimeout: () {
-      process.kill();
-      throw StateError('Runner did not render a frame');
-    },
-  );
-  if (result != 42) throw StateError('Unexpected runner exit $result');
-  stdout.writeln(
-    '$target rendered the reconstructed AOT, ${patch.length} patch bytes',
-  );
-
   await profiles.original.create(recursive: true);
   final original = await File(p.join(profiles.original.path, 'request'))
       .writeAsString('draft', flush: true);
   final installed = BundleSlot(base, '1.0.0', signature);
+  Future<void> render(
+    BundleSlot slot, [
+    String? action,
+    Directory? profile,
+  ]) async {
+    await supervisor.verifySlot(slot);
+    final process = await Process.start(
+      p.join(slot.root.path, entry),
+      const [],
+      workingDirectory: slot.root.path,
+      environment: {
+        'KIT_PROFILE_ACTION': ?action,
+        'UPDATE_PROFILE': ?profile?.path,
+      },
+      mode: ProcessStartMode.inheritStdio,
+    );
+    final result = await process.exitCode.timeout(
+      const Duration(seconds: 45),
+      onTimeout: () {
+        process.kill();
+        throw StateError('Runner did not render a frame');
+      },
+    );
+    if (result != 42) throw StateError('Unexpected runner exit $result');
+  }
+
+  if (getman) {
+    await render(installed, 'seed', profiles.original);
+  } else {
+    await render(staged);
+  }
   Future<LaunchResult> launch(String action) => supervisor.run(
     installed,
     staged,
@@ -190,6 +204,9 @@ Future<void> main() async {
       accepted.version != '2.0.0') {
     throw StateError('Reconstructed Flutter runner did not confirm');
   }
+  stdout.writeln(
+    '$target rendered the reconstructed AOT, ${patch.length} patch bytes',
+  );
   final journal = jsonDecode(await supervisor.journal.readAsString());
   final saved = File(p.join(profiles.root.path, journal['profile'], 'request'));
   if (await saved.readAsString() != 'draft-v2' ||
@@ -209,6 +226,12 @@ Future<void> main() async {
       await original.readAsString() != 'draft' ||
       await saved.readAsString() != 'new-edit') {
     throw StateError('Flutter recovery lost the original or newer edit');
+  }
+  if (getman) {
+    await render(staged, 'inspect', saved.parent);
+    stdout.writeln(
+      '$target restored Getman and verified both saved requests and drafts',
+    );
   }
   stdout.writeln(
     '$target confirmed Flutter migration, recovered after exit 17 and retained both profiles',
