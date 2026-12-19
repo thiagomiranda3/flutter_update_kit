@@ -70,6 +70,10 @@ The Getman reference app lives on its dev branch.
 - [x] Choose an authenticated App.framework before starting the stock engine.
 - [x] Test a failed trial, retry with a higher sequence, health confirmation,
   offline restart and corruption recovery in a sandboxed Getman dev build.
+- [ ] Compare shifted-block and binary delta algorithms against the version
+  parser experiment. Pick a full download if the compressed delta costs more.
+- [ ] Investigate the macOS sandbox extension warning for temporary app paths
+  without changing entitlements or disabling quarantine.
 - [ ] Benchmark cold start, peak memory, disk pressure and patch size with
   code layout changes. Bound download size before entering the method channel.
 - [ ] Validate Developer ID, notarization and library validation on clean Macs.
@@ -83,6 +87,19 @@ The Getman reference app lives on its dev branch.
 - [ ] Review trust boundaries, document maintenance, sign and publish a stable release.
 
 ## Verification notes
+
+- Getman dev code push on Flutter 3.50.3 used one universal macOS host across
+  eight launches. Its version parser identified revisions 301, 302 and 303.
+  The pilot rejected altered signatures, payloads and a replay. It recovered
+  the original tab after early exits and a damaged confirmed patch. The
+  executable, engine and embedded App hashes stayed fixed. The final strict
+  codesign check passed. macOS reported a sandbox extension warning for the
+  host under the temporary directory. This was an ad hoc local test.
+- A constant-only change produced a 543,340-byte patch in an earlier probe.
+  Changing the actual Dart parser produced patches of 13,950,857 and
+  13,953,240 bytes against a 30,651,504-byte embedded App binary. These
+  figures compare transfer bytes to uncompressed AOT only. Compare against
+  compressed full downloads before choosing a production strategy.
 
 - Local macOS validation used isolated Getman builds on dev. The launcher
   rejected a crash after readiness and the normal quit path installed a
