@@ -60,6 +60,7 @@ Future<void> main(List<String> args) async {
         continue;
       }
       final name = parts.join('/');
+      if (name.startsWith('android/src/test/')) continue;
       if (excluded.contains(name)) continue;
       if (folder != 'lib' &&
           !RegExp(r'\.(swift|podspec|kts|xml|kt)$').hasMatch(name)) {

@@ -23,7 +23,7 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
     private var manager: AppUpdateManager? = null
     private var binding: ActivityPluginBinding? = null
     private var channel: MethodChannel? = null
-    private var pending: MethodChannel.Result? = null
+    private val requests = PlayRequests<MethodChannel.Result>()
     private val requestCode = 0x5521
     private val listener = InstallStateUpdatedListener { state ->
         channel?.invokeMethod("progress", mapOf(
@@ -65,25 +65,22 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
         newBinding.addActivityResultListener(this)
     }
 
-    override fun onDetachedFromActivityForConfigChanges() {
+    private fun detach(rotating: Boolean) {
         binding?.removeActivityResultListener(this)
         binding = null
+        requests.detach(rotating)?.error("detached", "Activity closed during update", null)
     }
+
+    override fun onDetachedFromActivityForConfigChanges() = detach(true)
 
     override fun onReattachedToActivityForConfigChanges(newBinding: ActivityPluginBinding) =
         onAttachedToActivity(newBinding)
 
-    override fun onDetachedFromActivity() {
-        onDetachedFromActivityForConfigChanges()
-        val reply = pending
-        pending = null
-        reply?.error("detached", "Activity closed during update", null)
-    }
+    override fun onDetachedFromActivity() = detach(false)
 
     override fun onActivityResult(request: Int, code: Int, data: Intent?): Boolean {
         if (request != requestCode) return false
-        val reply = pending ?: return false
-        pending = null
+        val reply = requests.activityResult() ?: return false
         when (code) {
             Activity.RESULT_OK -> reply.success(true)
             Activity.RESULT_CANCELED -> reply.success(false)
@@ -94,14 +91,36 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
 
     override fun onMethodCall(call: MethodCall, reply: MethodChannel.Result) {
         val play = manager ?: return reply.error("detached", "Engine is detached", null)
+        if (call.method == "cancelOpen") {
+            call.argument<Int>("request")?.let { requests.withdraw(it)?.success(false) }
+            return reply.success(null)
+        }
         if (call.method !in listOf("check", "start", "complete")) return reply.notImplemented()
-        if (pending != null && call.method != "check") return reply.error("busy", "Play is open", null)
-        // Play requires a fresh, single-use AppUpdateInfo for every attempt.
-        play.appUpdateInfo.addOnSuccessListener { info ->
+        val action = call.method != "check"
+        if (action && !requests.reserve(reply, call.argument<Int>("request"))) {
+            return reply.error("busy", "Play is open", null)
+        }
+        fun fail(code: String, message: String?) {
+            if (!action || requests.finish(reply) != null) reply.error(code, message, null)
+        }
+        // Play requires fresh, single-use information. A closed activity
+        // or disposed session cannot open Play from a delayed callback.
+        play.appUpdateInfo.addOnCompleteListener { task ->
+            if (action && !requests.awaiting(reply)) return@addOnCompleteListener
             if (manager !== play) {
-                reply.error("detached", "Engine changed", null)
-                return@addOnSuccessListener
+                fail("detached", "Engine changed")
+                return@addOnCompleteListener
             }
+            if (!task.isSuccessful) {
+                fail("play", task.exception?.message ?: "Google Play lookup cancelled")
+                return@addOnCompleteListener
+            }
+            val activity = binding?.activity
+            if (action && (activity == null || activity.isFinishing || activity.isDestroyed)) {
+                fail("detached", "No active activity")
+                return@addOnCompleteListener
+            }
+            val info = task.result
             val resume = info.updateAvailability() ==
                 UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS
             val available = info.updateAvailability() == UpdateAvailability.UPDATE_AVAILABLE
@@ -127,12 +146,20 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                     }
                 }
                 "complete" -> {
-                    if (!ready) reply.error("not_ready", "Download is incomplete", null)
+                    if (!ready) fail("not_ready", "Download is incomplete")
                     else if (call.argument<String>("version") != info.availableVersionCode().toString()) {
-                        reply.error("unavailable", "Downloaded version changed", null)
-                    } else play.completeUpdate()
-                        .addOnSuccessListener { reply.success(true) }
-                        .addOnFailureListener { reply.error("complete", it.message, null) }
+                        fail("unavailable", "Downloaded version changed")
+                    } else if (requests.dispatch(reply, complete = true)) {
+                        try {
+                            play.completeUpdate().addOnCompleteListener { completion ->
+                                val result = requests.finish(reply)
+                                if (completion.isSuccessful) result?.success(true)
+                                else result?.error("complete", completion.exception?.message, null)
+                            }
+                        } catch (error: Exception) {
+                            fail("complete", error.message)
+                        }
+                    }
                 }
                 "start" -> {
                     val immediate = resume || call.argument<Boolean>("immediate") == true
@@ -143,25 +170,26 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                         info.installStatus() == InstallStatus.INSTALLING ||
                         call.argument<String>("version") != info.availableVersionCode().toString() ||
                         (!resume && !info.isUpdateTypeAllowed(type))) {
-                        reply.error("unavailable", "Refresh the Play offer", null)
+                        fail("unavailable", "Refresh the Play offer")
                     } else start(play, info, type, reply)
                 }
             }
-        }.addOnFailureListener { reply.error("play", it.message, null) }
+        }
     }
 
     private fun start(play: AppUpdateManager, info: AppUpdateInfo, type: Int, reply: MethodChannel.Result) {
-        val activity = binding?.activity ?: return reply.error("detached", "No activity", null)
-        if (pending != null) return reply.error("busy", "Play is open", null)
-        pending = reply
+        if (!requests.dispatch(reply, complete = false)) return
+        val activity = binding?.activity
+        if (activity == null) {
+            requests.finish(reply)?.error("detached", "No activity", null)
+            return
+        }
         try {
             if (play.startUpdateFlowForResult(info, activity, AppUpdateOptions.newBuilder(type).build(),
                     requestCode)) return
-            pending = null
-            reply.error("play_flow", "Play declined to open the update", null)
+            requests.finish(reply)?.error("play_flow", "Play declined to open the update", null)
         } catch (error: Exception) {
-            pending = null
-            reply.error("play_flow", error.message, null)
+            requests.finish(reply)?.error("play_flow", error.message, null)
         }
     }
 }

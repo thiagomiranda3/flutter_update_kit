@@ -114,6 +114,10 @@ It keeps the resume action available for interrupted immediate flows.
 The flexible flow allows use during download. Listen to `updates.progress`
 and recheck on a ready event or on resume. Apply a ready offer after the
 user approves restart. Interrupted immediate flows have `resume == true`.
+Starting or completing an update reserves one native request while Play
+refreshes its metadata. Disposing the session during that lookup withdraws
+the request. Rotating before dispatch requires a fresh check. After
+dispatch, rotation retains the pending result and Play controls the flow.
 Observe cancellation, unavailable modes, configuration changes and a
 failed transfer. A sideloaded build may have no Play entitlement. Android
 versions are Play version codes. Never infer a marketing version from them.

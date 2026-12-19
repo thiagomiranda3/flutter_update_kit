@@ -114,36 +114,39 @@ class StoreDriver extends PlatformDriver {
         _id = null;
         throw StateError('App Store listing changed, check again');
       }
-      final request = _opening = ++_request;
-      try {
-        return await channel.invokeMethod<bool>('open', {
-              'id': id,
-              'request': request,
-            }) ??
-            false;
-      } finally {
-        _opening = null;
-      }
+      return _dispatch('open', {'id': id});
     }
     if (offer.phase == 'installing' ||
         (offer.phase == 'downloading' && !offer.resume)) {
       throw StateError('Play is already applying this update');
     }
     if (offer.phase == 'ready') {
-      return await channel.invokeMethod<bool>('complete', {
-            'version': offer.version,
-          }) ??
-          false;
+      return _dispatch('complete', {'version': offer.version});
     }
     final fullScreen = offer.resume || immediate || !offer.flexible;
     if (!offer.resume && fullScreen && !offer.immediate) {
       throw StateError('Play did not allow the requested update mode');
     }
-    return await channel.invokeMethod<bool>('start', {
-          'version': offer.version,
-          'immediate': fullScreen,
-        }) ??
-        false;
+    return _dispatch('start', {
+      'version': offer.version,
+      'immediate': fullScreen,
+    });
+  }
+
+  Future<bool> _dispatch(String method, Map<String, Object> args) async {
+    if (_disposed || _opening != null) {
+      throw StateError('Store session closed or busy');
+    }
+    final request = _opening = ++_request;
+    try {
+      return await channel.invokeMethod<bool>(method, {
+            ...args,
+            'request': request,
+          }) ??
+          false;
+    } finally {
+      _opening = null;
+    }
   }
 
   @override

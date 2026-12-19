@@ -128,6 +128,37 @@ void main() {
     });
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  for (final method in ['start', 'complete']) {
+    test(
+      'disposing during a Play $method lookup withdraws the same request',
+      () async {
+        final entered = Completer<int>();
+        final reply = Completer<bool>();
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'check') {
+            return {...info, 'phase': method == 'complete' ? 'ready' : 'idle'};
+          }
+          if (call.method == method) {
+            entered.complete(call.arguments['request'] as int);
+            return reply.future;
+          }
+          if (call.method == 'cancelOpen') {
+            expect(call.arguments['request'], await entered.future);
+            reply.complete(false);
+            return null;
+          }
+          throw MissingPluginException();
+        });
+        final session = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+        addTearDown(session.dispose);
+        await session.check();
+        final applying = session.apply();
+        await entered.future;
+        session.dispose();
+        expect(await applying.timeout(const Duration(seconds: 1)), isFalse);
+      },
+    );
+  }
   test('only one check and one accepted handoff per offer', () async {
     final driver = _Driver();
     final session = PlatformUpdates.withDriver(driver);
@@ -149,7 +180,9 @@ void main() {
       addTearDown(session.dispose);
       expect((await session.check())!.priority, 4);
       await session.apply();
-      expect(calls.last.arguments, {'version': '42', 'immediate': false});
+      expect(calls.last.arguments['version'], '42');
+      expect(calls.last.arguments['immediate'], false);
+      expect(calls.last.arguments['request'], isPositive);
       await session.check();
       await session.apply(immediate: true);
       expect(calls.last.arguments['immediate'], true);
@@ -164,7 +197,8 @@ void main() {
       await session.check();
       await session.apply();
       expect(calls.last.method, 'complete');
-      expect(calls.last.arguments, {'version': '42'});
+      expect(calls.last.arguments['version'], '42');
+      expect(calls.last.arguments['request'], isPositive);
       final next = session.progress.first;
       await messenger.handlePlatformMessage(
         channel.name,
@@ -224,10 +258,10 @@ void main() {
       await tester.tap(find.text('Update'));
       await tester.pump();
       await tester.pump();
-      expect(calls.singleWhere((e) => e.method == 'start').arguments, {
-        'version': '42',
-        'immediate': true,
-      });
+      final args = calls.singleWhere((e) => e.method == 'start').arguments;
+      expect(args['version'], '42');
+      expect(args['immediate'], true);
+      expect(args['request'], isPositive);
       await tester.pumpWidget(const SizedBox());
     },
   );
