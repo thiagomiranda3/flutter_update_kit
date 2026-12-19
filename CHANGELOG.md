@@ -1,5 +1,7 @@
 ## Unreleased
 
+* Report a single current event for Sparkle checks with no update.
+
 * Preview migration space under the launcher lock before copying a
   selected profile or starting either process.
 

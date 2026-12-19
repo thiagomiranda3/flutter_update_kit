@@ -22,6 +22,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     private var probeReply: FlutterResult?
     private var probeAnswer: [String: String]?
     private var probeID: UUID?
+    private var reportedCurrent = false
 
     private func finishProbe() {
         guard let reply = probeReply else { return }
@@ -34,6 +35,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
 
     public func updater(_ updater: SPUUpdater,
                         didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        reportedCurrent = false
         if updateCheck == .updateInformation { finishProbe() }
     }
 
@@ -118,10 +120,24 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     }
 
     public func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        reportCurrent()
+    }
+
+    private func reportCurrent() {
+        if reportedCurrent { return }
+        reportedCurrent = true
         notify("current")
     }
 
     public func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        // Sparkle reports a normal "current" result through both delegate
+        // methods. Do not turn that successful answer into a second failure.
+        let reason = error as NSError
+        if reason.domain == SUSparkleErrorDomain,
+           reason.code == Int(SUError.noUpdateError.rawValue) {
+            reportCurrent()
+            return
+        }
         clearReady()
         notify("aborted", error: error)
     }

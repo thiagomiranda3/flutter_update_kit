@@ -63,7 +63,9 @@ cycle without starting an interactive download. The response phase is
 rejects overlapping probes and background checks while Sparkle is busy.
 `PlatformUpdates` uses this direct answer and falls back to the event
 stream on older native plugins. The original `MacUpdates.probe()` still
-acknowledges dispatch immediately.
+acknowledges dispatch immediately. The current plugin reports a single
+`current` event for a no-update cycle, even if Sparkle calls both its
+no-update and abort delegates. Other abort errors still reach subscribers.
 
 On macOS the prompt shows the marketing version and the Sparkle build when
 they differ. Deferring a release applies to that pair. A later build can
@@ -79,6 +81,13 @@ only the 1,244,982-byte delta. The full ZIP measured 44,785,726 bytes.
 A normal exit installed 204. A later explicit launch read the edited tab
 and the direct probe returned `current` despite Sparkle also reporting a
 no-update error event. The pilot used ad hoc signing and a loopback feed.
+
+A second sandbox run on the same Getman revision with kit `0e5d460`
+used managed relaunch. The native bridge rejected two install attempts
+for build 204, one with a stale installation ID and one with the wrong
+channel. The matching ID and channel allowed the host to save its edit
+and immediately relaunch into 204. The new process restored the edit.
+Only the delta was requested.
 
 Only embedded `plain-text` release notes up to 16 KiB are included in the
 Flutter prompt. Sparkle handles external notes and HTML in its own UI.
