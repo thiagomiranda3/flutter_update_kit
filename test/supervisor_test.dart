@@ -9,6 +9,68 @@ import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test('profile preview estimates the selected tree without a trial', () async {
+    final root = await Directory.systemTemp.createTemp('profile-preview-');
+    addTearDown(() => root.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    var available = 11;
+    final profiles = MigrationProfiles(
+      Directory(p.join(root.path, 'profiles')),
+      reserveBytes: 4,
+      freeBytes: (_) async => available,
+    );
+    await profiles.original.create(recursive: true);
+    await File(p.join(profiles.original.path, 'data'))
+        .writeAsString('original');
+    final journal = File(p.join(root.path, 'journal'));
+    final supervisor = BundleSupervisor(
+      app: 'demo',
+      entry: 'app',
+      key: await key.extractPublicKey(),
+      journal: journal,
+      profiles: profiles,
+    );
+    expect(await supervisor.previewProfileCopy(), (
+      requiredBytes: 8,
+      availableBytes: 11,
+      reserveBytes: 4,
+      fits: false,
+    ));
+    available++;
+    expect((await supervisor.previewProfileCopy()).fits, isTrue);
+    expect(await journal.exists(), isFalse);
+    expect(await profiles.root.list().length, 1);
+    final active = await profiles.root.createTemp('trial-');
+    final sub = await active.createTemp('nested-');
+    await File(p.join(active.path, 'a')).writeAsString('abc');
+    await File(p.join(sub.path, 'b')).writeAsString('1234567');
+    final state = {
+      'active': base64Encode(List.filled(64, 1)),
+      'profile': p.basename(active.path),
+    };
+    await journal.writeAsString(jsonEncode(state));
+    expect(await supervisor.previewProfileCopy(), (
+      requiredBytes: 10,
+      availableBytes: 12,
+      reserveBytes: 4,
+      fits: false,
+    ));
+    expect(await journal.readAsString(), jsonEncode(state));
+    expect(await profiles.root.list().length, 2);
+    available = -1;
+    await expectLater(
+      supervisor.previewProfileCopy(),
+      throwsA(isA<FileSystemException>()),
+    );
+    state['trial'] = base64Encode(List.filled(64, 2));
+    await journal.writeAsString(jsonEncode(state));
+    await expectLater(
+      supervisor.previewProfileCopy(),
+      throwsA(isA<RecoveryRequired>()),
+    );
+    expect(await journal.readAsString(), jsonEncode(state));
+  });
+
   test(
     'the signed inventory is checked after asynchronous platform policy',
     () async {

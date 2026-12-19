@@ -142,22 +142,42 @@ class MigrationProfiles {
     return data;
   }
 
-  Future<Directory> _fork(Directory source) async {
-    final capacity = freeBytes;
-    if (reserveBytes < 0 || (reserveBytes > 0 && capacity == null)) {
+  Future<int> _measure(Directory source, {int? limit}) async {
+    var bytes = 0;
+    await for (final node in source.list(recursive: true, followLinks: false)) {
+      if (node is Directory) continue;
+      if (node is! File) {
+        throw const RecoveryRequired(
+          'Profiles must contain only files and directories',
+        );
+      }
+      final total = bytes + await node.length();
+      if (total < bytes) {
+        throw const RecoveryRequired('Profile size exceeds supported range');
+      }
+      bytes = total;
+      // Only the explicit preview needs an exact total on a full volume.
+      if (limit != null && bytes > limit) break;
+    }
+    return bytes;
+  }
+
+  Future<int> _capacity() async {
+    final probe = freeBytes;
+    if (reserveBytes < 0 || probe == null) {
       throw ArgumentError('A profile reserve needs a valid space check');
     }
-    if (capacity != null) {
-      final available = await capacity(root);
-      var remaining = available < reserveBytes ? -1 : available - reserveBytes;
-      await for (final node in source.list(
-        recursive: true,
-        followLinks: false,
-      )) {
-        if (remaining < 0) break;
-        if (node is File) remaining -= await node.length();
-      }
-      if (remaining < 0) {
+    final available = await probe(root);
+    if (available < 0) {
+      throw const FileSystemException('Invalid profile space estimate');
+    }
+    return available;
+  }
+
+  Future<Directory> _fork(Directory source) async {
+    if (freeBytes != null || reserveBytes != 0) {
+      final limit = await _capacity() - reserveBytes;
+      if (limit < 0 || await _measure(source, limit: limit) > limit) {
         throw const FileSystemException('Not enough room to copy the profile');
       }
     }
@@ -201,6 +221,15 @@ class MigrationProfiles {
 
 /// Selected version, whether recovery was needed and child exit code.
 typedef LaunchResult = ({String version, bool rolledBack, int exitCode});
+
+/// Snapshot cost for the selected profile, excluding filesystem overhead.
+/// The reserve is separate from the logical size of the files to copy.
+typedef ProfileCopyPreview = ({
+  int requiredBytes,
+  int availableBytes,
+  int reserveBytes,
+  bool fits,
+});
 
 /// A validated manual rollback target. A later rollback rechecks both the
 /// launcher journal and the previous installation before selecting it.
@@ -316,6 +345,30 @@ class BundleSupervisor {
       _owners.remove(path);
     }
   }
+
+  /// Estimates a fresh migration copy with the app closed. Requires a
+  /// profile store and free-space probe. Does not check either executable,
+  /// start a trial, create a profile or change the recovery journal.
+  /// Actual launch always checks the volume again.
+  Future<ProfileCopyPreview> previewProfileCopy() => _exclusive(() async {
+    final store = profiles;
+    if (store == null || store.freeBytes == null) {
+      throw StateError('Profile preview requires storage and a space probe');
+    }
+    final state = await _readJournal();
+    if (state.containsKey('trial')) {
+      throw const RecoveryRequired('Resolve interrupted trial before preview');
+    }
+    final source = await store._resolve(state['profile']);
+    final bytes = await store._measure(source);
+    final available = await store._capacity();
+    return (
+      requiredBytes: bytes,
+      availableBytes: available,
+      reserveBytes: store.reserveBytes,
+      fits: available - store.reserveBytes >= bytes,
+    );
+  });
 
   /// Checks whether the exact confirmed upgrade can be reverted without
   /// changing the selection or launching either app. Use with the app closed.

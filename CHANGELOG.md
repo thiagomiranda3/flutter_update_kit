@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Preview migration space under the launcher lock before copying a
+  selected profile or starting either process.
+
 * Bind Sparkle install requests to the ready session and channel across
   asynchronous saves, including replacement by the same build.
 

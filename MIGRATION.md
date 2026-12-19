@@ -439,6 +439,14 @@ or an invalid signed inventory still triggers normal recovery. If the
 trial journal cannot be committed, the launcher tries to remove only the
 new copy that no child has opened.
 
+With the app closed, call `await supervisor.previewProfileCopy()` to
+estimate a fresh copy of the selected profile under the launcher lock.
+Supply a free-space probe. The result reports logical file bytes, free
+bytes, the configured reserve and whether the copy fits. The preview
+reads the entire profile tree even on a full volume. It neither creates a
+snapshot nor changes the journal. It does not check the executable or
+account for filesystem overhead. The actual trial rechecks available space.
+
 Create its original subdirectory with the quiescent pre-upgrade data. The
 child must use UPDATE_PROFILE for every migrated store and call reportHealthy()
 after restoring state. The launcher copies files into a fresh profile and
