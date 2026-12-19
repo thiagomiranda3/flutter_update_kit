@@ -64,6 +64,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         feed: config.url,
         cacheBytes: config.cacheBytes,
         mirrors: config.mirrors,
+        presign: config.presign,
         freeBytes: availableBytes,
         reserveBytes: config.reserveBytes,
         recheckInstallers: config.recheckInstallers,

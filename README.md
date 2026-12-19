@@ -380,6 +380,9 @@ confirmed upgrade records the required pair.
   private GitHub release or same-origin HTTPS feed. Private custom feeds must
   serve files directly. GitHub CDN redirects are followed without credentials.
   Never ship a permanent repository token in a client.
+* For [private bucket downloads](MIGRATION.md#private-bucket-downloads),
+  use `presign` with a trusted gateway. This works with `UpdateKit` and
+  `DesktopFeed`. Keep bucket credentials on your server.
 * For rotation ship an additionalPublicKeys list in a trusted host, then switch
   the offline signer, then retire the old key in a subsequent host build.
   Changing the primary key starts a fresh cache. Never accept keys from a feed.

@@ -265,6 +265,39 @@ mirror directories via mirrors. Only retry transient failures before consuming
 bytes. Authenticated requests stay on their configured provider. Use a
 trusted gateway for private bucket credentials.
 
+### Private bucket downloads
+
+Use `BucketFeed.s3` for the regional S3 URL or `BucketFeed.r2Api` for
+the standard R2 S3 API endpoint. Use the unsigned URL as `UpdateKit.feed`
+or `DesktopFeed.url`. Configure a callback on the same client.
+
+```dart
+final feed = BucketFeed.r2Api(
+  accountId: accountId,
+  bucket: 'app-releases',
+  object: 'stable/linux-x64.json',
+);
+
+Future<Uri> presign(Uri object, Map<String, String> headers) =>
+    gateway.authorizeGet(object: object, headers: headers);
+```
+
+Implement `gateway.authorizeGet` on your own authenticated service. Validate
+access to the specific bucket, prefix and object for the caller. Issue a
+short-lived GET URL with the provider SDK. Preserve the origin and object
+path and add the signature in the query. Forward the exact requested
+`Range` and `If-Range` values if the provider signs those headers. The kit
+calls the gateway for each request, including the manifest, concurrent
+ranges, retries and resumed transfers. It rejects redirects and combining
+this option with mirrors, GitHub or bearer authentication.
+
+Treat the temporary URL as a credential. Avoid logging it in your gateway
+and HTTP client. Keep the manifest signing key separate. The client still
+verifies each signed release and artifact. See the
+[AWS S3 guide](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html)
+and [R2 API domain requirements](https://developers.cloudflare.com/r2/api/s3/presigned-urls/).
+The local tests use simulated gateways and responses.
+
 ## Launch and recovery
 
 ```sh

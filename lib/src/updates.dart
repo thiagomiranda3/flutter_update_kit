@@ -94,6 +94,12 @@ class UpdateKit {
   /// Optional platform signature check before installer handoff.
   final Future<bool> Function(File)? installerTrust;
 
+  /// Resolves each HTTPS GET through a trusted gateway. The URL must retain
+  /// its origin and decoded path, adding only a nonempty query. The callback
+  /// receives immutable Range and If-Range headers when applicable. It may
+  /// run concurrently. Do not embed bucket credentials in the application.
+  final Future<Uri> Function(Uri object, Map<String, String> headers)? presign;
+
   /// Retrieves private GitHub authorization on demand.
   final Future<String> Function()? accessToken;
   final http.Client _client;
@@ -138,6 +144,7 @@ class UpdateKit {
     this.installerTrust,
     this.recheckInstallers = false,
     this.accessToken,
+    this.presign,
     this.cohort,
     this.retries = 2,
     this.parallelism = 3,
@@ -191,6 +198,11 @@ class UpdateKit {
     _require(
       reserveBytes >= 0 && (reserveBytes == 0 || freeBytes != null),
       'A nonnegative reserve requires a space probe when enabled',
+    );
+    _require(
+      presign == null ||
+          (github == null && accessToken == null && mirrors.isEmpty),
+      'Use presigning only with a single HTTPS feed',
     );
     _require(
       mirrors.isEmpty ||
@@ -743,14 +755,21 @@ class UpdateKit {
     final abort = Completer<void>();
     _requests.add(abort);
     try {
+      final range = offset == null ? null : '$offset-${offset + limit - 1}';
+      final transferHeaders = <String, String>{
+        if (offset != null) 'Range': 'bytes=$range',
+        'If-Range': ?ifRange,
+      };
+      final signer = presign;
+      final destination = signer == null
+          ? url
+          : await _signedGet(url, signer, transferHeaders, abort);
       final request = http.AbortableRequest(
         'GET',
-        url,
+        destination,
         abortTrigger: abort.future,
-      );
-      final range = offset == null ? null : '$offset-${offset + limit - 1}';
-      if (offset != null) request.headers['Range'] = 'bytes=$range';
-      if (ifRange != null) request.headers['If-Range'] = ifRange;
+      )..headers.addAll(transferHeaders);
+      if (signer != null) request.followRedirects = false;
       final token = accessToken;
       final githubAsset =
           github != null && url.path.startsWith('${feed.path}/assets/');
@@ -792,7 +811,19 @@ class UpdateKit {
         ]).timeout(timeout);
       }
 
-      var response = await send(request);
+      Future<http.StreamedResponse> sendPrivate(
+        http.AbortableRequest request,
+      ) async {
+        try {
+          return await send(request);
+        } on Exception catch (error) {
+          _assetError(error, url);
+        }
+      }
+
+      var response = signer == null
+          ? await send(request)
+          : await sendPrivate(request);
       final redirected =
           token != null && githubAsset && response.statusCode == 302;
       if (redirected) {
@@ -810,13 +841,8 @@ class UpdateKit {
           location,
           abortTrigger: abort.future,
         )..followRedirects = false;
-        if (offset != null) asset.headers['Range'] = 'bytes=$range';
-        if (ifRange != null) asset.headers['If-Range'] = ifRange;
-        try {
-          response = await send(asset);
-        } on Exception catch (error) {
-          _assetError(error, url);
-        }
+        asset.headers.addAll(transferHeaders);
+        response = await sendPrivate(asset);
       }
       final headers = {
         for (final e in response.headers.entries) e.key.toLowerCase(): e.value,
@@ -860,7 +886,7 @@ class UpdateKit {
         rethrow;
       }
       int count = 0;
-      final body = redirected
+      final body = redirected || signer != null
           ? response.stream.handleError((Object e) => _assetError(e, url))
           : response.stream;
       await consumeBody(body, url, abort, (chunk) {

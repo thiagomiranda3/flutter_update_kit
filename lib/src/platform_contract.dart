@@ -136,6 +136,10 @@ class DesktopFeed {
   /// Additional free space in bytes to preserve during download and handoff.
   final int reserveBytes;
 
+  /// Optional private object gateway. Supply a temporary GET URL with
+  /// only a query added, preserving origin and path. Incompatible with mirrors.
+  final Future<Uri> Function(Uri object, Map<String, String> headers)? presign;
+
   /// Public HTTPS fallback directories. The signed feed remains authoritative.
   final List<Uri> mirrors;
 
@@ -165,6 +169,7 @@ class DesktopFeed {
     this.cacheBytes = 0,
     this.reserveBytes = 0,
     this.mirrors = const [],
+    this.presign,
     this.windowsThumbprint,
     this.recheckInstallers = true,
     this.verifyInstaller,

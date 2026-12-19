@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Add request-scoped private bucket URLs via `presign` and `BucketFeed.r2Api`.
+  Redact GitHub release listings and temporary redirect URLs in errors.
+* Show local withdrawals in `RecoveryPanel` using `recoverySnapshot()`.
+
 * Preserve a configurable disk reserve for downloads, AOT staging and
   installer handoff. Limit optional chunk writes when space runs low.
   Use the correct resume validator after switching mirrors.

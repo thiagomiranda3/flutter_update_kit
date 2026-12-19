@@ -47,7 +47,9 @@ The Getman reference app lives on its dev branch.
 
 - [x] Stable, beta, alpha and nightly channels with promotion without recompilation.
 - [x] Staged rollout, pause, revocation, mandatory deadlines and automatic health gates.
-- [ ] Public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted mirrors.
+- [x] Exercise public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted
+  mirrors with simulated responses, including temporary GETs and resumption.
+- [ ] Validate temporary GETs and ranges against live private S3 and R2 buckets.
 - [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
 - [x] Verify DEB and RPM handoff through the Linux desktop association.

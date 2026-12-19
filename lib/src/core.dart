@@ -27,6 +27,7 @@ part 'install.dart';
 part 'transfer.dart';
 part 'lifecycle.dart';
 part 'github.dart';
+part 'private_assets.dart';
 part 'chunks.dart';
 part 'download_cache.dart';
 part 'zstandard.dart';

@@ -146,18 +146,3 @@ extension _ReleaseFeed on UpdateKit {
     return best;
   }
 }
-
-// A temporary CDN URL can authorize a private download. Keep the original
-// API location and error category, never the redirect or adapter message.
-Never _assetError(Object error, Uri origin) {
-  if (error is http.RequestAbortedException) {
-    throw http.RequestAbortedException(origin);
-  }
-  if (error is TimeoutException) {
-    throw TimeoutException('GitHub asset timed out', error.duration);
-  }
-  if (error is http.ClientException || error is SocketException) {
-    throw http.ClientException('GitHub asset transfer failed', origin);
-  }
-  throw HttpException('GitHub asset unavailable', uri: origin);
-}
