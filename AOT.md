@@ -235,6 +235,23 @@ and verifies the assembled bytes without launching an installer.
 The pilot uses a simulated feed and an instrumented entry point. It
 neither updates an installed Getman nor changes its distribution feed.
 
+The following measurements cover one parser change and the package
+settings of the pilot. The installer figures are response body bytes
+from the simulated server, excluding manifests. The code patch is
+a separate signed artifact. Each installer was reassembled and checked
+against the signed digest before measuring the next strategy.
+
+| Getman package | Complete | Fixed blocks | FastCDC | AOT patch |
+| --- | ---: | ---: | ---: | ---: |
+| [Windows Inno Setup](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50550783790/job/155979222254) | 30,872,514 | 9,900,994 | 8,812,128 | 1,000,343 |
+| [Linux DEB](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50550783790/job/155979222692) | 12,901,404 | 12,901,404 | 12,901,404 | 749,022 |
+| [Linux RPM](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50550783790/job/155979222692) | 12,917,668 | 12,917,668 | 12,917,668 | 749,022 |
+
+The Windows fixed map required two GETs and FastCDC used nine. Both
+Linux package formats required one full GET under either strategy.
+Measure your final compressed packages before selecting a strategy.
+The tables do not establish production distribution trust.
+
 ### Measure staged runner memory
 
 The worker writes 256 KiB at a time into a private copy. It retains up to
