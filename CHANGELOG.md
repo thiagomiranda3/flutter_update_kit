@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Recheck Play resume state before dispatch so a flexible approval cannot
+  turn into a full-screen update while Play refreshes the same version.
+
 * Report a single current event for Sparkle checks with no update.
 
 * Preview migration space under the launcher lock before copying a

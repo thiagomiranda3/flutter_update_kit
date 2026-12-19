@@ -33,7 +33,10 @@ during an approved iOS metadata refresh aborts that lookup. During a
 pending native Play lookup or StoreKit product load, the client withdraws
 that specific request. A quick resume does not revive it. Check again and
 ask for a fresh action. Once Play or StoreKit has taken over, the store
-controls completion.
+controls completion. Android also checks whether the approved Play flow
+is a fresh installation or the continuation of an interrupted one. If
+that changes during the native lookup, refresh the offer before asking
+again, even when the version code stays the same.
 
 `UpdatePrompt` checks on mount, resume and relevant store events. Pass
 `checkInterval: const Duration(hours: 6)` for recurring foreground checks.

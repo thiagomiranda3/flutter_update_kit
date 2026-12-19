@@ -3,6 +3,11 @@
 // consume the result of a later request, even if the version is unchanged.
 package dev.miranda.updatekit
 
+// A resumed full-screen flow and a new installation can share a build.
+// Earlier Dart clients supplied only the immediate-mode flag.
+internal fun matchesPlayFlow(approvedResume: Boolean?, immediate: Boolean, resume: Boolean): Boolean =
+    (!resume || immediate) && (approvedResume == null || approvedResume == resume)
+
 internal class PlayRequests<T : Any> {
     private enum class Phase { LOOKUP, DISPATCHED }
     private var phase = Phase.LOOKUP

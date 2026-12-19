@@ -171,11 +171,12 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                     }
                 }
                 "start" -> {
-                    val immediate = resume || call.argument<Boolean>("immediate") == true
+                    val immediate = call.argument<Boolean>("immediate") == true
                     val type = if (immediate) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
                     val transferring = info.installStatus() == InstallStatus.DOWNLOADING ||
                         info.installStatus() == InstallStatus.PENDING
-                    if ((!available && !resume) || ready || (!resume && transferring) ||
+                    if (!matchesPlayFlow(call.argument<Boolean>("resume"), immediate, resume) ||
+                        (!available && !resume) || ready || (!resume && transferring) ||
                         info.installStatus() == InstallStatus.INSTALLING ||
                         call.argument<String>("version") != info.availableVersionCode().toString() ||
                         (!resume && !info.isUpdateTypeAllowed(type))) {

@@ -220,6 +220,7 @@ class StoreDriver extends PlatformDriver
     return _dispatch('start', {
       'version': offer.version,
       'immediate': fullScreen,
+      'resume': offer.resume,
     });
   }
 

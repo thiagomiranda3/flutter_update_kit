@@ -302,10 +302,12 @@ void main() {
       await session.apply();
       expect(calls.last.arguments['version'], '42');
       expect(calls.last.arguments['immediate'], false);
+      expect(calls.last.arguments['resume'], false);
       expect(calls.last.arguments['request'], isPositive);
       await session.check();
       await session.apply(immediate: true);
       expect(calls.last.arguments['immediate'], true);
+      expect(calls.last.arguments['resume'], false);
       info['immediate'] = false;
       await session.check();
       await expectLater(session.apply(immediate: true), throwsStateError);
@@ -313,6 +315,7 @@ void main() {
       await session.check();
       await session.apply();
       expect(calls.last.arguments['immediate'], true);
+      expect(calls.last.arguments['resume'], true);
       info['phase'] = 'ready';
       await session.check();
       await session.apply();

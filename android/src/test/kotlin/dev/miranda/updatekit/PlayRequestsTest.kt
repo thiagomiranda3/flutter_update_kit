@@ -9,6 +9,25 @@ class PlayRequestsTest {
     private val first = Any()
     private val next = Any()
 
+    @Test fun newFlowCannotBecomeAResumeDuringLookup() {
+        assertTrue(matchesPlayFlow(false, false, false))
+        assertTrue(matchesPlayFlow(false, true, false))
+        assertFalse(matchesPlayFlow(false, false, true))
+        assertFalse(matchesPlayFlow(false, true, true))
+    }
+
+    @Test fun interruptedFlowCannotBecomeANewInstall() {
+        assertTrue(matchesPlayFlow(true, true, true))
+        assertFalse(matchesPlayFlow(true, true, false))
+        assertFalse(matchesPlayFlow(true, false, true))
+    }
+
+    @Test fun legacyFlexibleRequestCannotBecomeFullScreen() {
+        assertFalse(matchesPlayFlow(null, false, true))
+        assertTrue(matchesPlayFlow(null, false, false))
+        assertTrue(matchesPlayFlow(null, true, true))
+    }
+
     @Test fun cancelBeforePlayOpensAndIgnoreLateResult() {
         assertTrue(gate.reserve(first, 1))
         assertFalse(gate.reserve(next, 2))
