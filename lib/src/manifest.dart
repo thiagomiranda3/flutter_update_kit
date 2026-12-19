@@ -1,5 +1,5 @@
 // Sign the exact wire bytes. Parsing untrusted JSON never selects a key.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 /// Delivery path selected for a verified offer.
 enum UpdateKind {

@@ -1,5 +1,5 @@
 // Host chooses when to close. Never execute installer arguments from a feed.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 /// Verifies staged native installers and dispatches platform-specific installation.
 extension DesktopInstallation on UpdateKit {

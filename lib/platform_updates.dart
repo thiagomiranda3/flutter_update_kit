@@ -1,0 +1,88 @@
+/// Cross-platform release checks, store handoff and user-approved browser reloads.
+library;
+
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'src/native_driver.dart'
+    if (dart.library.js_interop) 'src/web_driver.dart';
+import 'src/platform_contract.dart';
+
+export 'src/platform_contract.dart'
+    show DesktopFeed, PlatformDriver, PlatformOffer, StoreProgress;
+
+/// One update session per application. Dispose it when its owning host exits.
+///
+/// [check] never opens a store. Call [apply] from an explicit user action.
+/// For Play flexible updates, check again after a ready event and apply once
+/// more to finish installation. Android versions are version codes.
+class PlatformUpdates {
+  final PlatformDriver _driver;
+  Future<PlatformOffer?>? _checking;
+  Future<bool>? _applying;
+  PlatformOffer? _offer;
+  bool _disposed = false;
+
+  /// Selects the adapter for this platform.
+  ///
+  /// Pass the installed version (including +build for web), the two-letter
+  /// App Store country on iOS and [desktop] for Windows and Linux.
+  PlatformUpdates({
+    required String version,
+    String country = 'US',
+    DesktopFeed? desktop,
+  }) : _driver = createDriver(version, country, desktop);
+
+  /// Uses an alternate delivery backend, for example a local test store.
+  @visibleForTesting
+  PlatformUpdates.withDriver(this._driver);
+
+  /// Last verified offer, cleared on refresh or accepted handoff.
+  PlatformOffer? get available => _offer;
+
+  /// Native Play progress, including ready, cancelled and failed states.
+  Stream<StoreProgress> get progress => _driver.progress;
+
+  /// Coalesces concurrent checks and discards stale results on disposal.
+  Future<PlatformOffer?> check() {
+    if (_disposed || _applying != null) {
+      return Future.error(StateError('Session closed or installing'));
+    }
+    _offer = null;
+    return _checking ??= Future.sync(_driver.check)
+        .then((offer) {
+          if (_disposed) throw StateError('Session closed');
+          return _offer = offer;
+        })
+        .whenComplete(() => _checking = null);
+  }
+
+  /// Requests the current offer. True reports handoff, not successful installation.
+  ///
+  /// On Google Play set [immediate] for a supported full-screen flow.
+  /// Other stores handle their own presentation and restart policy.
+  Future<bool> apply({bool immediate = false}) {
+    if (_disposed) return Future.error(StateError('Session closed'));
+    if (_applying != null) return _applying!;
+    final offer = _offer;
+    if (_checking != null || offer == null) {
+      return Future.error(StateError('Check for updates first'));
+    }
+    return _applying ??=
+        Future.sync(() => _driver.apply(offer, immediate: immediate))
+            .then((accepted) {
+              if (accepted) _offer = null;
+              return accepted;
+            })
+            .whenComplete(() => _applying = null);
+  }
+
+  /// Releases the native event subscription and any owned HTTP connections.
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _offer = null;
+    _driver.dispose();
+  }
+}

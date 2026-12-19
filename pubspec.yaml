@@ -1,7 +1,14 @@
 name: flutter_update_kit
-description: Desktop app updates and signed, restartable Dart module updates for Flutter.
+description: Flutter updates via Google Play, the App Store, Sparkle, signed desktop installers and web reloads, with verified resource overlays.
 version: 0.3.0-dev.1
 repository: https://github.com/thiagomiranda3/flutter_update_kit
+issue_tracker: https://github.com/thiagomiranda3/flutter_update_kit/issues
+topics:
+  - auto-update
+  - in-app-update
+  - desktop
+  - code-push
+  - ota
 executables:
   update_kit:
   update_kit_launch: launch
@@ -11,6 +18,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  web: ^1.1.1
   analyzer: ^14.7.0
   dart_eval: '>=1.0.2 <1.1.0'
   flutter_eval: '>=1.0.1 <1.1.0'
@@ -26,5 +36,19 @@ dev_dependencies:
 flutter:
   plugin:
     platforms:
+      android:
+        package: dev.miranda.updatekit
+        pluginClass: FlutterUpdateKitPlugin
+      ios:
+        pluginClass: FlutterUpdateKitPlugin
+      windows:
+        dartPluginClass: DesktopUpdatePlugin
+        dartFileName: src/native_driver.dart
+      linux:
+        dartPluginClass: DesktopUpdatePlugin
+        dartFileName: src/native_driver.dart
+      web:
+        pluginClass: BrowserUpdatePlugin
+        fileName: src/web_driver.dart
       macos:
         pluginClass: FlutterUpdateKitPlugin

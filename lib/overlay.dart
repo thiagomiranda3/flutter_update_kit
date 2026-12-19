@@ -57,6 +57,16 @@ class OverlayAssets extends CachingAssetBundle {
     return Map.unmodifiable(result);
   }
 
+  /// Decodes only host-defined boolean switches. Unknown names fail validation.
+  Future<Map<String, bool>> flags(String key, Set<String> allowed) async {
+    if (!key.endsWith('.json')) throw ArgumentError('Expected JSON flags');
+    final data = jsonDecode(await loadString(key)) as Map<String, dynamic>;
+    if (!allowed.containsAll(data.keys) || data.values.any((v) => v is! bool)) {
+      throw const FormatException('Invalid feature flags');
+    }
+    return Map<String, bool>.unmodifiable(data);
+  }
+
   /// Only the host maps a validated object into a ThemeData or app tokens.
   Future<T> theme<T>(String key, T Function(Map<String, dynamic>) parse) async {
     if (!key.endsWith('.json')) throw ArgumentError('Expected a JSON theme');

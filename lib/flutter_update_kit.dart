@@ -1,26 +1,4 @@
-// Desktop update protocol. The host controls the feed, trust anchor, user
-// consent and when to restart. No downloaded text is used as a command.
-/// Signed feeds, transfer progress, installation and module recovery for native apps.
+/// Native signed update engine, or the cross-platform session in browsers.
 library;
 
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-import 'dart:isolate';
-import 'dart:math';
-import 'dart:typed_data';
-
-import 'package:crypto/crypto.dart';
-import 'package:cryptography/cryptography.dart';
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-import 'package:pub_semver/pub_semver.dart';
-
-part 'src/manifest.dart';
-part 'src/updates.dart';
-part 'src/install.dart';
-part 'src/transfer.dart';
-part 'src/lifecycle.dart';
-part 'src/github.dart';
-part 'src/chunks.dart';
-part 'src/zstandard.dart';
+export 'src/core.dart' if (dart.library.js_interop) 'platform_updates.dart';

@@ -1,6 +1,6 @@
 // Versioned FastCDC variant. Gear boundaries are independent of I/O buffer
 // sizes. SHA-256 authenticates each chunk and the final assembled artifact.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 /// A content-defined transfer range, optionally paired with a compressed frame.
 class ContentChunk {

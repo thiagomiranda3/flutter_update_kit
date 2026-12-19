@@ -1,6 +1,6 @@
 // One instance per app process. A private, per-contract directory holds
 // immutable signed content and a small atomically replaced activation journal.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 /// Current lifecycle step reported in the event stream.
 enum Phase {
@@ -172,6 +172,11 @@ class UpdateKit {
        _client = client ?? http.Client(),
        _ownsClient = client == null {
     _version(current);
+    if ((Platform.isAndroid || Platform.isIOS) && !overlays) {
+      throw UnsupportedError(
+        'Use PlatformUpdates for store releases or enable data overlays',
+      );
+    }
     _require(
       mirrors.isEmpty ||
           (github == null &&

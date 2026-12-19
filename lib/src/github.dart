@@ -1,6 +1,6 @@
 // Resolve one public or private GitHub release and pin every request to that tag.
 // GitHub metadata never supplies hostnames, commands or keys to the client.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 /// Release tag source for a public or private GitHub repository.
 class GitHubReleases {

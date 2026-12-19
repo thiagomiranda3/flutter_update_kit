@@ -1,6 +1,6 @@
 // An interrupted file is untrusted scratch data. A strong ETag or HTTP date
 // allows If-Range. Every successful path must pass the signed whole-file hash.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 String? _validator(Map<String, String> headers) {
   final etag = headers['etag'];

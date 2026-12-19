@@ -1,6 +1,6 @@
 // Desktop lifecycle for signed installer feeds. The host owns exit approval
 // and persistence. A normal quit never starts a download or kills a process.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 /// Locally configured Windows installer command-line conventions.
 enum WindowsInstaller {

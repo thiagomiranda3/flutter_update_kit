@@ -1,6 +1,6 @@
 // Optional host-provided Zstandard executable. The feed cannot pick a tool,
 // parameters, or local paths. Verify compressed bytes before decompression.
-part of '../flutter_update_kit.dart';
+part of 'core.dart';
 
 Future<Uint8List> _zstd(
   String executable,
