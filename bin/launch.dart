@@ -62,7 +62,13 @@ Future<void> main(List<String> args) async {
       base64Decode(config['publicKey']),
       type: KeyPairType.ed25519,
     ),
-    profiles: profile == null ? null : MigrationProfiles(Directory(profile)),
+    profiles: profile == null
+        ? null
+        : MigrationProfiles(
+            Directory(profile),
+            freeBytes: availableBytes,
+            reserveBytes: config['profileReserveBytes'] ?? 0,
+          ),
     failureLimit: config['failureLimit'] ?? 1,
     platformCheck: (slot) async {
       if (Platform.isMacOS) return macDistributionTrust(slot.root);

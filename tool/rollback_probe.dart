@@ -58,9 +58,22 @@ Future<void> main(List<String> args) async {
     'both',
     'repeated',
     'badJournal',
+    'lowSpace',
+    'copyFailed',
   ]) {
     final root = Directory('$storage/migration-$scenario');
-    final profiles = MigrationProfiles(root);
+    var retry = false;
+    final profiles = MigrationProfiles(
+      root,
+      reserveBytes: 10,
+      freeBytes: (_) async {
+        if (scenario == 'copyFailed' && !retry) {
+          throw const FileSystemException('Disk error');
+        }
+        if (scenario == 'lowSpace' && !retry) return 17;
+        return 18;
+      },
+    );
     await profiles.original.create(recursive: true);
     final original = await File('${profiles.original.path}/data')
         .writeAsString('original');
@@ -96,6 +109,21 @@ Future<void> main(List<String> args) async {
     if (await original.readAsString() != 'original' ||
         result.rolledBack != (scenario != 'healthy')) {
       throw StateError('Migration isolation failed: $scenario');
+    }
+    if (scenario == 'lowSpace' || scenario == 'copyFailed') {
+      if (await journal.exists() ||
+          await root.list().any(
+            (node) =>
+                node is Directory &&
+                node.absolute.path != profiles.original.path,
+          )) {
+        throw StateError('A failed snapshot consumed a trial');
+      }
+      retry = true;
+      final retried = await launch();
+      if (retried.rolledBack || await original.readAsString() != 'original') {
+        throw StateError('Snapshot retry failed');
+      }
     }
     if (scenario == 'healthy') {
       final state = jsonDecode(await journal.readAsString());

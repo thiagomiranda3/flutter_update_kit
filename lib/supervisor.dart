@@ -114,8 +114,14 @@ class MigrationProfiles {
   /// Local directory owned by this slot or profile store.
   final Directory root;
 
+  /// Optional preflight for space on the profile volume.
+  final Future<int> Function(Directory directory)? freeBytes;
+
+  /// Additional free bytes for schema changes beyond the snapshot itself.
+  final int reserveBytes;
+
   /// Stores private copies under a launcher-owned root.
-  const MigrationProfiles(this.root);
+  const MigrationProfiles(this.root, {this.freeBytes, this.reserveBytes = 0});
 
   /// Initial profile used before any migration trial.
   Directory get original => Directory(p.join(root.absolute.path, 'original'));
@@ -135,21 +141,54 @@ class MigrationProfiles {
   }
 
   Future<Directory> _fork(Directory source) async {
-    final copy = await root.absolute.createTemp('trial-');
-    await for (final node in source.list(recursive: true, followLinks: false)) {
-      final path = p.join(copy.path, p.relative(node.path, from: source.path));
-      if (node is Directory) {
-        await Directory(path).create(recursive: true);
-      } else if (node is File) {
-        await File(path).parent.create(recursive: true);
-        await node.copy(path);
-      } else {
-        throw const RecoveryRequired(
-          'Profiles must contain only files and directories',
-        );
+    final capacity = freeBytes;
+    if (reserveBytes < 0 || (reserveBytes > 0 && capacity == null)) {
+      throw ArgumentError('A profile reserve needs a valid space check');
+    }
+    if (capacity != null) {
+      var remaining = await capacity(root) - reserveBytes;
+      await for (final node in source.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (node is File) remaining -= await node.length();
+        if (remaining < 0) break;
+      }
+      if (remaining < 0) {
+        throw const FileSystemException('Not enough room to copy the profile');
       }
     }
-    return copy;
+    final copy = await root.absolute.createTemp('trial-');
+    try {
+      await for (final node in source.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        final path = p.join(
+          copy.path,
+          p.relative(node.path, from: source.path),
+        );
+        if (node is Directory) {
+          await Directory(path).create(recursive: true);
+        } else if (node is File) {
+          await File(path).parent.create(recursive: true);
+          await node.copy(path);
+        } else {
+          throw const RecoveryRequired(
+            'Profiles must contain only files and directories',
+          );
+        }
+      }
+      return copy;
+    } catch (_) {
+      // Only remove a private scratch tree that no child has ever opened.
+      try {
+        await copy.delete(recursive: true);
+      } on FileSystemException {
+        // Keep the original failure and the last confirmed profile.
+      }
+      rethrow;
+    }
   }
 }
 
@@ -264,10 +303,18 @@ class BundleSupervisor {
         Directory? data = current;
         if (verified) {
           if (!approved) {
+            if (store != null) {
+              try {
+                data = await store._fork(current!);
+              } on FileSystemException {
+                // The candidate never started. Keep it eligible for retry
+                // after the user frees disk space or repairs permissions.
+                return await _runBase(base, withData(current));
+              }
+            }
             state['active'] = base.signature;
             state['trial'] = candidate.signature;
             await _save(state);
-            if (store != null) data = await store._fork(current!);
           }
           child = await _launch(candidate, withData(data));
         }
@@ -309,22 +356,29 @@ class BundleSupervisor {
         state.remove('failures');
         await _save(state);
       }
-      if (!await _usable(base)) {
-        throw const RecoveryRequired('Invalid rollback installation');
-      }
-      final previous = await _launch(
+      return await _runBase(
         base,
         withData(await store?._resolve(state['profile'])),
       );
-      if (previous == null) throw const RecoveryRequired('Base failed startup');
-      final result = await previous.exitCode;
-      if (result != 0) {
-        throw const RecoveryRequired('Base exited unsuccessfully');
-      }
-      return (version: base.version, rolledBack: true, exitCode: result);
     } finally {
       await lock.close();
     }
+  }
+
+  Future<LaunchResult> _runBase(
+    BundleSlot base,
+    Map<String, String> environment,
+  ) async {
+    if (!await _usable(base)) {
+      throw const RecoveryRequired('Invalid rollback installation');
+    }
+    final previous = await _launch(base, environment);
+    if (previous == null) throw const RecoveryRequired('Base failed startup');
+    final result = await previous.exitCode;
+    if (result != 0) {
+      throw const RecoveryRequired('Base exited unsuccessfully');
+    }
+    return (version: base.version, rolledBack: true, exitCode: result);
   }
 
   Future<Map<String, dynamic>> _readJournal() async {

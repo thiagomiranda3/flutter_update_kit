@@ -209,6 +209,12 @@ installerTrust callback on UpdateKit for preflight checks in installer mode.
 Keep system package approval with the OS.
 
 To isolate migrations add profiles pointing to a separate private directory.
+The CLI checks available disk space for the logical size of the snapshot.
+Set `profileReserveBytes` to leave extra space for schema changes. Hosts
+using `MigrationProfiles` directly can pass `freeBytes: availableBytes`
+and `reserveBytes`. If the filesystem cannot supply a copy, the launcher
+reopens the verified base without recording a failed trial and retries
+the copy on a later launch.
 Create its original subdirectory with the quiescent pre-upgrade data. The
 child must use UPDATE_PROFILE for every migrated store and call reportHealthy()
 after restoring state. The launcher copies files into a fresh profile and
