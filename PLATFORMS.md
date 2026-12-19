@@ -213,3 +213,21 @@ the staged file and must return true to proceed. A veto, failed check or
 cancellation aborts handoff. Installation rechecks the file against the
 signed descriptor after these callbacks. The low-level `UpdateKit` API
 accepts `freeBytes` and `installerTrust` directly for custom environments.
+
+### Desktop installer verification in CI
+
+The Linux test builds data-only DEB and RPM packages, signs a private feed
+and stages each file. It runs [xdg-open](https://manpages.debian.org/testing/xdg-utils/xdg-open.1.en.html)
+in a disposable desktop profile with a private D-Bus session and virtual
+display. A temporary handler checks the staged path, file extension, bytes
+and digest. This exercises the desktop association without installing
+packages. In production the desktop needs a registered handler. A successful
+dispatch does not guarantee that the user completed installation.
+
+The Windows test checks a signed SDK tool under its real certificate and
+a mismatched pin. It creates an unsigned MSIX with
+[MakeAppx](https://learn.microsoft.com/en-us/windows/msix/package/create-app-package-with-makeappx-tool)
+and a signed test feed. The native trust callback must reject the staged
+file before Explorer can open it. The probe never imports certificates or
+installs the package. A production MSIX still needs separate testing with
+a trusted publisher, App Installer and user consent.
