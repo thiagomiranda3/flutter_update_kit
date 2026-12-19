@@ -69,3 +69,9 @@ jobs:
         run: |
           dart pub global run fvm:main dart compile exe tool/installer_probe.dart -o probe.AppImage
           dart pub global run fvm:main dart run tool/handoff.dart probe.AppImage
+      - name: Verify DEB and RPM handoff to an isolated desktop handler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm desktop-file-utils xdg-utils libglib2.0-bin shared-mime-info xvfb xauth dbus-daemon
+          dbus-run-session -- xvfb-run -a python3 tool/verify_linux_packages.py --global-fvm

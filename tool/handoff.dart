@@ -16,6 +16,17 @@ Future<void> main(List<String> args) async {
     try {
       final image = File(p.join(dir.path, 'old.AppImage'));
       await image.writeAsString('old');
+      final package =
+          Platform.isLinux &&
+          ['.deb', '.rpm'].contains(p.extension(args.single));
+      final profile = Platform.environment['KIT_PACKAGE_PROFILE'];
+      if (package &&
+          (profile == null ||
+              !File(p.join(profile, 'receive.py')).existsSync())) {
+        throw StateError(
+          'Run Linux package tests with verify_linux_packages.py',
+        );
+      }
       final result = await Process.run(
         Platform.resolvedExecutable,
         [
@@ -26,6 +37,14 @@ Future<void> main(List<String> args) async {
         environment: {
           'KIT_TEST_DIR': dir.absolute.path,
           'APPIMAGE': image.absolute.path,
+          if (package && profile != null) ...{
+            'HOME': profile,
+            'XDG_DATA_HOME': p.join(profile, 'data'),
+            'XDG_CONFIG_HOME': p.join(profile, 'config'),
+            'XDG_CACHE_HOME': p.join(profile, 'cache'),
+            'XDG_CURRENT_DESKTOP': 'GNOME',
+            'KIT_PACKAGE_SOURCE': p.absolute(args.single),
+          },
         },
       );
       stdout.write(result.stdout);
@@ -86,8 +105,11 @@ Future<void> main(List<String> args) async {
         order.add('quit');
       },
     );
-    await updater.checkForUpdates();
-    await Future.wait([updater.quitAndInstall(), updater.quitAndInstall()]);
+    final offer = (await updater.checkForUpdates())!;
+    await Future.wait([
+      for (var i = 0; i < 2; i++)
+        updater.quitAndInstall(expected: offer.release),
+    ]);
     if (order.join(',') != 'flush,quit') {
       throw StateError('Incorrect exit order');
     }
@@ -95,11 +117,14 @@ Future<void> main(List<String> args) async {
     for (int i = 0; i < 150 && !await signal.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    if (await signal.readAsString() != 'ok') {
+    final package = ['.rpm', '.deb'].contains(p.extension(file.path));
+    if (await signal.readAsString() != (package ? asset.digest : 'ok')) {
       throw StateError('No launch signal');
     }
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    stdout.writeln('Verified native handoff on $target');
+    stdout.writeln(
+      'Verified native handoff on $target for ${p.extension(file.path)}',
+    );
   } finally {
     kit.dispose();
     client.close();
