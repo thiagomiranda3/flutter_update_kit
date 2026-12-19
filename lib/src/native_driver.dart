@@ -88,6 +88,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         freeBytes: availableBytes,
         reserveBytes: config.reserveBytes,
         recheckInstallers: config.recheckInstallers,
+        verifyPackage: config.verifyPackage,
         installerTrust: (file) async {
           final thumbprint = config.windowsThumbprint;
           if (thumbprint != null &&

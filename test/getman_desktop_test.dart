@@ -49,6 +49,8 @@ void main() {
             repository: 'Getman',
             manifest: manifest,
           );
+          var verify = false;
+          final policies = <String>[];
           var saves = 0;
           var reads = 0;
           var checks = 0;
@@ -63,10 +65,17 @@ void main() {
             confirmLargerDownload: ignoredRange,
             prepareToQuit: () async {
               saves++;
+              return verify;
+            },
+            verifyInstaller: (path) async {
+              policies.add('trust');
+              return true;
+            },
+            verifyPackage: (path, version) async {
+              expect(File(path).isAbsolute, isTrue);
+              policies.add(version);
               return false;
             },
-            verifyInstaller: (_) async =>
-                fail('Save veto must precede handoff'),
             quit: () async => fail('Unexpected quit'),
           );
           PlatformUpdates open() => http.runWithClient(
@@ -170,6 +179,13 @@ void main() {
           expect(checks, ignoredRange ? 5 : 3);
           expect(saves, ignoredRange ? 1 : 2);
           expect(reads, ignoredRange ? 2 : 1);
+          expect(policies, isEmpty);
+          verify = true;
+          await expectLater(
+            second.apply(expected: restored),
+            throwsFormatException,
+          );
+          expect(policies, ['trust', '1.14.0']);
           expect(estimate.requests, 1);
           expect(estimate.bytes, bytes.length);
         },

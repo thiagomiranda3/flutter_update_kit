@@ -128,6 +128,10 @@ class UpdateKit {
   /// Optional platform signature check before installer handoff.
   final Future<bool> Function(File)? installerTrust;
 
+  /// Optional package metadata policy. Receives the absolute staged file
+  /// path and its signed release version after [installerTrust] succeeds.
+  final Future<bool> Function(String path, String version)? verifyPackage;
+
   /// Resolves each HTTPS GET through a trusted gateway. The URL must retain
   /// its origin and decoded path, adding only a nonempty query. The callback
   /// receives immutable Range and If-Range headers when applicable. It may
@@ -216,6 +220,7 @@ class UpdateKit {
     this.freeBytes,
     this.reserveBytes = 0,
     this.installerTrust,
+    this.verifyPackage,
     this.recheckInstallers = false,
     this.recheckAot = false,
     this.accessToken,

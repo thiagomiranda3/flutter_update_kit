@@ -530,16 +530,28 @@ cancellation aborts handoff. Installation rechecks the file against the
 signed descriptor after these callbacks. The low-level `UpdateKit` API
 accepts `freeBytes` and `installerTrust` directly for custom environments.
 
+Use `verifyPackage(path, version)` on either feed or on `UpdateKit` to
+compare local package metadata with the exact signed release. This check
+runs after the configured trust checks. It receives the absolute path
+of the staged file and the manifest version, including when restored in
+a new session. Return false to keep the host open. Choose an explicit
+mapping from app versions to the package versions your builds produce.
+
 On Linux, import `dart:io` and
 `package:flutter_update_kit/preflight.dart` in the native adapter. To
 reject packages for another application or architecture, add a callback
 to the feed. Use the names expected by the target distribution.
 
 ```dart
-verifyInstaller: (path) async {
+// This DEB pipeline builds revision 1 for every stable app version.
+verifyPackage: (path, version) async {
+  if (!path.endsWith('.deb')) return false;
   final identity = await linuxPackageIdentity(File(path));
-  return identity?.name == 'example-app' &&
-      identity?.architecture == 'amd64';
+  return identity == (
+    name: 'example-app',
+    architecture: 'amd64',
+    version: '$version-1',
+  );
 },
 ```
 

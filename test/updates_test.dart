@@ -2730,6 +2730,53 @@ void main() {
   );
 
   test(
+    'package version policy runs alone and cannot skip final byte verification',
+    () async {
+      await publish('2.3.4', target: 'linux-x64', installer: 'demo.deb');
+      var calls = 0;
+      final updater = UpdateKit(
+        app: 'demo',
+        target: 'linux-x64',
+        channel: 'stable',
+        abi: 'installer',
+        current: '1.0.0',
+        storage: dir,
+        publicKey: public,
+        feed: Uri.https('example.org', '/update.json'),
+        verifyPackage: (path, version) async {
+          expect(File(path).isAbsolute, isTrue);
+          expect(path, endsWith('.deb'));
+          expect(version, '2.3.4');
+          if (++calls == 1) return false;
+          await File(path).writeAsBytes([3, 2, 1]);
+          return true;
+        },
+        client: MockClient(
+          (r) async =>
+              http.Response.bytes(server[r.url.pathSegments.last]!, 200),
+        ),
+      );
+      addTearDown(updater.close);
+      await stage(updater);
+      expect(calls, 0);
+      await expectLater(
+        updater.launchInstaller(),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.message,
+            'reason',
+            contains('package policy'),
+          ),
+        ),
+      );
+      expect((await updater.pendingInstaller())?.version, '2.3.4');
+      await expectLater(updater.launchInstaller(), throwsFormatException);
+      expect(calls, 2);
+      await expectLater(updater.pendingInstaller(), throwsFormatException);
+    },
+  );
+
+  test(
     'installer handoff rechecks bytes and cancellation after preflight',
     () async {
       await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');

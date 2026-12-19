@@ -93,11 +93,12 @@ Future<void> main(List<String> args) async {
   final extension = p.extension(file.path);
   final package = Platform.isLinux && ['.rpm', '.deb'].contains(extension);
   var allowIdentity = false;
-  Future<bool> checkPackage(File staged) async {
-    final identity = await linuxPackageIdentity(staged);
+  Future<bool> checkPackage(String path, String version) async {
+    if (version != '2.0.0') throw StateError('Missing signed package version');
+    final identity = await linuxPackageIdentity(File(path));
     final expected = (
       name: 'kit-fixture',
-      version: extension == '.rpm' ? '2.0.0-1' : '2.0.0',
+      version: extension == '.rpm' ? '$version-1' : version,
       architecture: Platform.environment['KIT_PACKAGE_ARCH']!,
     );
     if (identity != expected) {
@@ -109,7 +110,7 @@ Future<void> main(List<String> args) async {
   const reserve = 4096;
   var free = asset.size + reserve + 2;
   final kit = UpdateKit(
-    installerTrust: package ? checkPackage : null,
+    verifyPackage: package ? checkPackage : null,
     reserveBytes: broken ? reserve : 0,
     freeBytes: broken ? (_) async => free : null,
     app: 'fixture',
@@ -159,7 +160,7 @@ Future<void> main(List<String> args) async {
         await kit.launchInstaller(expected: offer.release);
         throw StateError('Unexpected handoff for a different app');
       } on FormatException catch (error) {
-        if (!error.message.contains('native trust policy')) rethrow;
+        if (!error.message.contains('package policy')) rethrow;
       }
       allowIdentity = true;
       stdout.writeln(

@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Compare package metadata with the signed release version at installer
+  handoff using the optional `verifyPackage` policy.
+
 * Wait for pending platform operations at shutdown with `PlatformUpdates.close()`.
 
 * Coalesce reentrant platform checks and approvals, and reject conflicting

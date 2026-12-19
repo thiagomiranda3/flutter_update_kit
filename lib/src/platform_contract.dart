@@ -250,6 +250,10 @@ class DesktopFeed {
   /// of the staged installer. This runs before a final integrity check.
   final Future<bool> Function(String path)? verifyInstaller;
 
+  /// Optional package policy comparing local metadata with the signed
+  /// version. Receives the absolute path after [verifyInstaller] succeeds.
+  final Future<bool> Function(String path, String version)? verifyPackage;
+
   /// Pins the desktop feed and lifecycle callbacks.
   const DesktopFeed({
     required this.url,
@@ -280,6 +284,7 @@ class DesktopFeed {
     this.windowsThumbprint,
     this.recheckInstallers = true,
     this.verifyInstaller,
+    this.verifyPackage,
   });
 }
 
@@ -318,6 +323,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     super.windowsThumbprint,
     super.recheckInstallers,
     super.verifyInstaller,
+    super.verifyPackage,
   }) : super(url: source.api);
 }
 

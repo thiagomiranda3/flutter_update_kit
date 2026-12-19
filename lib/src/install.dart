@@ -26,7 +26,7 @@ extension DesktopInstallation on UpdateKit {
   }
 
   /// Call only after consent. Save the session and exit after this returns.
-  /// For Linux, the host must have been launched from a writable AppImage.
+  /// Replacing an AppImage requires launching from a writable AppImage.
   Future<void> launchInstaller({
     bool restart = true,
     WindowsInstaller windowsInstaller = WindowsInstaller.interactive,
@@ -41,6 +41,18 @@ extension DesktopInstallation on UpdateKit {
     if (trust != null && !await trust(staged.file)) {
       throw const FormatException('Installer rejected by native trust policy');
     }
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+    final verify = verifyPackage;
+    if (verify != null) {
+      final approved = await verify(
+        staged.file.absolute.path,
+        staged.release.version,
+      );
+      if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+      if (!approved) {
+        throw const FormatException('Installer rejected by package policy');
+      }
+    }
     final free = freeBytes;
     if (free != null) {
       requireUpdateSpace(
@@ -54,7 +66,7 @@ extension DesktopInstallation on UpdateKit {
     // Discard a handoff superseded or cancelled during that time.
     if (_closed || _cancelled) throw http.RequestAbortedException(feed);
     if (recheckInstallers) await _recheckInstaller(staged.release);
-    if (free != null || trust != null || recheckInstallers) {
+    if (free != null || trust != null || verify != null || recheckInstallers) {
       final current = await _installer();
       _require(
         current != null &&
