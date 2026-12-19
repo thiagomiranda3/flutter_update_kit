@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Withdraw pending store requests on disposal. Recheck the original iOS
+  scene before opening StoreKit and bound the product load. Keep an active
+  Play flow through rotation and ignore late results from cancelled lookups.
+
 * Distinguish Sparkle builds with the same version, display bounded plain
   text notes and expose the critical flag to host policy.
 * Require a new foreground action if the app pauses during a save.

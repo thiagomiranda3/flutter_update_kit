@@ -110,6 +110,14 @@ The Getman reference app lives on its dev branch.
 
 ## Verification notes
 
+- A local macOS Getman dev test forced a 404 on the signed Sparkle delta
+  from build 203 to 204. Sparkle fetched the full ZIP, saved the edited
+  tab, relaunched and restored it. The delta reconstructed the target
+  offline in a separate check (1,283,102 bytes vs 45,501,181 bytes for the
+  ZIP). The external supervisor also passed crash, hang, late exit,
+  successful startup, repeated failure and damaged signature scenarios.
+  The app used a temporary bundle identifier, test keys and a loopback feed.
+
 - [Cross-version probe](MIGRATION.md#verify-upgrades-and-rollback-against-the-published-preview)
   alternates the hosted preview and the checkout for eight processes.
   Local tests also simulate malformed journal entries, a torn resume marker,
