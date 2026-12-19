@@ -46,6 +46,25 @@ class _PreviewDriver extends _Driver {
   );
 }
 
+class _StagingDriver extends _Driver implements InstallerStaging {
+  int downloads = 0;
+
+  @override
+  Future<PlatformOffer?> check() async {
+    checks++;
+    return starts == 0
+        ? PlatformOffer('2', phase: downloads > 0 ? 'ready' : 'idle')
+        : null;
+  }
+
+  @override
+  Future<bool> stage(PlatformOffer offer) async {
+    expect(offer.phase, 'idle');
+    downloads++;
+    return true;
+  }
+}
+
 class _FullDriver extends _Driver {
   @override
   Future<PlatformOffer?> check() async {
@@ -165,6 +184,65 @@ class _Pausable extends _Controlled implements PausableDownload {
 }
 
 void main() {
+  test(
+    'unsupported drivers cannot turn a staging request into an install',
+    () async {
+      final driver = _Driver();
+      final updates = PlatformUpdates.withDriver(driver);
+      addTearDown(updates.dispose);
+      final offer = (await updates.check())!;
+      expect(updates.supportsStaging, isFalse);
+      await expectLater(updates.stage(expected: offer), throwsStateError);
+      expect(driver.starts, 0);
+      expect(updates.available, same(offer));
+    },
+  );
+
+  for (final later in [true, false]) {
+    testWidgets('download leaves the host open, restart deferred=$later', (
+      tester,
+    ) async {
+      final driver = _StagingDriver();
+      final updates = PlatformUpdates.withDriver(driver);
+      addTearDown(updates.dispose);
+      final labels = later
+          ? UpdatePromptLabels.ptBR
+          : const UpdatePromptLabels();
+      var saves = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UpdatePrompt(
+            updates: updates,
+            labels: labels,
+            separateDownload: true,
+            beforeApply: () async {
+              saves++;
+              return true;
+            },
+            child: const Text('Unsent draft'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(later ? 'Baixar atualização' : 'Download update'),
+      );
+      await tester.pumpAndSettle();
+      expect(driver.downloads, 1);
+      expect(driver.checks, 2);
+      expect(driver.starts, 0);
+      expect(saves, 0);
+      expect(find.text(labels.restart), findsOneWidget);
+      await tester.tap(find.text(later ? labels.later : labels.restart));
+      await tester.pumpAndSettle();
+      expect(find.text('Unsent draft'), findsOneWidget);
+      expect(find.text(labels.restart), findsNothing);
+      expect(driver.downloads, 1);
+      expect(driver.starts, later ? 0 : 1);
+      expect(saves, later ? 0 : 1);
+    });
+  }
+
   for (final pt in [true, false]) {
     testWidgets('full installer fallback requires a new tap pt=$pt', (
       tester,

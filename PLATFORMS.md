@@ -113,6 +113,24 @@ Flutter prompt. Sparkle handles external notes and HTML in its own UI.
 Disposing a session stops Dart from waiting on its probe. It leaves the
 shared native updater and automatic update preferences intact.
 
+## Download now and restart later
+
+Enable `UpdatePrompt(separateDownload: true, ...)` for Windows and Linux
+desktop feeds. The first action downloads and verifies the installer while
+the app stays open. The prompt then checks the feed again and offers a
+separate **Restart** action. The save hook runs only for that action.
+Optional updates also offer **Later**. Other platforms retain their usual
+store or browser controls.
+
+For a custom interface, inspect `updates.supportsStaging` and pass the
+exact offer the user approved to `updates.stage(expected: offer)`.
+This action never launches the installer. A successful transfer clears
+the previous offer. Call `updates.check()` before displaying a restart
+button, either immediately or after reopening the app. Only an offer
+whose phase is `ready` is already staged. Call `apply(expected: ready)`
+on the next user action. Staging and installation cannot share approval
+or run concurrently.
+
 ## Desktop progress and cancellation
 
 For Windows and Linux, the prompt shows assembled installer bytes and lets

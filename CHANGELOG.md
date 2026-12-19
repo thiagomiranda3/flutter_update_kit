@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Separate Windows and Linux download and restart decisions in the shared
+  API with `PlatformUpdates.stage` and `UpdatePrompt.separateDownload`.
+
 * Check local DEB and RPM names, versions and architectures during
   installer approval with `linuxPackageIdentity` in `preflight.dart`.
 

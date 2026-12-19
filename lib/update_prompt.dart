@@ -28,6 +28,9 @@ class UpdatePromptLabels {
   /// Labels for deferral, consent, restart and recovering a failed check.
   final String later, update, restart, retry;
 
+  /// Download now and wait for a separate restart decision.
+  final String download;
+
   /// Fresh approval for a desktop fallback that needs the full file.
   final String downloadFull;
 
@@ -48,6 +51,7 @@ class UpdatePromptLabels {
     this.inProgress = 'Update in progress',
     this.later = 'Later',
     this.update = 'Update',
+    this.download = 'Download update',
     this.downloadFull = 'Download full installer',
     this.restart = 'Restart',
     this.retry = 'Check again',
@@ -65,6 +69,7 @@ class UpdatePromptLabels {
     inProgress: 'Atualização em andamento',
     later: 'Mais tarde',
     update: 'Atualizar',
+    download: 'Baixar atualização',
     downloadFull: 'Baixar instalador completo',
     restart: 'Reiniciar',
     retry: 'Verificar novamente',
@@ -122,6 +127,10 @@ class UpdatePrompt extends StatefulWidget {
   /// Receives connection errors without replacing the application's UI.
   final void Function(Object)? onError;
 
+  /// On supported desktops, stage first and request separate approval to
+  /// restart. The save hook runs on the restart action only.
+  final bool separateDownload;
+
   /// Graceful save hook before a store handoff or browser reload.
   final Future<bool> Function()? beforeApply;
 
@@ -134,6 +143,7 @@ class UpdatePrompt extends StatefulWidget {
     this.checkInterval,
     this.onError,
     this.beforeApply,
+    this.separateDownload = false,
     this.labels = const UpdatePromptLabels(),
   });
   @override
@@ -329,6 +339,11 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     }
   }
 
+  bool _stage(PlatformOffer offer) =>
+      widget.separateDownload &&
+      widget.updates.supportsStaging &&
+      offer.phase != 'ready';
+
   Future<void> _apply(PlatformOffer offer) async {
     if (_busy || !_foreground) return;
     _timer?.cancel();
@@ -339,22 +354,25 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         _refresh = true;
         return;
       }
-      if (!(await widget.beforeApply?.call() ?? true) ||
+      final stageOnly = _stage(offer);
+      if ((!stageOnly && !(await widget.beforeApply?.call() ?? true)) ||
           !mounted ||
           generation != _generation) {
         return;
       }
       // Saving can outlive the foreground session. Recheck on resume and
       // wait for fresh consent before opening a store or restarting the app.
-      if (!_foreground) return;
+      if (!_foreground || stageOnly != _stage(offer)) return;
       if (_refresh || !identical(widget.updates.available, offer)) {
         _refresh = true;
         return;
       }
-      final applying = widget.updates.apply(
-        expected: offer,
-        immediate: _required(offer) && offer.immediate,
-      );
+      final applying = stageOnly
+          ? widget.updates.stage(expected: offer)
+          : widget.updates.apply(
+              expected: offer,
+              immediate: _required(offer) && offer.immediate,
+            );
       if (widget.updates.canCancelDownload) setState(() => _fraction = null);
       final accepted = await applying;
       if (!mounted || generation != _generation) return;
@@ -363,7 +381,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         _refresh = true;
       }
       if (accepted) {
-        if (_required(offer)) {
+        if (stageOnly || _required(offer)) {
           _refresh = true;
         } else {
           setState(() => _offer = null);
@@ -524,6 +542,8 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                             ? labels.resume
                             : offer.requiresFullDownload
                             ? labels.downloadFull
+                            : _stage(offer)
+                            ? labels.download
                             : offer.phase == 'ready'
                             ? labels.restart
                             : labels.update,
