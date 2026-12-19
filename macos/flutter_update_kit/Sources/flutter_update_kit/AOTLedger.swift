@@ -8,6 +8,28 @@ struct AOTLedger: Codable {
     var confirmed: UInt64?
     var previous: UInt64?
 
+    // Transient resource pressure is not evidence of a bad receipt.
+    // A failed trial is already consumed. Only keep a confirmed selection.
+    func recoveringConfirmed(_ number: UInt64, after error: Error) throws -> Self? {
+        guard confirmed == number, pending == nil else { throw AOTError.stale }
+        var cause: NSError? = error as NSError
+        let temporary = [ENOSPC, EDQUOT, ENOMEM, EMFILE, ENFILE, EBUSY, EAGAIN]
+        // Foundation can wrap a POSIX error. Bound traversal of nested errors.
+        for _ in 0..<4 {
+            guard let current = cause else { break }
+            if current.domain == NSCocoaErrorDomain &&
+                current.code == CocoaError.fileWriteOutOfSpace.rawValue {
+                return nil
+            }
+            if current.domain == NSPOSIXErrorDomain &&
+                temporary.contains(where: { Int($0) == current.code }) {
+                return nil
+            }
+            cause = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return try withdrawing(number)
+    }
+
     func validated() throws -> Self {
         guard highest <= UInt64(Int64.max),
               pending == nil || pending == highest,

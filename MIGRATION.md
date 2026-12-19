@@ -1,5 +1,11 @@
 # Moving from 0.2.0-dev.1 to 0.3.0-dev.1
 
+This checkout includes [unreleased changes](CHANGELOG.md). Multiple-method
+bindings, `InstallerDriver`, `checkInterval` on `UpdatePrompt` and the
+profile space reserve require this development code. Use matching native
+plugins and Dart code from one revision. Build a fresh host before opting
+into relocated AOT blocks.
+
 Start with a test channel, two disposable installations and a fresh signing
 key. Keep a bundled screen and a recoverable user profile. Run the example's
 offline integration test from the root of the kit.

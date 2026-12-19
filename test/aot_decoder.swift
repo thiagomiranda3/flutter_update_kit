@@ -23,6 +23,15 @@ struct DecoderProbe {
         precondition(active.previous == 2 && active.confirmed == 3)
         let next = try active.staging(4).consumingTrial().confirming(4)
         precondition(next.previous == 3 && next.confirmed == 4)
+        let diskFull = CocoaError(.fileWriteOutOfSpace)
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
+                              userInfo: [NSUnderlyingErrorKey: POSIXError(.ENOSPC)])
+        for failure: Error in [diskFull, wrapped, POSIXError(.ENOMEM)] {
+            let deferred = try next.recoveringConfirmed(4, after: failure)
+            precondition(deferred == nil && next.confirmed == 4 && next.previous == 3)
+        }
+        let damaged = try next.recoveringConfirmed(4, after: AOTError.corrupt)
+        precondition(damaged?.confirmed == 3 && damaged?.highest == 4)
         let reverted = try next.withdrawing(4)
         precondition(reverted.highest == 4 && reverted.confirmed == 3 && reverted.previous == nil)
         let bundled = try reverted.withdrawing(3)

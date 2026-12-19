@@ -97,8 +97,11 @@ and asks Flutter to use that bundle. It never edits the installed app.
 Each launch recreates a temporary framework. The next owner removes it.
 
 If the trial exits before confirmation, the next launch chooses the last
-confirmed patch or bundled code. A rejected or damaged confirmed patch
-falls back to bundled code. A hang still needs process termination. This
+confirmed patch or bundled code. A damaged confirmed patch falls back to
+the verified predecessor or bundled code. If the loader runs out of disk
+space, memory or file descriptors while loading confirmed code, it starts
+the bundled app and retains the confirmed selection for the next launch.
+A hang still needs process termination. This
 mechanism cannot reverse data migrations, detect failures after confirmation
 or protect against deletion of the local sequence ledger. Keep changes
 backwards compatible. A missing key or unreadable state leaves the base
@@ -252,8 +255,8 @@ feed seed. The consuming runner still authenticates that file independently.
 ## Recovering a macOS code revision
 
 Runners built with the new journal retain the last confirmed patch when
-a later trial is confirmed. If reading or authenticating the active slot
-fails on launch, the loader tries its predecessor before the bundled code.
+a later trial is confirmed. If the active slot is missing, damaged or
+incompatible, the loader tries its predecessor before the bundled code.
 It rechecks that slot independently. The previous ledger format remains
 readable. The highest observed sequence never decreases.
 

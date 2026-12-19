@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Stream file verification on macOS and preserve confirmed code when
+  loading fails because of temporary disk, memory or file handle limits.
+* Stop a cancelled private feed check before it can use a late credential.
 * Match AOT blocks across single-byte shifts, verify runner permissions,
   preflight disk space and reconstruct Windows and Linux patches in an isolate.
 * Preflight profile copies, preserve retry eligibility after disk failures

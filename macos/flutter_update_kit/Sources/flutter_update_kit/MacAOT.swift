@@ -127,8 +127,12 @@ public final class MacAOT {
                 return project
             }
             catch {
+                guard let recovered = try state.recoveringConfirmed(active, after: error) else {
+                    NSLog("Update Kit deferred confirmed AOT after a resource failure")
+                    return nil
+                }
                 NSLog("Update Kit rejected confirmed AOT: %@", String(describing: error))
-                try save(state.withdrawing(active))
+                try save(recovered)
             }
         }
         return nil
