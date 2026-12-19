@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Reject malformed store and browser metadata. Recheck displayed iOS
+  notes on consent and accept numeric web builds in semantic versions.
+
 * Add `stageAotOrFallback` for opt-in native fallback with a separate
   approval and signed feed checks on both sides of that decision.
 

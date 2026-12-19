@@ -81,4 +81,85 @@ void main() {
     addTearDown(driver.dispose);
     await expectLater(driver.check(), throwsStateError);
   });
+  test(
+    'embedded build numbers and numeric fields agree before reload',
+    () async {
+      var body = <String, Object?>{'version': '1.2.3+11'};
+      var reloads = 0;
+      final driver = BrowserUpdatePlugin(
+        '1.2.3+10',
+        Uri.base,
+        () => reloads++,
+        MockClient((_) async => http.Response(jsonEncode(body), 200)),
+      );
+      addTearDown(driver.dispose);
+      final offer = (await driver.check())!;
+      expect(offer.version, '1.2.3+11');
+      body = {'version': '1.2.3+11', 'build_number': 12};
+      await expectLater(
+        driver.apply(offer, immediate: false),
+        throwsFormatException,
+      );
+      expect(reloads, 0);
+      body = {'version': '1.2.3', 'build_number': 11};
+      await driver.apply(offer, immediate: false);
+      expect(reloads, 1);
+      body = {'version': '1.2.3+9'};
+      expect(await driver.check(), isNull);
+      body = {'version': '1.2.4', 'build_number': ''};
+      expect((await driver.check())!.version, '1.2.4');
+    },
+  );
+
+  test(
+    'malformed deployments never turn into a reload or expose the response',
+    () async {
+      const marker = 'private-value';
+      var body = '{"version":"2.0.0"}';
+      final driver = BrowserUpdatePlugin(
+        '1.0.0',
+        Uri.base,
+        () => fail('Invalid reload'),
+        MockClient((_) async => http.Response(body, 200)),
+      );
+      addTearDown(driver.dispose);
+      final offer = (await driver.check())!;
+      for (final invalid in [
+        '{"version": "$marker"',
+        for (final value in [
+          null,
+          1,
+          marker,
+          '$marker.0.1',
+          '9007199254740992.0.0',
+          '2.0.0-dev.9007199254740992',
+          '2.0.0+9007199254740992',
+        ])
+          jsonEncode({'version': value}),
+        for (final value in [
+          false,
+          marker,
+          {},
+          -1,
+          '-2',
+          '1.5',
+          '0x0a',
+          '9007199254740992',
+        ])
+          jsonEncode({'version': '2.0.0', 'build_number': value}),
+      ]) {
+        body = invalid;
+        await expectLater(
+          driver.apply(offer, immediate: false),
+          throwsA(
+            isA<FormatException>().having(
+              (error) => error.toString(),
+              'description',
+              isNot(contains(marker)),
+            ),
+          ),
+        );
+      }
+    },
+  );
 }

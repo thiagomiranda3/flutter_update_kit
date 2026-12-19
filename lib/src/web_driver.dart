@@ -7,6 +7,46 @@ import 'package:web/web.dart' as web;
 
 import 'platform_contract.dart';
 
+// Flutter usually writes build_number separately. Some deployments use
+// semantic build metadata instead. Compare only exact numeric identifiers.
+const _maxExact = 9007199254740991;
+
+int? _buildNumber(Object? raw) {
+  if (raw == null || raw == '') return null;
+  if (raw is int && raw >= 0 && raw <= _maxExact) return raw;
+  if (raw is String && RegExp(r'^[0-9]{1,16}$').hasMatch(raw)) {
+    final number = int.tryParse(raw);
+    if (number != null && number <= _maxExact) return number;
+  }
+  throw const FormatException('Invalid web build number');
+}
+
+Version _deploymentVersion(Object? raw) {
+  if (raw is! String || raw.length > 256) {
+    throw const FormatException('Expected a deployment version');
+  }
+  try {
+    final parsed = Version.parse(raw);
+    if ([
+      parsed.major,
+      parsed.minor,
+      parsed.patch,
+      ...parsed.preRelease.whereType<int>(),
+      ...parsed.build.whereType<int>(),
+    ].any((part) => part > _maxExact)) {
+      throw const FormatException();
+    }
+    return parsed;
+  } on FormatException {
+    throw const FormatException('Invalid deployment version');
+  }
+}
+
+int? _numericBuild(Version version) {
+  if (version.build.length != 1 || version.build.first is! int) return null;
+  return _buildNumber(version.build.first);
+}
+
 /// Reads Flutter version metadata relative to the HTML base element.
 class BrowserUpdatePlugin extends PlatformDriver {
   /// Installed semantic version, optionally with a numeric build.
@@ -42,10 +82,15 @@ class BrowserUpdatePlugin extends PlatformDriver {
           },
         );
     final data = await _metadata.read(uri);
-    final next = Version.parse(data['version'] as String);
-    final current = Version.parse(version);
-    final build = int.tryParse('${data['build_number']}') ?? 0;
-    final installed = int.tryParse(current.build.join('.'));
+    final next = _deploymentVersion(data['version']);
+    final current = _deploymentVersion(version);
+    final embedded = _numericBuild(next);
+    final separate = _buildNumber(data['build_number']);
+    if (embedded != null && separate != null && embedded != separate) {
+      throw const FormatException('Conflicting web build numbers');
+    }
+    final build = separate ?? embedded;
+    final installed = _numericBuild(current);
     final a = Version(
       next.major,
       next.minor,
@@ -58,10 +103,12 @@ class BrowserUpdatePlugin extends PlatformDriver {
       current.patch,
       pre: current.preRelease.isEmpty ? null : current.preRelease.join('.'),
     );
-    if (a < b || (a == b && (installed == null || build <= installed))) {
+    if (a < b ||
+        (a == b &&
+            (installed == null || build == null || build <= installed))) {
       return null;
     }
-    return PlatformOffer(build > 0 ? '$a+$build' : '$a');
+    return PlatformOffer(build == null ? next.toString() : '$a+$build');
   }
 
   @override

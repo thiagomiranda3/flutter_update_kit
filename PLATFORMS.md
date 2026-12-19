@@ -181,6 +181,11 @@ and bootstrap scripts fresh and deploy assets atomically. Do not serve stale
 metadata through a service worker. The client checks relative to the HTML
 base URL with a unique query parameter. A second metadata check after consent
 rejects a changed deployment before reloading the current page.
+The browser accepts a numeric `build_number` as a string or integer,
+or a numeric build suffix in `version`. When both are present the numbers
+must match. Use values from 0 through 9007199254740991 to keep comparisons
+exact in browsers. Include the current numeric build in the version passed
+to `PlatformUpdates` to detect a rebuild at the same semantic version.
 For example, deploy 1.0.0+1, leave the tab open, deploy 1.0.0+2 and run
 a check. Verify one reload after approval and no offer after the new boot.
 
