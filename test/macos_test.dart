@@ -12,7 +12,13 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final calls = <MethodCall>[];
+  String? readyId;
+  String? readyBuild;
+  var releaseChannel = 'beta';
   setUp(() {
+    readyId = null;
+    readyBuild = '204';
+    releaseChannel = 'beta';
     calls.clear();
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
@@ -27,13 +33,14 @@ void main() {
       }
       if (call.method == 'status') {
         return {
-          'channel': 'beta',
+          'channel': releaseChannel,
           'busy': true,
           'canCheck': false,
           'automaticChecks': false,
           'automaticDownloads': true,
           'allowsAutomaticUpdates': true,
-          'readyBuild': '204',
+          'readyBuild': ?readyBuild,
+          'readyId': ?readyId,
         };
       }
       return null;
@@ -97,8 +104,51 @@ void main() {
         },
       );
       expect(calls.last.method, 'install');
-      expect(calls.last.arguments, {'build': '204'});
+      expect(calls.last.arguments, {'build': '204', 'channel': 'beta'});
       expect(calls.where((call) => call.method == 'install'), hasLength(1));
+    },
+  );
+
+  test(
+    'managed install pins the exact consent through asynchronous saves',
+    () async {
+      readyId = 'a';
+      await expectLater(
+        MacUpdates.quitAndInstall(
+          build: '204',
+          readyId: 'stale',
+          flush: () async => fail('Superseded before consent'),
+        ),
+        throwsStateError,
+      );
+      for (final change in <void Function()>[
+        () => readyId = 'b',
+        () => releaseChannel = 'stable',
+        () => readyBuild = null,
+      ]) {
+        await expectLater(
+          MacUpdates.quitAndInstall(
+            build: '204',
+            flush: () async {
+              change();
+            },
+          ),
+          throwsStateError,
+        );
+      }
+      expect(calls.where((call) => call.method == 'install'), isEmpty);
+      readyBuild = '204';
+      await MacUpdates.quitAndInstall(
+        build: '204',
+        readyId: 'b',
+        flush: () async {},
+      );
+      expect(calls.last.method, 'install');
+      expect(calls.last.arguments, {
+        'build': '204',
+        'channel': 'stable',
+        'readyId': 'b',
+      });
     },
   );
 

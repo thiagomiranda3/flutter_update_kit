@@ -15,7 +15,8 @@ class MacUpdateStatus {
       automaticChecks = fields['automaticChecks'] as bool,
       automaticDownloads = fields['automaticDownloads'] as bool,
       allowsAutomaticUpdates = fields['allowsAutomaticUpdates'] as bool,
-      readyBuild = fields['readyBuild'] as String?;
+      readyBuild = fields['readyBuild'] as String?,
+      readyId = fields['readyId'] as String?;
 
   /// Active Sparkle release channel.
   final String channel;
@@ -29,6 +30,10 @@ class MacUpdateStatus {
 
   /// Build waiting for consent or normal termination.
   final String? readyBuild;
+
+  /// Opaque identity of this managed installation. Older plugins omit it.
+  /// Valid only in the current application process.
+  final String? readyId;
 }
 
 /// Coordinates the native Sparkle driver for the current application.
@@ -93,18 +98,33 @@ abstract final class MacUpdates {
   }
 
   /// Flushes host data and hands off only the selected ready build.
+  /// Pass the readyId from readyOnQuit to bind consent to that installation
+  /// even if a new session has prepared the same build before this call.
   static Future<void> quitAndInstall({
+    String? readyId,
     required String build,
     required Future<void> Function() flush,
   }) async {
     if (_installing) throw StateError('Installation already requested');
     _installing = true;
     try {
-      if ((await status()).readyBuild != build) {
+      final selected = await status();
+      if (selected.readyBuild != build ||
+          (readyId != null && selected.readyId != readyId)) {
         throw StateError('Update is not ready');
       }
       await flush();
-      await _channel.invokeMethod<void>('install', {'build': build});
+      final current = await status();
+      if (current.readyBuild != build ||
+          current.channel != selected.channel ||
+          current.readyId != selected.readyId) {
+        throw StateError('Update changed while saving');
+      }
+      await _channel.invokeMethod<void>('install', {
+        'build': build,
+        'channel': selected.channel,
+        'readyId': ?selected.readyId,
+      });
     } finally {
       _installing = false;
     }

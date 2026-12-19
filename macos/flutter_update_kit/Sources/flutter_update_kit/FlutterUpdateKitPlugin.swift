@@ -9,6 +9,13 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     private var manageRelaunch = false
     private var installNow: (() -> Void)?
     private var readyBuild: String?
+    private var readyId: String?
+
+    private func clearReady() {
+        installNow = nil
+        readyBuild = nil
+        readyId = nil
+    }
 
     // The metadata reply belongs to one accepted information cycle. Events
     // from automatic delivery remain visible to the ordinary event stream.
@@ -37,9 +44,11 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
 
     public func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                         immediateInstallationBlock install: @escaping () -> Void) -> Bool {
+        clearReady()
         if manageRelaunch {
             installNow = install
             readyBuild = item.versionString
+            readyId = UUID().uuidString
         }
         notify("readyOnQuit", item)
         return manageRelaunch
@@ -51,6 +60,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     }
 
     public func userDidCancelDownload(_ updater: SPUUpdater) {
+        clearReady()
         notify("cancelled")
     }
 
@@ -72,6 +82,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
         var payload = ["phase": phase]
         payload["version"] = item?.displayVersionString
         payload["build"] = item?.versionString
+        if phase == "readyOnQuit" { payload["readyId"] = readyId }
         if phase == "available", let item {
             payload["critical"] = item.isCriticalUpdate ? "true" : "false"
             // Sparkle owns external links and HTML. Only pass bounded inline
@@ -111,8 +122,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     }
 
     public func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
-        installNow = nil
-        readyBuild = nil
+        clearReady()
         notify("aborted", error: error)
     }
 
@@ -154,7 +164,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
                         return
                     }
                     let selected = name == "stable" ? nil : name
-                    if let updater = controller?.updater, updater.sessionInProgress, selected != releaseChannel {
+                    if selected != releaseChannel, installNow != nil || controller?.updater.sessionInProgress == true {
                         result(FlutterError(code: "busy", message: "Cannot change channel during an update.", details: nil))
                         return
                     }
@@ -182,6 +192,7 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
                     "allowsAutomaticUpdates": updater.allowsAutomaticUpdates
                 ]
                 status["readyBuild"] = readyBuild
+                status["readyId"] = readyId
                 result(status)
                 return
             case "configure":
@@ -194,7 +205,11 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
                 }
                 if let checks = options["checks"] as? Bool { updater.automaticallyChecksForUpdates = checks }
             case "install":
-                guard let install = installNow, let build = options["build"] as? String, build == readyBuild else {
+                // Compare on the main thread just before invoking Sparkle.
+                // Legacy Dart hosts only send a build.
+                guard let install = installNow, let build = options["build"] as? String, build == readyBuild,
+                      options["channel"] == nil || options["channel"] as? String == (releaseChannel ?? "stable"),
+                      options["readyId"] == nil || options["readyId"] as? String == readyId else {
                     result(FlutterError(code: "not_ready", message: "No matching update is ready.", details: nil))
                     return
                 }

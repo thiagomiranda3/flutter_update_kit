@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Bind Sparkle install requests to the ready session and channel across
+  asynchronous saves, including replacement by the same build.
+
 * Add an optional macOS AOT disk reserve at staging and launch. Write
   synchronized receipts without concatenating a second full code image.
 
