@@ -36,6 +36,28 @@ class _Driver extends PlatformDriver {
   }
 }
 
+class _ReentrantDriver extends _Driver {
+  late PlatformUpdates updates;
+  late Future<PlatformOffer?> nestedCheck;
+  late Future<bool> nestedApply;
+
+  @override
+  Future<PlatformOffer?> check() {
+    final result = super.check();
+    if (checks == 1) nestedCheck = updates.check();
+    return result;
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) {
+    final result = super.apply(offer, immediate: immediate);
+    if (starts == 1) {
+      nestedApply = updates.apply(expected: offer, immediate: immediate);
+    }
+    return result;
+  }
+}
+
 class _PreviewDriver extends _Driver {
   @override
   Future<PlatformOffer?> check() async => PlatformOffer(
@@ -184,6 +206,30 @@ class _Pausable extends _Controlled implements PausableDownload {
 }
 
 void main() {
+  for (final immediate in [true, false]) {
+    test(
+      'synchronous reentry shares only matching requests, immediate=$immediate',
+      () async {
+        final driver = _ReentrantDriver();
+        final updates = driver.updates = PlatformUpdates.withDriver(driver);
+        addTearDown(updates.dispose);
+        final checking = updates.check();
+        expect(driver.nestedCheck, same(checking));
+        final offer = (await checking)!;
+        expect(driver.checks, 1);
+        final applying = updates.apply(expected: offer, immediate: immediate);
+        expect(driver.nestedApply, same(applying));
+        await expectLater(
+          updates.apply(expected: offer, immediate: !immediate),
+          throwsStateError,
+        );
+        expect(await applying, isTrue);
+        expect(driver.starts, 1);
+        expect(updates.available, isNull);
+      },
+    );
+  }
+
   test(
     'unsupported drivers cannot turn a staging request into an install',
     () async {

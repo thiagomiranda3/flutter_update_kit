@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Coalesce reentrant platform checks and approvals, and reject conflicting
+  simultaneous flexible and immediate requests.
+
 * Inspect active, previous and retained profile sizes under the launcher
   lock with `BundleSupervisor.listProfiles()` or `launch --list-profiles`.
 

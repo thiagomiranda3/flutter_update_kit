@@ -16,7 +16,11 @@ The platform-specific checks below need a real, configured host. Use
 action, and dispose the session at shutdown. Pass the exact object seen by
 the user as `expected` when saving or asking for confirmation asynchronously.
 If a newer check supersedes that object, present the current offer again.
-The built-in prompt handles this automatically. Browser and App Store
+The built-in prompt handles this automatically. Concurrent checks share
+one request. Concurrent actions must match, including the `immediate`
+choice. A conflicting request fails without changing the running action.
+
+Browser and App Store
 metadata requests have a 15-second total deadline and a 1 MiB size limit.
 Disposing the session aborts an outstanding lookup. For HTTP 429 and 503,
 the web and iOS adapters honor valid `Retry-After` headers for up to a day.

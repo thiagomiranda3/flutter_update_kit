@@ -30,7 +30,7 @@ class PlatformUpdates {
   final PlatformDriver _driver;
   Future<PlatformOffer?>? _checking;
   Future<bool>? _applying;
-  bool _stageOnly = false;
+  ({bool stageOnly, bool immediate})? _action;
   PlatformOffer? _offer;
   bool _disposed = false;
 
@@ -103,13 +103,23 @@ class PlatformUpdates {
     if (_disposed || _applying != null) {
       return Future.error(StateError('Session closed or installing'));
     }
+    if (_checking case final inFlight?) return inFlight;
     _offer = null;
-    return _checking ??= Future.sync(_driver.check)
-        .then((offer) {
-          if (_disposed) throw StateError('Session closed');
-          return _offer = offer;
-        })
-        .whenComplete(() => _checking = null);
+    // A host callback can synchronously reenter the session.
+    final pending = Completer<PlatformOffer?>();
+    _checking = pending.future;
+    pending.complete(_check());
+    return pending.future;
+  }
+
+  Future<PlatformOffer?> _check() async {
+    try {
+      final offer = await _driver.check();
+      if (_disposed) throw StateError('Session closed');
+      return _offer = offer;
+    } finally {
+      _checking = null;
+    }
   }
 
   /// Whether the current adapter supports a separate installer download.
@@ -142,8 +152,9 @@ class PlatformUpdates {
     if (expected != null && !identical(expected, _offer)) {
       return Future.error(StateError('Offer changed while awaiting approval'));
     }
+    final action = (stageOnly: stageOnly, immediate: immediate);
     if (_applying != null) {
-      if (_stageOnly != stageOnly) {
+      if (_action != action) {
         return Future.error(StateError('A different update action is running'));
       }
       return _applying!;
@@ -155,22 +166,31 @@ class PlatformUpdates {
     if (stageOnly && (!supportsStaging || offer.phase == 'ready')) {
       return Future.error(StateError('No installer to stage'));
     }
-    _stageOnly = stageOnly;
-    return _applying =
-        Future<bool>.sync(
-              () => stageOnly
-                  ? (_driver as InstallerStaging).stage(offer)
-                  : _driver.apply(offer, immediate: immediate),
-            )
-            .then((accepted) {
-              if (accepted) _offer = null;
-              return accepted;
-            })
-            .onError<RecheckDownload>((_, _) {
-              _offer = null;
-              return false;
-            })
-            .whenComplete(() => _applying = null);
+    _action = action;
+    final pending = Completer<bool>();
+    _applying = pending.future;
+    pending.complete(_perform(offer, stageOnly, immediate));
+    return pending.future;
+  }
+
+  Future<bool> _perform(
+    PlatformOffer offer,
+    bool stageOnly,
+    bool immediate,
+  ) async {
+    try {
+      final accepted = stageOnly
+          ? await (_driver as InstallerStaging).stage(offer)
+          : await _driver.apply(offer, immediate: immediate);
+      if (accepted) _offer = null;
+      return accepted;
+    } on RecheckDownload {
+      _offer = null;
+      return false;
+    } finally {
+      _applying = null;
+      _action = null;
+    }
   }
 
   /// Releases the native event subscription and any owned HTTP connections.
