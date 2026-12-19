@@ -161,6 +161,32 @@ callback configured on the supervisor. Keep both slots available and call
 Production validation on signed Windows and Linux distribution builds
 and long-term cleanup of application slots remain open.
 
+### Measure staged runner memory
+
+The worker writes 256 KiB at a time into a private copy. It retains up to
+eight 64 KiB pages from the original code file and a four-byte source
+offset per 1 KiB of relocated output. The compressed patch, runtime,
+verification and I/O buffers also contribute to process memory. The
+launcher still authenticates the complete staged directory.
+
+Use a fresh directory for the first command that writes the fixture.
+Keep publishing and staging in separate processes.
+
+```sh
+fvm dart compile exe tool/measure_runner.dart -o build/measure-runner
+build/measure-runner build/runner-fixture path/to/old-image path/to/new-image
+build/measure-runner build/runner-fixture
+```
+
+On a local macOS host, six alternating pairs of compiled Dart processes
+compared `1584494` and `6912b0d`. The fixture used the Linux directory layout
+with two 30,651,504-byte Getman dev macOS AOT images as opaque test data.
+Each run verified the same 2,324,350-byte block patch and the resulting
+bundle. Median process peak RSS fell from 173.8 MiB to 29.8 MiB. Median
+staging time increased from 374.6 ms to 388.6 ms. Filesystem caches were
+warm. The probe does not execute the fixture or measure application startup.
+The Windows and Linux CI jobs separately exercise native Flutter launches.
+
 ## Opt in to a signed release feed
 
 Configure UpdateKit with the original bundle's semantic version as

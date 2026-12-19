@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Stream Windows and Linux AOT reconstruction into the trial slot with
+  bounded source and output windows. Retain full bundle verification.
+
 * Respect GitHub quota reset times and expose the primary feed's
   retry deadline. Stop superseded schedules before starting a transfer.
 
