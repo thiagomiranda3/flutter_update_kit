@@ -87,6 +87,7 @@ class InstallerDriver extends PlatformDriver
       notes: r.notes,
       phase: value.installerReady ? 'ready' : 'idle',
       mandatory: r.requiredAt(DateTime.now()),
+      mandatoryAfter: r.mandatoryAfter,
     );
   }
 

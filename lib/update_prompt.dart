@@ -74,7 +74,8 @@ class UpdatePrompt extends StatefulWidget {
   final UpdatePromptLabels labels;
 
   /// Optional delay after each operation before another foreground check.
-  /// Null checks only on mount, resume and store events.
+  /// Null disables periodic checks. Mount, resume, store events and
+  /// a pending signed desktop deadline can still trigger a refresh.
   final Duration? checkInterval;
 
   /// Local host policy that can require an eligible update.
@@ -111,6 +112,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   double? _fraction;
   int _generation = 0;
   Timer? _timer;
+  DateTime? _checkStarted;
   bool _foreground = true;
 
   void _validateInterval() {
@@ -126,8 +128,20 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
 
   void _schedule() {
     _timer?.cancel();
-    final interval = widget.checkInterval;
-    if (!_foreground || _busy || interval == null) return;
+    if (!_foreground || _busy) return;
+    var interval = widget.checkInterval;
+    final offer = _offer;
+    final deadline = offer?.mandatory == false ? offer?.mandatoryAfter : null;
+    final checked = _checkStarted;
+    // Revalidate once at the deadline. A withdrawn offer must not become
+    // blocking on a timer alone. A failed refresh must not cause a loop.
+    if (deadline != null && checked != null && checked.isBefore(deadline)) {
+      final remaining = deadline.difference(DateTime.now());
+      const minimum = Duration(milliseconds: 1);
+      final delay = remaining < minimum ? minimum : remaining;
+      if (interval == null || delay < interval) interval = delay;
+    }
+    if (interval == null) return;
     _timer = Timer(widget.updates.nextCheckDelay(interval), () {
       if (!mounted || !_foreground) return;
       // A manual operation may have received a new deadline since scheduling.
@@ -163,6 +177,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   void _bind() {
     _timer?.cancel();
     _generation++;
+    _checkStarted = null;
     unawaited(_sub?.cancel());
     _offer = null;
     _dismissed = null;
@@ -218,6 +233,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final generation = _generation;
     setState(() => _busy = true);
     try {
+      _checkStarted = DateTime.now();
       final offer = await widget.updates.check();
       if (!mounted || generation != _generation) return;
       setState(() {

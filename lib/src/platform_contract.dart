@@ -29,6 +29,10 @@ class PlatformOffer {
   /// Whether the host should keep the prompt visible.
   final bool mandatory;
 
+  /// Deadline from a signed desktop feed. Refresh at this instant before
+  /// enforcing the updated [mandatory] decision, including after deferral.
+  final DateTime? mandatoryAfter;
+
   /// Android download state or 'ready' for a verified desktop installer.
   /// Defaults to 'idle' before handoff.
   final String phase;
@@ -63,6 +67,7 @@ class PlatformOffer {
     this.critical = false,
     this.notes = '',
     this.mandatory = false,
+    this.mandatoryAfter,
     this.phase = 'idle',
     this.flexible = false,
     this.immediate = false,

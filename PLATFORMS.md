@@ -48,6 +48,14 @@ the Escape key defer the displayed build just like **Later**. The host
 route stays open. Required updates and a pending save cannot be dismissed
 this way. After deferral, navigation belongs to the host again.
 
+For signed desktop installers, `PlatformOffer.mandatoryAfter` carries
+the deadline. Even after **Later**, the foreground prompt checks again
+at that point, subject to server cooldowns. This one-time refresh also
+works with periodic checks disabled. Only a fresh required offer blocks
+dismissal. A withdrawn release stays hidden. A failed refresh keeps
+the previous decision until another successful check. Nothing installs
+automatically when the deadline passes.
+
 ## Prompt localization and download state
 
 Pass `labels: UpdatePromptLabels.ptBR` to `UpdatePrompt` for Brazilian

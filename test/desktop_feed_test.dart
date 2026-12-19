@@ -88,8 +88,10 @@ void main() {
       final next = await Ed25519().newKeyPair();
       final oldKey = base64Encode((await old.extractPublicKey()).bytes);
       final nextKey = base64Encode((await next.extractPublicKey()).bytes);
+      final deadline = DateTime.now().toUtc().add(const Duration(days: 1));
       final release = Release(
         sequence: 10,
+        mandatoryAfter: deadline,
         app: 'demo',
         channel: 'stable',
         target: 'linux-x64',
@@ -145,7 +147,10 @@ void main() {
           .sign(next);
       await expectLater(session.check(), throwsFormatException);
       wire = await release.sign(next);
-      expect((await session.check())!.version, '2.0.0');
+      final offer = (await session.check())!;
+      expect(offer.version, '2.0.0');
+      expect(offer.mandatoryAfter, deadline);
+      expect(offer.mandatory, isFalse);
       wire = await release.sign(old);
       await expectLater(session.check(), throwsFormatException);
       expect(session.available, isNull);

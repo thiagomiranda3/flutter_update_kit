@@ -41,6 +41,22 @@ class _LimitedDriver extends _Driver implements CheckCooldown {
   Duration checkCooldown = Duration.zero;
 }
 
+class _DeadlineDriver extends _LimitedDriver {
+  final bool withdrawn;
+  _DeadlineDriver(this.withdrawn);
+
+  @override
+  Future<PlatformOffer?> check() async {
+    if (++checks == 1) {
+      return PlatformOffer(
+        '2',
+        mandatoryAfter: DateTime.now().add(const Duration(seconds: 5)),
+      );
+    }
+    return withdrawn ? null : const PlatformOffer('2', mandatory: true);
+  }
+}
+
 class _ProgressDriver extends _Driver {
   final events = StreamController<StoreProgress>.broadcast();
   bool offline = false;
@@ -696,6 +712,42 @@ void main() {
     expect(driver.starts, 0);
     expect(await session.apply(expected: fresh), isTrue);
   });
+
+  for (final withdrawn in [true, false]) {
+    testWidgets('deadline refresh after deferral, withdrawn=$withdrawn', (
+      tester,
+    ) async {
+      final driver = _DeadlineDriver(withdrawn);
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              checkInterval: withdrawn ? const Duration(hours: 6) : null,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      expect(find.text('Update'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      expect(driver.checks, 1);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(driver.checks, 2);
+      expect(find.text('Later'), findsNothing);
+      expect(find.text('Update'), withdrawn ? findsNothing : findsOneWidget);
+      expect(driver.starts, 0);
+      await tester.pump(const Duration(minutes: 1));
+      expect(driver.checks, 2);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('prompt respects an extended cooldown until polling can resume', (
     tester,
