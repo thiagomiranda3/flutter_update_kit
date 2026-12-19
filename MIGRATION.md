@@ -125,6 +125,19 @@ repair, rejected range or changed local file can increase the actual cost.
 Show the full size alongside the estimate on metered connections. Sparkle
 manages its own transfer and cannot be estimated with this method.
 
+### Measure two installer builds offline
+
+Run `fvm dart run tool/compare_installers.dart old.exe new.exe` from the
+repository. Supply two files with the same supported desktop extension.
+Each run stages the old version in disposable storage and opens the next
+client without a reference path. A simulated server reads the actual
+ranges requested for the new file. The probe verifies its signed digest
+and checks that body bytes and request counts match the prediction.
+
+Compare the two JSON rows, including manifest size. A small source change
+can alter every compressed block. Measure finished packages before
+choosing fixed blocks or FastCDC. Nothing is installed or uploaded.
+
 ## Build, inspect and promote
 
 ```sh
