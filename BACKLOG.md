@@ -97,6 +97,11 @@ The Getman reference app lives on its dev branch.
   See the [Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50523484422/job/155893792135)
   and [Windows](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50523484422/job/155893792151)
   probes. Both reconstructed the signed candidate and rasterized a frame.
+- [x] Verify full signed feed selection and independent runner key verification
+  on [Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50535627274/job/155931784942)
+  and [Windows](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50535627274/job/155931784748).
+  Both retained the native fallback and rendered a frame from the patched AOT.
+  These probes use the example app. Getman integration remains separate.
 - [ ] Test signed distribution builds with platform trust checks enabled.
 - [x] Integrate compatible patches into the release planner and verified feed.
   Use a whole-app update for native changes or incompatible builds.

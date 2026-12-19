@@ -16,6 +16,10 @@ Future<void> main(List<String> args) async {
     try {
       final image = File(p.join(dir.path, 'old.AppImage'));
       await image.writeAsString('old');
+      if (Platform.isLinux && p.extension(args.single) == '.AppImage') {
+        final mode = await Process.run('/bin/chmod', ['750', image.path]);
+        if (mode.exitCode != 0) throw StateError('Cannot prepare old mode');
+      }
       final package =
           Platform.isLinux &&
           ['.deb', '.rpm'].contains(p.extension(args.single));
@@ -107,6 +111,30 @@ Future<void> main(List<String> args) async {
       },
     );
     final offer = (await updater.checkForUpdates())!;
+    if (Platform.isLinux && p.basename(file.path) == 'broken.AppImage') {
+      final image = File(Platform.environment['APPIMAGE']!);
+      try {
+        await updater.quitAndInstall(expected: offer.release);
+        throw StateError('An unlaunchable AppImage was accepted');
+      } on ProcessException catch (error) {
+        if (error.executable != image.path) rethrow;
+      }
+      final leftovers = await root
+          .list()
+          .where((entry) => p.basename(entry.path).startsWith('.update-'))
+          .length;
+      if (order.join(',') != 'flush' ||
+          await image.readAsString() != 'old' ||
+          (await image.stat()).modeString() != 'rwxr-x---' ||
+          leftovers != 0 ||
+          (await kit.pendingInstaller())?.version != '2.0.0') {
+        throw StateError('AppImage rollback did not restore the previous file');
+      }
+      stdout.writeln(
+        'Verified AppImage launch failure rollback and permissions',
+      );
+      return;
+    }
     await Future.wait([
       for (var i = 0; i < 2; i++)
         updater.quitAndInstall(expected: offer.release),

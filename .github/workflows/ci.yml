@@ -71,11 +71,13 @@ jobs:
           & $nsis tool\probe.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dart pub global run fvm:main dart run tool/handoff.dart nsis.exe
-      - name: Verify Linux AppImage replacement and launch
+      - name: Verify Linux AppImage replacement, launch and rollback
         if: runner.os == 'Linux'
         run: |
           dart pub global run fvm:main dart compile exe tool/installer_probe.dart -o probe.AppImage
           dart pub global run fvm:main dart run tool/handoff.dart probe.AppImage
+          printf '#!%s/missing-interpreter\n' "$RUNNER_TEMP" > broken.AppImage
+          dart pub global run fvm:main dart run tool/handoff.dart broken.AppImage
       - name: Verify DEB and RPM handoff, private upgrades and launch
         if: runner.os == 'Linux'
         run: |
