@@ -55,6 +55,84 @@ void main() {
       throwsFormatException,
     );
   });
+  test(
+    'a changed seed after scanning refetches only the damaged range',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final key = await Ed25519().newKeyPair();
+      final seed = File('${dir.path}/previous.AppImage');
+      final random = Random(59);
+      const prefix = ContentChunk.minimum;
+      final target = Uint8List(prefix + 9 * 1024 * 1024);
+      for (int i = prefix; i < target.length; i++) {
+        target[i] = random.nextInt(256);
+      }
+      await seed.writeAsBytes(Uint8List.sublistView(target, prefix));
+      final chunks = await ContentChunk.scan(seed);
+      expect(chunks.length, greaterThan(2));
+      final artifact = Artifact(
+        'app.AppImage',
+        target.length,
+        sha256.convert(target).toString(),
+        chunks: [
+          ContentChunk(
+            prefix,
+            sha256.convert(Uint8List.sublistView(target, 0, prefix)).toString(),
+          ),
+          ...chunks,
+        ],
+      );
+      final wire = await Release(
+        app: 'demo',
+        channel: 'stable',
+        target: 'linux-x64',
+        version: '2.0.0',
+        installer: artifact,
+      ).sign(key);
+      final ranges = <String>[];
+      final client = MockClient((request) async {
+        if (request.url.path == '/feed.json') return http.Response(wire, 200);
+        final range = request.headers['range']!;
+        if (ranges.isEmpty) {
+          final changed = await seed.readAsBytes();
+          changed.last ^= 1;
+          await seed.writeAsBytes(changed, flush: true);
+        }
+        ranges.add(range);
+        final [start, end] = range
+            .substring(6)
+            .split('-')
+            .map(int.parse)
+            .toList();
+        return http.Response.bytes(
+          Uint8List.sublistView(target, start, end + 1),
+          206,
+          headers: {'Content-Range': 'bytes $start-$end/${target.length}'},
+        );
+      });
+      final kit = UpdateKit(
+        app: 'demo',
+        target: 'linux-x64',
+        channel: 'stable',
+        current: '1.0.0',
+        abi: 'fixture',
+        storage: dir,
+        publicKey: base64Encode((await key.extractPublicKey()).bytes),
+        client: client,
+        feed: Uri.https('kit.invalid', '/feed.json'),
+        parallelism: 1,
+      );
+      addTearDown(kit.dispose);
+      await kit.download((await kit.check())!, reuseFrom: seed);
+      expect((await kit.pendingInstaller())!.version, '2.0.0');
+      expect(ranges, [
+        'bytes=0-${prefix - 1}',
+        'bytes=${target.length - chunks.last.size}-${target.length - 1}',
+      ]);
+    },
+  );
+
   test('range cost, parallel download, corrupt cache repair and eviction across versions', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));

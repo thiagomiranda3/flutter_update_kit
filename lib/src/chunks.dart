@@ -147,6 +147,31 @@ Future<bool> _chunkMatches(Uint8List bytes, String expected) {
   );
 }
 
+// A single chunk is capped at 4 MiB. Read directly into the result buffer
+// instead of allocating another stream of blocks for every local cache hit.
+FileRead<Uint8List> _readChunk(String path, ContentChunk chunk, int? offset) =>
+    (check) async {
+      final input = await File(path).open();
+      try {
+        if (offset != null) {
+          await input.setPosition(offset);
+        } else {
+          _require(await input.length() == chunk.size, 'Changed cache entry');
+        }
+        check();
+        final data = await input.read(chunk.size);
+        check();
+        _require(
+          data.length == chunk.size &&
+              sha256.convert(data).toString() == chunk.digest,
+          'Invalid cached bytes',
+        );
+        return data;
+      } finally {
+        await input.close();
+      }
+    };
+
 extension _ChunkTransfer on UpdateKit {
   Directory get _cache => Directory(
     p.join(
@@ -302,9 +327,7 @@ extension _ChunkTransfer on UpdateKit {
       if (offset != null || cache != null) {
         try {
           final path = (offset != null ? seed! : cache!).path;
-          final data = await _readInWorker(
-            _readPayload(path, c.size, c.digest, offset: offset),
-          );
+          final data = await _readInWorker(_readChunk(path, c, offset));
           if (offset == null) verified.add(c.digest);
           return (bytes: data, transferred: 0);
         } on FileSystemException {

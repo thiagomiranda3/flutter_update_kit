@@ -318,17 +318,11 @@ extension _Transfer on UpdateKit {
 }
 
 // Only buffer the declared length. Hash each block as it arrives.
-FileRead<Uint8List> _readPayload(
-  String path,
-  int size,
-  String expected, {
-  int? offset,
-}) => (check) async {
-  final bytes = Uint8List(size);
-  var count = 0;
-  final stream = File(path)
-      .openRead(offset, offset == null ? null : offset + size)
-      .map((chunk) {
+FileRead<Uint8List> _readPayload(String path, int size, String expected) =>
+    (check) async {
+      final bytes = Uint8List(size);
+      var count = 0;
+      final stream = File(path).openRead().map((chunk) {
         check();
         final end = count + chunk.length;
         _require(end <= size, 'Unexpected payload length');
@@ -336,8 +330,8 @@ FileRead<Uint8List> _readPayload(
         count = end;
         return chunk;
       });
-  final digest = await sha256.bind(stream).first;
-  _require(count == size, 'Truncated payload');
-  _require(digest.toString() == expected, 'Payload changed');
-  return bytes;
-};
+      final digest = await sha256.bind(stream).first;
+      _require(count == size, 'Truncated payload');
+      _require(digest.toString() == expected, 'Payload changed');
+      return bytes;
+    };

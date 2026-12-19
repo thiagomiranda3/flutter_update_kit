@@ -227,6 +227,30 @@ If ranges are unavailable or the estimated cost
 is too high, the client uses the complete artifact. Large maps fall back to
 the fixed 2 MiB format. Old clients ignore the new map and use the full file.
 
+Cache hits and seed ranges are read and authenticated in workers. The client
+checks every hit again on each attempt and validates the complete artifact
+before staging. A changed range can be fetched independently. Set a lower
+`parallelism` on systems with little free memory.
+
+To measure timer delays during cache reuse, run the following from a checkout.
+
+```sh
+fvm dart build cli --target=tool/measure_chunk_latency.dart --output=build/latency
+build/latency/bundle/bin/measure_chunk_latency
+```
+
+The first pass fills the cache. Each remaining pass stages a fresh signed
+release from eight 4 MiB chunks at parallelism four, keeping the simulated
+server in memory. A 2 ms timer tracks gaps on the calling isolate. The
+reported RSS is a high-water mark for the process, including the fixture.
+
+In one local macOS comparison against `56b135f`, three processes per
+implementation produced 12 warm passes each. Median staging time fell
+from 484 to 215 ms. The median of each pass's longest timer gap fell
+from 79.6 to 3.4 ms. Median process peak RSS was 130.5 and 124.1 MiB
+respectively. These figures measure synthetic cache reuse. Measure frame
+times and real network traffic separately in the host app.
+
 Before signing, the CLI checks the entire 128 KiB envelope budget,
 including base64 overhead and the signature. If necessary it omits the
 installer range map and reports the switch to a full download on stderr.
