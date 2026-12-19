@@ -45,7 +45,7 @@ jobs:
           dart pub global run fvm:main flutter test --platform chrome test/browser_test.dart
       - name: Linux build prerequisites
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev xvfb xauth libgl1-mesa-dri
       - name: Generate host and compile live adapter
         working-directory: example
         env:
@@ -62,3 +62,27 @@ jobs:
           esac
           dart pub global run fvm:main flutter create --platforms="$platform" --project-name update_kit_example .
           dart pub global run fvm:main flutter build "$TARGET" "${flags[@]}"
+      - name: Reconstruct a signed AOT update and verify a rendered frame
+        if: matrix.platform == 'linux' || matrix.platform == 'windows'
+        env:
+          TARGET: ${{ matrix.platform }}
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -e
+          display=()
+          if [[ "$TARGET" == "linux" ]]; then
+            bundle=example/build/linux/x64/release/bundle
+            image=lib/libapp.so
+            display=(xvfb-run -a)
+          else
+            bundle=example/build/windows/x64/runner/Release
+            image=data/app.so
+          fi
+          mkdir -p build
+          cp -R "$bundle" build/probe-base
+          cp -R "$bundle" build/probe-next
+          cp .github/probes/frame.dart example/lib/frame.dart
+          (cd example && dart pub global run fvm:main flutter build "$TARGET" --release --target lib/frame.dart)
+          # Only the code image is replaceable. Preserve the original native shell.
+          cp "$bundle/$image" "build/probe-next/$image"
+          "${display[@]}" dart pub global run fvm:main dart run .github/probes/runner.dart
