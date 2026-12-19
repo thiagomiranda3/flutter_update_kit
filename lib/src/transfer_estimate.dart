@@ -66,7 +66,9 @@ TransferEstimate _estimateChunks(
   }
   // Use the same 16 KiB request penalty for selection only. Never count
   // that penalty as transferred bytes.
-  if (bytes + requests * transferRequestCost >= asset.size) return _fullTransfer(asset);
+  if (bytes + requests * transferRequestCost >= asset.size) {
+    return _fullTransfer(asset);
+  }
   return (bytes: bytes, requests: requests, differential: true);
 }
 
