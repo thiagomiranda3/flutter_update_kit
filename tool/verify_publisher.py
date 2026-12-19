@@ -3,6 +3,7 @@ import base64
 import json
 from pathlib import Path
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -121,6 +122,44 @@ def verify(root):
           "Unexpected seed in automatic output")
     run("verify", output / "update.json", public)
     output.rename(root / "auto-fixed")
+
+    # Only build may generate and remove automatic sidecars. The source
+    # directory and any unrelated files alongside the installer stay intact.
+    if zstd := shutil.which("zstd"):
+        outside = Path(f"{installer}.zst")
+        outside.write_bytes(b"unrelated")
+        auto["zstdPath"] = zstd
+        configuration.write_text(json.dumps(auto))
+        for expected in ("fixed", "fastcdc-zstd"):
+            if expected == "fastcdc-zstd":
+                seed.write_bytes(b"other")
+            result = run("build", configuration, data=feed + runner)
+            selected, delivery = map(json.loads, result.stderr.splitlines()[-2:])
+            check(selected["installerMap"] == expected, "Incorrect compressed map choice")
+            plan = selected["plans"][expected]
+            check(plan["bodyBytes"] == delivery["installerBytes"] and plan["requests"] == 1,
+                  "AOT estimate out of sync with selected installer")
+            check(outside.read_bytes() == b"unrelated", "Changed a sibling of the input")
+            manifest = output / "update.json"
+            run("verify", manifest, public)
+            names = {"update.json", installer.name}
+            if delivery["delivery"] == "aot":
+                names.add("code.aot")
+            if expected == "fastcdc-zstd":
+                names.add(outside.name)
+                frames = output / outside.name
+                check(frames.stat().st_size == plan["bodyBytes"], "Bad frame estimate")
+                frames.write_bytes(b"damaged")
+                run("verify", manifest, public, success=False)
+            check({f.name for f in output.iterdir()} == names, "Left an unused sidecar")
+            output.rename(root / f"zstd-{expected}")
+        auto["zstdPath"] = str(root / "missing-encoder")
+        configuration.write_text(json.dumps(auto))
+        run("build", configuration, data=feed + runner, success=False)
+        check(not output.exists() and not list(root.glob(".update-kit-*")), "Partial compressed release")
+        check(outside.read_bytes() == b"unrelated", "Input sidecar was damaged")
+        outside.unlink()
+        print("Verified automatic frame choice, rejection, cleanup and AOT estimates")
 
     simple = dict(app="demo", channel="stable", target="linux-x64", version="1.1.0",
                   sequence=5, autoMapFrom=str(seed), installer=str(installer))

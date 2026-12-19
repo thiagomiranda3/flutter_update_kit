@@ -201,8 +201,17 @@ JSON input to `build` or `sign`. Supply a different file from the new
 installer. Keep it outside the release directory. This option compares
 a complete download, aligned blocks and FastCDC for clients with that
 previous file. It leaves existing explicit map settings unchanged when
-omitted. Omit `fastCdc`, `zstdPath` and `aotBuild.previousInstaller` when
-using automatic selection.
+omitted. Omit `fastCdc` and `aotBuild.previousInstaller` when using
+automatic selection.
+
+For `build`, you can combine `autoMapFrom` with an absolute `zstdPath`
+to add a fourth candidate, `fastcdc-zstd`. Enable this when the client
+also has a trusted Zstandard executable. The publisher compares the same
+boundaries with and without compressed frames. The frame descriptors
+must fit in the signed manifest, and only the winning strategy's files
+are included. The temporary sidecar stays in the private build directory.
+The `sign` and `pack` commands reject this combination. The full installer
+must remain available to clients without a decoder or the previous file.
 
 The publisher reports `installerMap` and `plans` as JSON on stderr. It
 ranks viable choices by estimated body bytes plus signed manifest size

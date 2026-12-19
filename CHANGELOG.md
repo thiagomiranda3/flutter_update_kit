@@ -53,7 +53,8 @@
   approval with `previewDownload`. Include English and Portuguese labels.
 
 * Choose fixed blocks, FastCDC or a full installer with `autoMapFrom`
-  when building or signing. Include the choice in AOT cost comparisons.
+  when building or signing. Combine with `zstdPath` in `build` to consider
+  compressed frames. Include the choice in AOT cost comparisons.
 
 * Locate a previously staged installer automatically across Windows and
   Linux upgrades with `reusePreviousInstaller`. Explicit paths win.

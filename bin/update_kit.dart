@@ -302,11 +302,11 @@ Future<void> main(List<String> args) async {
     if (previous is! String ||
         installer is! String ||
         config['fastCdc'] == true ||
-        config['zstdPath'] != null ||
+        (config['zstdPath'] != null && args.first != 'build') ||
         config['aotBuild']?['previousInstaller'] != null ||
         await FileSystemEntity.identical(previous, installer)) {
       throw ArgumentError(
-        'autoMapFrom requires a separate installer and no other map strategy',
+        'autoMapFrom requires a separate installer, no explicit map and build for optional zstdPath',
       );
     }
   }
@@ -388,7 +388,9 @@ Future<void> _writeRelease(
         ? null
         : await Artifact.fromFile(
             File(path),
-            zstdPath: field == 'installer' ? config['zstdPath'] : null,
+            zstdPath: field == 'installer' && config['autoMapFrom'] == null
+                ? config['zstdPath']
+                : null,
             fastCdc: config['fastCdc'] == true && field == 'installer',
             differential:
                 (config['differential'] == true ||
@@ -436,6 +438,7 @@ Future<void> _writeRelease(
       File(config['installer']),
       File(previous),
       (asset) => describe(manualPatch, candidate: asset),
+      zstdPath: config['zstdPath'],
     );
     installer = choice.asset;
     automatic = choice.estimate;
@@ -520,9 +523,26 @@ Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
   Artifact fixed,
   File installer,
   File seed,
-  Release Function(Artifact) describe,
-) async {
-  final chunks = await Artifact.fromFile(installer, fastCdc: true);
+  Release Function(Artifact) describe, {
+  String? zstdPath,
+}) async {
+  // Automatic compression only runs inside the private build directory.
+  // Compare the same boundaries with and without their frame descriptors.
+  final scanned = await Artifact.fromFile(
+    installer,
+    fastCdc: true,
+    zstdPath: zstdPath,
+  );
+  final chunks = !scanned.hasZstd
+      ? scanned
+      : Artifact(
+          scanned.name,
+          scanned.size,
+          scanned.digest,
+          chunks: [
+            for (final c in scanned.chunks) ContentChunk(c.size, c.digest),
+          ],
+        );
   if (fixed.digest != chunks.digest || fixed.size != chunks.size) {
     throw const FileSystemException('Installer changed during planning');
   }
@@ -535,11 +555,15 @@ Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
     ('full', full),
     ('fixed', fixed),
     if (chunks.chunks.isNotEmpty) ('fastcdc', chunks),
+    if (scanned.hasZstd) ('fastcdc-zstd', scanned),
   ]) {
     final release = describe(asset);
     final manifest = release.signedManifestBytes;
     if (manifest > Release.maxManifestBytes) continue;
-    final estimate = await asset.estimateTransfer(reuseFrom: seed);
+    final estimate = await asset.estimateTransfer(
+      reuseFrom: seed,
+      useZstd: asset.hasZstd,
+    );
     final cost =
         estimate.bytes + estimate.requests * transferRequestCost + manifest;
     plans[name] = {
@@ -554,6 +578,9 @@ Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
     }
   }
   if (best == null) throw const FormatException('Manifest too large');
+  if (scanned.hasZstd && !winner.asset.hasZstd) {
+    await File('${installer.path}.zst').delete();
+  }
   stderr.writeln(jsonEncode({'installerMap': strategy, 'plans': plans}));
   return winner;
 }
