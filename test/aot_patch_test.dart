@@ -1,6 +1,7 @@
 // Publisher format, compatibility gate and detached signature.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -38,6 +39,57 @@ void main() {
     signer: key,
   );
 
+  List<int> randomBytes() {
+    final rng = Random(42);
+    return List.generate(32768, (_) => rng.nextInt(256));
+  }
+
+  List<(List<int>, int)> variants(List<int> old) => [
+    ([...old.take(1024), 1, 2, 3, ...old.skip(1024)], 1),
+    ([...old.take(1024), ...old.skip(1031)], 1),
+    (List.filled(old.length, 0), 2),
+    ([...old.take(45), old[45] ^ 5, ...old.skip(46)], 0),
+  ];
+  Future<Uint8List> adaptive() => buildMacAotPatch(
+    installed: base,
+    updated: next,
+    sequence: 7,
+    signer: key,
+    adaptive: true,
+  );
+  test(
+    'adaptive publisher signs the format and saves bytes on shifted code',
+    () async {
+      final old = randomBytes();
+      file(base, binary).writeAsBytesSync(old);
+      for (final (bytes, kind) in variants(old)) {
+        file(next, binary).writeAsBytesSync(bytes);
+        final patch = await adaptive();
+        final legacy = await build();
+        expect(patch.length, lessThanOrEqualTo(legacy.length));
+        if (kind == 0) {
+          expect(patch, legacy);
+          continue;
+        }
+        expect(ascii.decode(patch.take(8).toList()), 'FUKAOT02');
+        expect(ByteData.sublistView(patch).getUint32(184), kind);
+        expect(patch.length, lessThan(512));
+        final signature = Signature(
+          patch.sublist(192, 256),
+          publicKey: await key.extractPublicKey(),
+        );
+        expect(
+          await Ed25519().verify(patch.sublist(0, 192), signature: signature),
+          isTrue,
+        );
+        patch[191] ^= 1;
+        expect(
+          await Ed25519().verify(patch.sublist(0, 192), signature: signature),
+          isFalse,
+        );
+      }
+    },
+  );
   if (Platform.isMacOS) {
     test('Swift validates the Dart patch, base and offline receipt', () async {
       file(next, binary).writeAsStringSync('longer replacement');
@@ -58,8 +110,21 @@ void main() {
         '$root/decoder',
       ]);
       expect(compiler.exitCode, 0, reason: compiler.stderr.toString());
-      final result = await Process.run('$root/decoder', [root]);
-      expect(result.exitCode, 0, reason: result.stderr.toString());
+      Future<void> decode(List<int> target) async {
+        File('$root/expected').writeAsBytesSync(target);
+        final result = await Process.run('$root/decoder', [root]);
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+      }
+
+      await decode(utf8.encode('longer replacement'));
+      final old = randomBytes();
+      file(base, binary).writeAsBytesSync(old);
+      for (final (bytes, _) in variants(old)) {
+        file(next, binary).writeAsBytesSync(bytes);
+        final patch = await adaptive();
+        File('$root/patch').writeAsBytesSync(patch);
+        await decode(bytes);
+      }
     }, timeout: const Timeout(Duration(minutes: 2)));
   }
 

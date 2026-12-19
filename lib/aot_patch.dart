@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/src/aot_delta.dart';
 import 'package:flutter_update_kit/src/macos_build.dart';
 import 'package:path/path.dart' as p;
 
@@ -47,11 +48,14 @@ Uint8List _read(Directory root, String path) {
 
 /// Both inputs are trusted release builds from the same CI job. Always diff
 /// against the originally distributed bundle, even for skipped patches.
+/// Set [adaptive] only for hosts with the version 2 Swift decoder. The
+/// default wire format remains compatible with earlier runners.
 Future<Uint8List> buildMacAotPatch({
   required Directory installed,
   required Directory updated,
   required int sequence,
   required KeyPair signer,
+  bool adaptive = false,
 }) async {
   if (sequence <= 0) throw ArgumentError.value(sequence, 'sequence');
   final base = Directory(p.join(installed.path, 'Contents'));
@@ -106,23 +110,30 @@ Future<Uint8List> buildMacAotPatch({
   final targetHash = sha256.convert(target);
   final baseHash = sha256.convert(original);
   if (targetHash == baseHash) throw const FormatException('No AOT change');
-  // Matching bytes become zero runs. No executable patch instructions.
-  for (var i = 0; i < target.length && i < original.length; i++) {
-    target[i] ^= original[i];
-  }
-  final compressed = ZLibEncoder(raw: true, level: 9).convert(target);
+  final delta = encodeAot(
+    original,
+    target,
+    adaptive: adaptive,
+    extraHeaderBytes: 8,
+  );
+  final compressed = delta.bytes;
+  final extended = delta.kind != 'xor';
+  final codec = ByteData(8)
+    ..setUint32(0, delta.kind == 'full' ? 2 : 1)
+    ..setUint32(4, delta.offset);
   if (compressed.length > _limit) throw const FormatException('Patch too big');
   final sizes = ByteData(16)
     ..setUint64(0, sequence)
     ..setUint64(8, target.length);
   final header = Uint8List.fromList([
-    ...ascii.encode('FUKAOT01'),
+    ...ascii.encode(extended ? 'FUKAOT02' : 'FUKAOT01'),
     ...sizes.buffer.asUint8List(),
     ...sha256.convert(_read(base, runner)).bytes,
     ...sha256.convert(_read(base, _engine)).bytes,
     ...baseHash.bytes,
     ...targetHash.bytes,
     ...sha256.convert(compressed).bytes,
+    if (extended) ...codec.buffer.asUint8List(),
   ]);
   final signature = await Ed25519().sign(header, keyPair: signer);
   return (BytesBuilder(copy: false)

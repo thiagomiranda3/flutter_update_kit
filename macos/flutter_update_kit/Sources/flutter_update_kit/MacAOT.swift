@@ -89,7 +89,7 @@ public final class MacAOT {
     }
 
     private func load(_ sequence: UInt64) throws -> FlutterDartProject {
-        let bytes = try AOTPatch.read(slot(sequence), limit: AOTPatch.limit + AOTPatch.prefix)
+        let bytes = try AOTPatch.read(slot(sequence), limit: AOTPatch.limit + AOTPatch.maxPrefix)
         let patch = try decode(bytes, staged: true)
         guard patch.sequence == sequence else { throw AOTError.corrupt }
         // Never trust a persisted framework or its links. Clone installed

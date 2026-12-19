@@ -20,7 +20,7 @@ struct DecoderProbe {
                          runner: runner, engine: engine, base: base)
         }
 
-        let expected = Data("longer replacement".utf8)
+        let expected = try Data(contentsOf: root.appendingPathComponent("expected"))
         var phase = "decode"
         do {
             let patch = try decode(bytes)
@@ -44,6 +44,12 @@ struct DecoderProbe {
                 } catch AOTError.incompatible {}
                 try original.write(to: file)
             }
+            var damaged = bytes
+            damaged[191] ^= 1
+            do {
+                _ = try decode(damaged)
+                fatalError("Accepted tampered header or signature")
+            } catch AOTError.invalidPatch {}
             phase = "truncated"
             for length in [0, 183, 248] {
                 do {

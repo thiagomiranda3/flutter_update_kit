@@ -36,6 +36,12 @@ let flutterViewController = FlutterViewController(project: MacAOT.start())
 fvm dart run bin/update_kit.dart aot-patch Base.app Next.app 1 patch-1.bin < /secure/aot.key
 ```
 
+Add `--adaptive` after the output filename for hosts built with the
+version 2 decoder. Older hosts require the default version 1 format.
+The publisher compares actual compressed wire sizes, including metadata,
+before choosing same-offset XOR (v1), shifted XOR or a compressed full
+code image (v2). None of these choices can replace native host changes.
+
 5. Fetch the patch as bounded bytes from a trusted location and call
    `await MacAotUpdates.stage(bytes)`. The prototype leaves transport and
    scheduling to the host. Choose an increasing sequence for each attempt,
@@ -58,8 +64,12 @@ No build metadata is altered in either app.
 The publisher signs a fixed-size header with Ed25519. It includes the
 format version, sequence, target size and SHA-256 digests of the host
 executable, Flutter engine, original App binary, target App binary and
-compressed payload. The payload is a raw DEFLATE stream of bytewise XOR
-differences with a zero-extended or truncated base. This works best for
+compressed payload. Version 1 uses a raw DEFLATE stream of bytewise XOR
+differences with a zero-extended or truncated base. Version 2 authenticates
+two additional big-endian 32-bit words before the signature. Mode 1 applies
+XOR to the matching prefix and aligns the remainder at the end, preserving
+insertions verbatim. Its second word is the common prefix length. Mode 2
+carries the full compressed code image with a zero second word. This works best for
 small changes at stable offsets. A layout change can make a patch large.
 The format bounds inputs and output at 128 MiB each and currently buffers
 them in memory. Measure latency, memory and transfer size for each build.

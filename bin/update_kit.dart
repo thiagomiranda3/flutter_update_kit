@@ -34,19 +34,28 @@ Future<void> main(List<String> args) async {
     return;
   }
   if (args.isNotEmpty && args.first == 'aot-patch') {
-    if (args.length != 5 || stdin.hasTerminal) {
-      throw ArgumentError('aot-patch BASE.app NEXT.app SEQUENCE OUT < seed');
+    final adaptive = args.length == 6 && args.last == '--adaptive';
+    if ((!adaptive && args.length != 5) || stdin.hasTerminal) {
+      throw ArgumentError(
+        'aot-patch BASE.app NEXT.app SEQUENCE OUT [--adaptive] < seed',
+      );
     }
     final seed = await stdin.transform(utf8.decoder).join();
     final patch = await buildMacAotPatch(
       installed: Directory(args[1]),
       updated: Directory(args[2]),
       sequence: int.parse(args[3]),
+      adaptive: adaptive,
       signer: await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim())),
     );
     final file = await File(args[4]).create(exclusive: true);
     await file.writeAsBytes(patch, flush: true);
-    stdout.writeln('Signed AOT patch (${patch.length} bytes)');
+    final codec = patch[7] == 49
+        ? 'xor'
+        : patch[187] == 1
+        ? 'shift'
+        : 'full';
+    stdout.writeln('Signed AOT patch (${patch.length} bytes, $codec)');
     return;
   }
   if (args.length == 3 && args.first == "bind") {

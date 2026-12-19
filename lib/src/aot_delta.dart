@@ -7,6 +7,7 @@ import 'dart:typed_data';
   Uint8List base,
   Uint8List next, {
   required bool adaptive,
+  int extraHeaderBytes = 0,
 }) {
   final encoder = ZLibEncoder(raw: true, level: 9);
   Uint8List difference(int offset) {
@@ -36,12 +37,13 @@ import 'dart:typed_data';
         common++;
       }
       final shifted = difference(common);
-      if (shifted.length < result.bytes.length) {
+      if (shifted.length + extraHeaderBytes < result.bytes.length) {
         result = (bytes: shifted, kind: 'shift', offset: common);
       }
     }
     final full = encoder.convert(next);
-    if (full.length < result.bytes.length) {
+    if (full.length + (result.kind == 'xor' ? extraHeaderBytes : 0) <
+        result.bytes.length) {
       result = (bytes: Uint8List.fromList(full), kind: 'full', offset: 0);
     }
   }
