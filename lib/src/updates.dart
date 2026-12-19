@@ -361,24 +361,81 @@ class UpdateKit {
 
   File _file(String name) => File(p.join(_root.path, name));
   File get _state => _file('state.json');
-  Future<Map<String, String>> _read() async {
-    if (!await _state.exists()) return {};
-    final state = Map<String, String>.from(
-      jsonDecode(await _state.readAsString()),
-    );
+  // Bound the journal before parsing and before replacement. A torn record
+  // must never be mistaken for a first run or trigger object collection.
+  static const _journalLimit = 4 * _manifestLimit;
+
+  void _validateJournal(Map<String, String> state) {
+    const versions = {'floor', 'skip', 'staged'};
+    const objects = {
+      'active',
+      'previous',
+      'trial',
+      'pending',
+      'installer',
+      'rejected',
+    };
     for (final entry in state.entries) {
-      if (['floor', 'skip', 'staged'].contains(entry.key)) {
+      if (versions.contains(entry.key)) {
         _version(entry.value);
       } else {
-        _require(_digest.hasMatch(entry.value), 'Invalid journal');
+        _require(
+          objects.contains(entry.key) && _digest.hasMatch(entry.value),
+          'Invalid journal entry',
+        );
       }
     }
+    final choices = ['installer', 'pending', 'trial'].where(state.containsKey);
+    final floor = state['floor'];
+    final staged = state['staged'];
+    _require(
+      choices.length <= 1 &&
+          (choices.isEmpty ||
+              (staged != null &&
+                  _version(staged) > _version(floor ?? current))) &&
+          (floor == null || _version(floor) > _version(current)) &&
+          (floor != null ||
+              !(state.containsKey('active') ||
+                  state.containsKey('previous'))) &&
+          (state['previous'] == null || state['previous'] != state['active']),
+      'Conflicting update journal',
+    );
+  }
+
+  Future<Map<String, String>> _read() async {
+    final type = await FileSystemEntity.type(_state.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return {};
+    _require(
+      type == FileSystemEntityType.file &&
+          await _state.length() <= _journalLimit,
+      'Invalid journal file',
+    );
+    final data = jsonDecode(await _state.readAsString());
+    if (data is! Map<String, dynamic> || data.values.any((v) => v is! String)) {
+      throw const FormatException('Invalid journal structure');
+    }
+    final state = Map<String, String>.from(data);
+    _validateJournal(state);
     return state;
   }
 
   Future<void> _write(Map<String, String> state) async {
-    final staged = await _file('state.tmp')
-        .writeAsString(jsonEncode(state), flush: true);
+    _validateJournal(state);
+    final bytes = utf8.encode(jsonEncode(state));
+    _require(bytes.length <= _journalLimit, 'Oversized journal');
+    final staged = _file('state.tmp');
+    // An interrupted write leaves a disposable sibling. Never write through
+    // it, even if something replaced it with a link to a different file.
+    final type = await FileSystemEntity.type(staged.path, followLinks: false);
+    if (type != FileSystemEntityType.notFound) {
+      _require(
+        type == FileSystemEntityType.file,
+        'Invalid journal temporary file',
+      );
+      await staged.delete();
+    }
+    await staged.create(exclusive: true);
+    await staged.writeAsBytes(bytes, flush: true);
     await staged.rename(_state.path);
     // Only remove immutable objects after publishing the replacement journal.
     try {
@@ -559,7 +616,12 @@ class UpdateKit {
 
   Future<Release> _cached(String id) async {
     final file = _file('$id.json');
-    _require(await file.length() <= _manifestLimit, 'Oversized cached release');
+    _require(
+      await FileSystemEntity.type(file.path, followLinks: false) ==
+              FileSystemEntityType.file &&
+          await file.length() <= _manifestLimit,
+      'Invalid cached release file',
+    );
     final release = await _verify(await file.readAsString());
     _require(_id(release) == id, 'Wrong cached release');
     return release;

@@ -989,6 +989,72 @@ void main() {
     },
   );
 
+  test(
+    'invalid journal never executes, collects or replaces a confirmed module',
+    () async {
+      await publish('1.1.0');
+      await stage(kit);
+      expect(await boot(kit), '1.1.0');
+      await kit.confirm();
+      final file = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('state.json'));
+      final valid = await file.readAsString();
+      final state = jsonDecode(valid) as Map<String, dynamic>;
+      final active = state['active'];
+      var decoded = false;
+      for (final broken in [
+        '{',
+        'null',
+        '[]',
+        ' ' * (512 * 1024 + 1),
+        jsonEncode({...state, 'active': false}),
+        jsonEncode({...state, 'aliased': active}),
+        jsonEncode({...state, 'floor': '0.9.0'}),
+        jsonEncode({...state, 'previous': active}),
+        jsonEncode({...state, 'pending': active}),
+        jsonEncode({
+          ...state,
+          'pending': active,
+          'installer': active,
+          'staged': '1.2.0',
+        }),
+        jsonEncode({...state}..remove('floor')),
+      ]) {
+        await file.writeAsString(broken);
+        await expectLater(
+          host().boot((_) => decoded = true),
+          throwsFormatException,
+        );
+        await expectLater(host().skip('1.3.0'), throwsFormatException);
+        expect(decoded, isFalse);
+        expect(await file.readAsString(), broken);
+      }
+      await file.writeAsString(valid);
+      await File('${file.parent.path}/state.tmp').writeAsString('interrupted');
+      await host().skip('1.2.0');
+      expect(await boot(host()), '1.1.0');
+    },
+  );
+
+  test('does not follow a replacement link in a journal write', () async {
+    await kit.skip('1.1.0');
+    final file = dir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((f) => f.path.endsWith('state.json'));
+    final valid = await file.readAsString();
+    final unrelated = await File('${dir.path}/keep').writeAsString('preserve');
+    final link = await Link('${file.parent.path}/state.tmp')
+        .create(unrelated.path);
+    await expectLater(kit.skip('1.2.0'), throwsFormatException);
+    expect(await unrelated.readAsString(), 'preserve');
+    expect(await file.readAsString(), valid);
+    await link.delete();
+    await kit.skip('1.3.0');
+  }, skip: Platform.isWindows);
+
   test('a signed policy survives truncation, a split write and deletion of either copy', () async {
     await publish('1.1.0');
     final module = (await Release.verify(
