@@ -1,0 +1,168 @@
+// Optional Flutter UI. Keep navigation and controllers in the host subtree.
+import 'dart:async';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+
+class UpdateSurface extends StatelessWidget {
+  final Widget child;
+  final Widget? screen;
+  final AssetBundle? assets;
+  final ThemeData? theme;
+  const UpdateSurface({
+    super.key,
+    required this.child,
+    this.screen,
+    this.assets,
+    this.theme,
+  });
+
+  @override
+  Widget build(BuildContext context) => DefaultAssetBundle(
+    bundle: assets ?? DefaultAssetBundle.of(context),
+    child: Theme(
+      data: theme ?? Theme.of(context),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Offstage(
+            offstage: screen != null,
+            child: ExcludeFocus(
+              excluding: screen != null,
+              child: TickerMode(enabled: screen == null, child: child),
+            ),
+          ),
+          ?screen,
+        ],
+      ),
+    ),
+  );
+}
+
+class UpdatePanel extends StatefulWidget {
+  final AutoUpdater updater;
+  final Future<void> Function()? activate;
+  final String Function(String)? translate;
+  const UpdatePanel({
+    super.key,
+    required this.updater,
+    this.activate,
+    this.translate,
+  });
+  @override
+  State<UpdatePanel> createState() => _UpdatePanelState();
+}
+
+class _UpdatePanelState extends State<UpdatePanel> {
+  StreamSubscription<UpdateEvent>? _events;
+  UpdateEvent? _last;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _listen();
+  }
+
+  void _listen() {
+    _last = widget.updater.kit.lastEvent;
+    _events = widget.updater.events.listen((event) {
+      if (mounted) setState(() => _last = event);
+    });
+  }
+
+  @override
+  void didUpdateWidget(UpdatePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.updater != widget.updater) {
+      unawaited(_events?.cancel());
+      _listen();
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_events?.cancel());
+    super.dispose();
+  }
+
+  String _label(String text) => widget.translate?.call(text) ?? text;
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+    } on Object {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)
+            ?.showSnackBar(SnackBar(content: Text(_label('Update failed'))));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = _last;
+    final updater = widget.updater;
+    final offer = updater.available;
+    final downloading =
+        event?.phase == Phase.downloading || event?.phase == Phase.retrying;
+    final ready = event?.phase == Phase.ready;
+    final notes = offer?.release.notes ?? '';
+    final button = ready
+        ? (offer?.kind == UpdateKind.installer
+              ? 'Restart and install'
+              : 'Apply update')
+        : (event?.phase == Phase.available ? 'Download' : 'Check for updates');
+    Future<void> action() async {
+      if (ready && offer?.kind == UpdateKind.installer) {
+        await updater.quitAndInstall();
+      } else if (ready) {
+        await widget.activate?.call();
+      } else if (event?.phase == Phase.available) {
+        await updater.downloadUpdate();
+      } else {
+        await updater.checkForUpdates(manual: true);
+      }
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            [
+              if (event?.version != null) event!.version!,
+              _label(event?.phase.name ?? 'idle'),
+            ].join(' · '),
+          ),
+        ),
+        if (notes.isNotEmpty)
+          Text(notes, maxLines: 6, overflow: TextOverflow.ellipsis),
+        if (downloading) ...[
+          LinearProgressIndicator(
+            semanticsLabel: _label('Download progress'),
+            value: event!.total == 0 ? null : event.received / event.total,
+          ),
+          TextButton(onPressed: updater.cancel, child: Text(_label('Cancel'))),
+        ] else
+          FilledButton(
+            onPressed:
+                _busy ||
+                    event?.phase == Phase.checking ||
+                    (ready &&
+                        offer?.kind != UpdateKind.installer &&
+                        widget.activate == null)
+                ? null
+                : () => unawaited(_run(action)),
+            child: Text(_label(button)),
+          ),
+      ],
+    );
+  }
+}

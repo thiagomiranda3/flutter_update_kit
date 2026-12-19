@@ -176,6 +176,8 @@ class UpdateKit {
     return bucket;
   }
 
+  UpdateEvent? _lastEvent;
+  UpdateEvent? get lastEvent => _lastEvent;
   Stream<UpdateEvent> get events => _events.stream;
 
   void _emit(
@@ -189,16 +191,18 @@ class UpdateKit {
     Update? update,
   }) {
     if (!_closed) {
-      _events.add((
-        phase: phase,
-        version: version,
-        received: received,
-        total: total,
-        transferred: transferred,
-        bytesPerSecond: bytesPerSecond,
-        error: error,
-        update: update,
-      ));
+      _events.add(
+        _lastEvent = (
+          phase: phase,
+          version: version,
+          received: received,
+          total: total,
+          transferred: transferred,
+          bytesPerSecond: bytesPerSecond,
+          error: error,
+          update: update,
+        ),
+      );
     }
   }
 
