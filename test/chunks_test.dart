@@ -485,6 +485,118 @@ void main() {
   );
 
   final zstd = Platform.environment['KIT_TEST_ZSTD'];
+  test('compressed ranges stop at 4 MiB and skip repeated chunks', () async {
+    const size = 3 * 1024 * 1024;
+    final items = [
+      for (final id in ['1', '2', '3'])
+        ContentChunk(size, id * 64, size * 2 ~/ 3, 'f' * 64),
+    ];
+    final asset = Artifact('app.exe', size * 3, 'e' * 64, chunks: items);
+    expect(await asset.estimateTransfer(useZstd: true), (
+      bytes: size * 2,
+      requests: 2,
+      differential: true,
+    ));
+    final repeated = ContentChunk(ContentChunk.minimum, '1' * 64, 50, 'e' * 64);
+    final next = ContentChunk(ContentChunk.minimum, '2' * 64, 60, 'd' * 64);
+    final split = Artifact(
+      'app.exe',
+      ContentChunk.minimum * 3,
+      'b' * 64,
+      chunks: [repeated, repeated, next],
+    );
+    expect(await split.estimateTransfer(useZstd: true), (
+      bytes: 110,
+      requests: 2,
+      differential: true,
+    ));
+  });
+
+  test('one range spans several decoder batches and independently checks every frame', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    final chunks = <ContentChunk>[];
+    final wire = BytesBuilder();
+    final raw = BytesBuilder();
+    for (var index = 0; index < 5; index++) {
+      final data = Uint8List(ContentChunk.minimum)
+        ..fillRange(0, ContentChunk.minimum, index);
+      final file = await File('${dir.path}/part$index').writeAsBytes(data);
+      final part = await Artifact.fromFile(file, zstdPath: zstd);
+      chunks.add(part.chunks.single);
+      raw.add(data);
+      wire.add(await File('${file.path}.zst').readAsBytes());
+    }
+    final frames = wire.takeBytes();
+    final bytes = raw.takeBytes();
+    final asset = Artifact(
+      'demo.exe',
+      bytes.length,
+      sha256.convert(bytes).toString(),
+      chunks: chunks,
+    );
+    final manifest = await Release(
+      app: 'demo',
+      channel: 'stable',
+      target: 'windows-x64',
+      version: '1.1.0',
+      installer: asset,
+    ).sign(key);
+    for (final mode in ['intact', 'damaged', 'limited']) {
+      final requests = <String>[];
+      final client = MockClient((r) async {
+        if (r.url.path == '/feed.json') return http.Response(manifest, 200);
+        requests.add(r.url.path);
+        if (r.url.path == '/demo.exe') return http.Response.bytes(bytes, 200);
+        final range = '0-${frames.length - 1}';
+        expect(r.headers['range'], 'bytes=$range');
+        final response = Uint8List.fromList(frames);
+        if (mode != 'intact') response.last ^= 1;
+        return http.Response.bytes(
+          response,
+          206,
+          headers: {'content-range': 'bytes $range/${frames.length}'},
+        );
+      });
+      final kit = UpdateKit(
+        app: 'demo',
+        channel: 'stable',
+        target: 'windows-x64',
+        current: '1.0.0',
+        abi: 'v1',
+        storage: await dir.createTemp(),
+        publicKey: base64Encode((await key.extractPublicKey()).bytes),
+        client: client,
+        feed: Uri.https('host.example', '/feed.json'),
+        zstdPath: zstd,
+        parallelism: 2,
+      );
+      addTearDown(kit.close);
+      final offer = (await kit.check())!;
+      expect(await kit.estimateDownload(offer), (
+        bytes: frames.length,
+        requests: 1,
+        differential: true,
+      ));
+      final downloading = kit.download(
+        offer,
+        maxTransferBytes: mode == 'damaged' ? null : frames.length,
+      );
+      if (mode == 'limited') {
+        await expectLater(downloading, throwsA(isA<TransferLimitException>()));
+        expect(await kit.pendingInstaller(), isNull);
+      } else {
+        await downloading;
+        expect(
+          kit.lastEvent!.transferred,
+          frames.length + (mode == 'damaged' ? bytes.length : 0),
+        );
+        expect((await kit.pendingInstaller())!.installer!.digest, asset.digest);
+      }
+      expect(requests, ['/demo.exe.zst', if (mode == 'damaged') '/demo.exe']);
+    }
+  }, skip: zstd == null);
   test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));

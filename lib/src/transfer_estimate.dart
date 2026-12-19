@@ -51,18 +51,44 @@ TransferEstimate _estimateBlocks(Artifact asset, Map<int, int> reusable) {
 TransferEstimate _fullTransfer(Artifact asset) =>
     (bytes: asset.size, requests: 1, differential: false);
 
+// A run of missing, adjacent frames can share one HTTP request. Keep the
+// same upper bound as a single chunk. Decoders still run per signed frame.
+class _FrameRange {
+  final int first;
+  int last;
+  int length;
+  _FrameRange(this.first, this.length) : last = first;
+}
+
 TransferEstimate _estimateChunks(
   Artifact asset,
   bool Function(String digest) local,
-  bool compressed,
-) {
+  bool compressed, {
+  Map<int, _FrameRange>? ranges,
+}) {
   final window = _ReuseWindow<bool>();
   var bytes = 0;
   var requests = 0;
-  for (final c in asset.chunks) {
+  _FrameRange? run;
+  for (final (index, c) in asset.chunks.indexed) {
     if (window.lookup(c, () => true).reused || local(c.digest)) continue;
-    bytes += compressed ? min(c.size, c.frameSize!) : c.size;
-    requests++;
+    if (compressed && c.frameSize! < c.size) {
+      final size = c.frameSize!;
+      bytes += size;
+      if (run != null &&
+          run.last + 1 == index &&
+          run.length + size <= ContentChunk.maximum) {
+        run.last = index;
+        run.length += size;
+      } else {
+        run = _FrameRange(index, size);
+        requests++;
+      }
+      ranges?[index] = run;
+    } else {
+      bytes += c.size;
+      requests++;
+    }
   }
   // Use the same 16 KiB request penalty for selection only. Never count
   // that penalty as transferred bytes.

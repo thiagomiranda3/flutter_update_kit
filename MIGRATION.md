@@ -473,8 +473,12 @@ across app processes. The next transfer may need to start over.
 To enable optional compression, configure `zstdPath` with an absolute trusted
 Zstandard executable on the publisher and on `DesktopFeed` or `UpdateKit`.
 Cancellation stops active decoders and skips full-file fallback. Publish the generated .zst
-sidecar alongside the original installer. Signed frame hashes are checked
-before decompression. Decoding has a memory limit, size limit and timeout.
+sidecar alongside the original installer. Consecutive missing Zstandard
+frames share a range request of at most 4 MiB. A locally available
+chunk or a smaller uncompressed range breaks a run. Each frame still
+has its signed digest checked before decompression and the decoded
+chunk is checked independently. Estimates and transfer limits count
+the shared request once. Decoding has a memory limit, size limit and timeout.
 A client without the tool can use the original file. Keep the executable
 inside a trusted distribution location. The package does not install it.
 

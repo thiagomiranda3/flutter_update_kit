@@ -282,6 +282,7 @@ extension _ChunkTransfer on UpdateKit {
     ({
       Map<String, int> positions,
       Map<String, File> cached,
+      Map<int, _FrameRange> ranges,
       TransferEstimate plan,
     })
   >
@@ -307,12 +308,14 @@ extension _ChunkTransfer on UpdateKit {
     } on FileSystemException {
       /* unreachable cache */
     }
+    final ranges = <int, _FrameRange>{};
     final plan = _estimateChunks(
       asset,
       (hash) => positions.containsKey(hash) || cached.containsKey(hash),
       compressed,
+      ranges: ranges,
     );
-    return (positions: positions, cached: cached, plan: plan);
+    return (positions: positions, cached: cached, ranges: ranges, plan: plan);
   }
 
   Future<void> _rebuildChunks(
@@ -324,7 +327,7 @@ extension _ChunkTransfer on UpdateKit {
     _TransferMeter meter,
     Future<void> Function(List<int>) append,
   ) async {
-    final (:positions, :cached, :plan) = await _planChunks(
+    final (:positions, :cached, :ranges, :plan) = await _planChunks(
       asset,
       seed,
       compressed != null,
@@ -345,6 +348,20 @@ extension _ChunkTransfer on UpdateKit {
       if (failed || _cancelled) throw http.RequestAbortedException(url);
     }
 
+    final active = <_FrameRange, Future<Uint8List>>{};
+    Future<Uint8List> readFrames(_FrameRange range) async {
+      final builder = BytesBuilder(copy: false);
+      await _fetch(
+        compressed!,
+        range.length,
+        builder.add,
+        meter: meter,
+        offset: frameOffsets[range.first],
+        size: packed,
+      );
+      return builder.takeBytes();
+    }
+
     Future<Uint8List> load(int i) async {
       checkGroup();
       final c = asset.chunks[i];
@@ -363,18 +380,21 @@ extension _ChunkTransfer on UpdateKit {
         }
       }
       checkGroup();
-      final builder = BytesBuilder(copy: false);
       if (compressed != null && c.frameSize! < c.size) {
         try {
-          await _fetch(
-            compressed,
-            c.frameSize!,
-            builder.add,
-            meter: meter,
-            offset: frameOffsets[i],
-            size: packed,
+          // A seed or cache entry may have changed after planning. In that
+          // case request its own frame, without disturbing adjacent runs.
+          final range = ranges[i] ?? _FrameRange(i, c.frameSize!);
+          final pending = active.putIfAbsent(range, () => readFrames(range));
+          if (i == range.last) active.remove(range);
+          final data = await pending;
+          checkGroup();
+          final start = frameOffsets[i] - frameOffsets[range.first];
+          final frame = Uint8List.sublistView(
+            data,
+            start,
+            start + c.frameSize!,
           );
-          final frame = builder.takeBytes();
           if (!await _chunkMatches(frame, c.frameDigest!)) {
             throw const _RangeUnavailable();
           }
@@ -395,6 +415,7 @@ extension _ChunkTransfer on UpdateKit {
           throw const _RangeUnavailable();
         }
       }
+      final builder = BytesBuilder(copy: false);
       await _fetch(
         url,
         c.size,
