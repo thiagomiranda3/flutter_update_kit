@@ -346,6 +346,12 @@ void main() {
     await stage('1.8.0', [...unique, 30, 30]);
     // One saved chunk cannot justify 18 requests at 16 KiB overhead each.
     expect(ranges, [null]);
+    final retainedValues = <int>{};
+    for (final file in cache.listSync().whereType<File>()) {
+      retainedValues.add((await file.readAsBytes()).first);
+    }
+    // Keep the last occurrence of each distinct range, even on a full GET.
+    expect(retainedValues, {44, 45, 46, 30});
     await stage('1.9.0', [...unique.map((n) => n + 40), 70, 70, 70]);
     expect(ranges, hasLength(18));
     expect(ranges.last, 'bytes=4456448-4718591');

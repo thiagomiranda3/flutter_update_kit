@@ -215,54 +215,63 @@ extension _ChunkTransfer on UpdateKit {
       lengths[e.key] = stat.size;
       dates[e.key] = stat.modified;
     }
-    final order = files.keys.toList()
-      ..sort((a, b) => dates[a]!.compareTo(dates[b]!));
-    while (used > cacheBytes && order.isNotEmpty) {
-      final oldest = order.removeAt(0);
-      await files.remove(oldest)!.delete();
-      used -= lengths.remove(oldest)!;
+    // Retain the most recent distinct ranges that can coexist. Writing an
+    // entire large artifact through a tiny cache would flush and immediately
+    // evict most of it. Protect later cache hits from earlier insertions.
+    final wanted = <String, ({ContentChunk chunk, int start})>{};
+    var position = asset.size, room = cacheBytes;
+    for (final chunk in asset.chunks.reversed) {
+      position -= chunk.size;
+      if (wanted.containsKey(chunk.digest) || chunk.size > cacheBytes) continue;
+      if (chunk.size > room) break;
+      wanted[chunk.digest] = (chunk: chunk, start: position);
+      room -= chunk.size;
     }
+    // Wrong lengths cannot be hits. Remove them before budgeting protected
+    // entries so oversized damaged files cannot crowd out a fresh range.
+    for (final entry in wanted.entries) {
+      final length = lengths[entry.key];
+      if (length == null || length == entry.value.chunk.size) continue;
+      await files.remove(entry.key)!.delete();
+      used -= length;
+    }
+    final order = files.keys.where((key) => !wanted.containsKey(key)).toList()
+      ..sort((a, b) => dates[b]!.compareTo(dates[a]!));
+    Future<void> makeRoom(int extra) async {
+      while (used > cacheBytes - extra && order.isNotEmpty) {
+        final oldest = order.removeLast();
+        await files.remove(oldest)!.delete();
+        used -= lengths.remove(oldest)!;
+      }
+    }
+
+    await makeRoom(0);
     final input = await file.open();
     try {
-      int position = 0;
-      for (final c in asset.chunks) {
+      for (final item in wanted.values.toList().reversed) {
         if (_cancelled) return;
-        final start = position;
-        position += c.size;
-        if (c.size > cacheBytes || c.size > writable) continue;
+        final c = item.chunk;
         final existing = files[c.digest];
         if (existing != null) {
           // Only skip the second hash for cache hits verified during this
           // attempt. Future reads always authenticate their own bytes.
-          if (lengths[c.digest] == c.size &&
-              (verified.contains(c.digest) ||
-                  await _hashFile(existing.path, c.digest))) {
-            order.remove(c.digest);
-            order.add(c.digest);
+          if (verified.contains(c.digest) ||
+              await _hashFile(existing.path, c.digest)) {
             await existing.setLastModified(DateTime.now());
             continue;
           }
           used -= lengths[c.digest]!;
-          order.remove(c.digest);
           await existing.delete();
         }
-        while (used + c.size > cacheBytes && order.isNotEmpty) {
-          final oldest = order.removeAt(0);
-          await files.remove(oldest)!.delete();
-          used -= lengths.remove(oldest)!;
-        }
+        if (c.size > writable) continue;
+        await makeRoom(c.size);
+        final start = item.start;
         await input.setPosition(start);
         final bytes = await input.read(c.size);
         final temp = File(p.join(dir.path, '.${c.digest}.tmp'));
-        files[c.digest] = await _replaceLocal(
-          File(p.join(dir.path, c.digest)),
-          temp,
-          bytes,
-        );
-        lengths[c.digest] = c.size;
-        if (freeBytes != null) writable -= c.size;
+        await _replaceLocal(File(p.join(dir.path, c.digest)), temp, bytes);
+        writable -= c.size;
         used += c.size;
-        order.add(c.digest);
       }
     } finally {
       await input.close();
