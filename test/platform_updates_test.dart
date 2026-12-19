@@ -36,6 +36,11 @@ class _Driver extends PlatformDriver {
   }
 }
 
+class _LimitedDriver extends _Driver implements CheckCooldown {
+  @override
+  Duration checkCooldown = Duration.zero;
+}
+
 class _ProgressDriver extends _Driver {
   final events = StreamController<StoreProgress>.broadcast();
   bool offline = false;
@@ -533,6 +538,45 @@ void main() {
     await expectLater(session.apply(expected: original), throwsStateError);
     expect(driver.starts, 0);
     expect(await session.apply(expected: fresh), isTrue);
+  });
+
+  testWidgets('prompt respects an extended cooldown until polling can resume', (
+    tester,
+  ) async {
+    final driver = _LimitedDriver()
+      ..checkCooldown = const Duration(seconds: 35);
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    expect(
+      () => session.nextCheckDelay(const Duration(seconds: -1)),
+      throwsArgumentError,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            checkInterval: const Duration(seconds: 10),
+            child: const Text('Host'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(driver.checks, 1);
+    await tester.pump(const Duration(seconds: 34));
+    expect(driver.checks, 1);
+    driver.checkCooldown = const Duration(seconds: 20);
+    await tester.pump(const Duration(seconds: 1));
+    expect(driver.checks, 1);
+    driver.checkCooldown = Duration.zero;
+    await tester.pump(const Duration(seconds: 19));
+    expect(driver.checks, 1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(driver.checks, 2);
+    await tester.pump(const Duration(seconds: 10));
+    expect(driver.checks, 3);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets(

@@ -59,7 +59,10 @@ handoff means that the platform accepted the request. Recheck on resume.
 Both `DesktopFeed` and `GitHubDesktopFeed` accept `retries` (0–5),
 `parallelism` (1–8) and a positive `timeout`. The defaults are two retries,
 three parallel chunk requests and 30 seconds for each header wait, idle
-read or credential lookup.
+read or credential lookup. `UpdatePrompt` extends the polling interval if
+all desktop feed origins are cooling down. For a custom polling timer, call
+`updates.nextCheckDelay(interval)`. Custom adapters can implement
+`CheckCooldown` to supply their own delay.
 
 The [example](example/lib/main.dart) defaults to a local simulation. The
 [offline desktop example](example/lib/offline.dart) signs and applies

@@ -76,6 +76,12 @@ class PlatformOffer {
 /// Progress from Play or a signed desktop installer download.
 typedef StoreProgress = ({String phase, int bytes, int total, int error});
 
+/// Optional scheduling hint for drivers that track server retry deadlines.
+abstract interface class CheckCooldown {
+  /// Remaining delay before at least one feed origin can be queried.
+  Duration get checkCooldown;
+}
+
 /// Optional capability for stopping an application-owned transfer.
 abstract interface class DownloadControl {
   /// True only while the adapter can prevent installer handoff.

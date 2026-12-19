@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Configure retry, concurrency and timeout limits on both desktop feed
+  adapters. UpdatePrompt respects server cooldowns when scheduling checks.
+
 * Report the operation and disk estimates on preflight failure. Write
   directly to a fresh runner image and restore Unix permissions afterwards.
   Avoid caching ranges that would be evicted during the same transfer.

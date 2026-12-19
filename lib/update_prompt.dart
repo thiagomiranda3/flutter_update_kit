@@ -127,7 +127,15 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     _timer?.cancel();
     final interval = widget.checkInterval;
     if (!_foreground || _busy || interval == null) return;
-    _timer = Timer(interval, () => unawaited(_check()));
+    _timer = Timer(widget.updates.nextCheckDelay(interval), () {
+      if (!mounted || !_foreground) return;
+      // A manual operation may have received a new deadline since scheduling.
+      if (widget.updates.nextCheckDelay() > Duration.zero) {
+        _schedule();
+      } else {
+        unawaited(_check());
+      }
+    });
   }
 
   @override

@@ -8,7 +8,8 @@ import 'platform_contract.dart';
 
 /// Bridges a dedicated signed installer updater to PlatformUpdates.
 /// The session owns the updater, including disposal of its kit.
-class InstallerDriver extends PlatformDriver implements PausableDownload {
+class InstallerDriver extends PlatformDriver
+    implements PausableDownload, CheckCooldown {
   final AutoUpdater _updater;
 
   /// Optional reference file for differential transfer.
@@ -27,6 +28,9 @@ class InstallerDriver extends PlatformDriver implements PausableDownload {
       );
     }
   }
+
+  @override
+  Duration get checkCooldown => _updater.kit.nextCheckDelay();
 
   @override
   Stream<StoreProgress> get progress => _updater.events

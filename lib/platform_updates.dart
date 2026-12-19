@@ -12,6 +12,7 @@ export 'src/platform_contract.dart'
     show
         DesktopFeed,
         GitHubDesktopFeed,
+        CheckCooldown,
         DownloadControl,
         PausableDownload,
         PlatformDriver,
@@ -46,6 +47,17 @@ class PlatformUpdates {
 
   /// Last verified offer, cleared on refresh or accepted handoff.
   PlatformOffer? get available => _offer;
+
+  /// Delay for a scheduled check. An adapter can extend [minimum] when
+  /// all feed origins are cooling down. Manual checks remain explicit.
+  Duration nextCheckDelay([Duration minimum = Duration.zero]) {
+    if (minimum.isNegative) throw ArgumentError.value(minimum, 'minimum');
+    if (_driver case final CheckCooldown driver when !_disposed) {
+      final wait = driver.checkCooldown;
+      if (wait > minimum) return wait;
+    }
+    return minimum;
+  }
 
   /// Native Play progress or assembled bytes for desktop installer downloads.
   Stream<StoreProgress> get progress => _driver.progress;

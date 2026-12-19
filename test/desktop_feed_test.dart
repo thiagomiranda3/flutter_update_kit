@@ -61,6 +61,9 @@ void main() {
           ),
           () => MockClient((r) async {
             if (++calls == 1) return http.Response('', 503);
+            if (calls == 3) {
+              return http.Response('', 429, headers: {'retry-after': '300'});
+            }
             return delayed.future;
           }),
         );
@@ -70,6 +73,9 @@ void main() {
         await expectLater(session.check(), throwsA(isA<TimeoutException>()));
         expect(calls, 2);
         delayed.complete(http.Response('', 200));
+        expect(session.nextCheckDelay(), Duration.zero);
+        await expectLater(session.check(), throwsA(isA<UpdateHttpException>()));
+        expect(session.nextCheckDelay().inSeconds, inInclusiveRange(295, 300));
       },
     );
   }
