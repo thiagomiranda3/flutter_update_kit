@@ -227,6 +227,19 @@ staging time increased from 374.6 ms to 388.6 ms. Filesystem caches were
 warm. The probe does not execute the fixture or measure application startup.
 The Windows and Linux CI jobs separately exercise native Flutter launches.
 
+To compare a fresh copy to reuse, run the same compiled probe with
+`build/measure-runner build/runner-fixture --reuse` once to populate the
+fixture, then alternate the command with and without `--reuse`. The
+`newTrees` count should be zero for a repeat and one for a fresh copy.
+Only use this flag with the disposable fixture directory.
+
+On the same 30,651,504-byte fixture with kit `ccf378c`, eight alternating
+pairs of fresh processes gave medians of 406.3 ms to stage from scratch
+and 327.7 ms to reuse the verified tree. Peak process RSS medians were
+36.3 and 29.6 MiB respectively. Reuse did not create another copy of the
+image. These measurements exclude reading the patch from disk and do not
+predict network savings.
+
 ## Opt in to a signed release feed
 
 Configure UpdateKit with the original bundle's semantic version as

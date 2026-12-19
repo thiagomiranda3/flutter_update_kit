@@ -10,8 +10,11 @@ import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 
 Future<void> main(List<String> args) async {
-  if (args.length != 1 && args.length != 3) {
-    throw ArgumentError('measure_runner DIRECTORY [BASE_IMAGE NEXT_IMAGE]');
+  final reuse = args.length == 2 && args.last == '--reuse';
+  if (args.length != 1 && args.length != 3 && !reuse) {
+    throw ArgumentError(
+      'measure_runner DIRECTORY [BASE_IMAGE NEXT_IMAGE | --reuse]',
+    );
   }
   final root = Directory(args.first);
   final base = Directory('${root.path}/base');
@@ -66,7 +69,10 @@ Future<void> main(List<String> args) async {
       type: KeyPairType.ed25519,
     ),
   );
-  final scratch = await root.createTemp('measure-');
+  final scratch = reuse
+      ? await Directory('${root.path}/reusable').create()
+      : await root.createTemp('measure-');
+  final before = await scratch.list().length;
   try {
     final bytes = await patch.readAsBytes();
     var gap = 0;
@@ -90,6 +96,7 @@ Future<void> main(List<String> args) async {
         target: 'linux',
         version: version,
         patch: bytes,
+        reuseStaged: reuse,
       );
     } finally {
       timer.cancel();
@@ -102,9 +109,10 @@ Future<void> main(List<String> args) async {
         'maxGapUs': gap,
         'peakRss': ProcessInfo.maxRss,
         'patchBytes': bytes.length,
+        'newTrees': await scratch.list().length - before,
       }),
     );
   } finally {
-    await scratch.delete(recursive: true);
+    if (!reuse) await scratch.delete(recursive: true);
   }
 }
