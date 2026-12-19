@@ -33,6 +33,7 @@ class PlatformUpdates {
   ({bool stageOnly, bool immediate})? _action;
   PlatformOffer? _offer;
   bool _disposed = false;
+  Future<void>? _closing;
 
   /// Selects the adapter for this platform.
   ///
@@ -190,6 +191,23 @@ class PlatformUpdates {
     } finally {
       _applying = null;
       _action = null;
+    }
+  }
+
+  /// Stops new requests and waits for the current driver operation to
+  /// settle. A store or external installer may continue after handoff.
+  /// Observe errors on the operation itself. Use [dispose] inside host
+  /// callbacks, since awaiting their own completion would block shutdown.
+  Future<void> close() => _closing ??= _shutdown();
+
+  Future<void> _shutdown() async {
+    final active = _checking ?? _applying;
+    dispose();
+    if (active == null) return;
+    try {
+      await active;
+    } on Object {
+      // Preserve the outcome on the original check, stage or apply future.
     }
   }
 

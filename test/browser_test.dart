@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
 import 'package:flutter_update_kit/src/web_driver.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -87,11 +88,15 @@ void main() {
         return pending.future;
       }),
     );
-    final offer = await driver.check();
-    final applied = driver.apply(offer!, immediate: false);
+    final updates = PlatformUpdates.withDriver(driver);
+    final offer = (await updates.check())!;
+    final applied = expectLater(
+      updates.apply(expected: offer),
+      throwsA(isA<http.RequestAbortedException>()),
+    );
     await started.future;
-    driver.dispose();
-    await expectLater(applied, throwsA(isA<http.RequestAbortedException>()));
+    await updates.close().timeout(const Duration(seconds: 5));
+    await applied;
     pending.complete(response());
     await Future<void>.delayed(Duration.zero);
     expect(reloads, 0);

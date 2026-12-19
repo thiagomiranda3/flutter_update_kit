@@ -58,6 +58,33 @@ class _ReentrantDriver extends _Driver {
   }
 }
 
+class _ClosingDriver extends _Driver implements InstallerStaging {
+  final pending = Completer<void>();
+  bool blockCheck = false;
+  int disposals = 0;
+
+  @override
+  Future<PlatformOffer?> check() async {
+    if (blockCheck) await pending.future;
+    return const PlatformOffer('2');
+  }
+
+  @override
+  Future<bool> stage(PlatformOffer offer) async {
+    await pending.future;
+    throw StateError('Transfer cancelled');
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    await pending.future;
+    return false;
+  }
+
+  @override
+  void dispose() => disposals++;
+}
+
 class _PreviewDriver extends _Driver {
   @override
   Future<PlatformOffer?> check() async => PlatformOffer(
@@ -206,6 +233,41 @@ class _Pausable extends _Controlled implements PausableDownload {
 }
 
 void main() {
+  for (final action in ['check', 'stage', 'apply']) {
+    test(
+      'close drains $action exactly once and preserves its result',
+      () async {
+        final driver = _ClosingDriver();
+        final updates = PlatformUpdates.withDriver(driver);
+        final offer = (await updates.check())!;
+        driver.blockCheck = true;
+        final result = switch (action) {
+          'check' => expectLater(updates.check(), throwsStateError),
+          'stage' => expectLater(
+            updates.stage(expected: offer),
+            throwsStateError,
+          ),
+          _ => expectLater(updates.apply(expected: offer), completion(isFalse)),
+        };
+        var closed = false;
+        final closing = updates.close();
+        final observed = closing.then((_) => closed = true);
+        updates.dispose();
+        expect(updates.close(), same(closing));
+        await expectLater(updates.check(), throwsStateError);
+        await expectLater(updates.apply(), throwsStateError);
+        expect(updates.available, isNull);
+        expect(closed, isFalse);
+        expect(driver.disposals, 1);
+        driver.pending.complete();
+        await observed;
+        await result;
+        expect(closed, isTrue);
+        expect(updates.available, isNull);
+      },
+    );
+  }
+
   for (final immediate in [true, false]) {
     test(
       'synchronous reentry shares only matching requests, immediate=$immediate',

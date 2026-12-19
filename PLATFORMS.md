@@ -20,8 +20,13 @@ The built-in prompt handles this automatically. Concurrent checks share
 one request. Concurrent actions must match, including the `immediate`
 choice. A conflicting request fails without changing the running action.
 
-Browser and App Store
-metadata requests have a 15-second total deadline and a 1 MiB size limit.
+Use `await updates.close()` before reusing local storage. It disposes the
+adapter and waits for the active check, download or handoff to settle.
+Continue handling errors on the original request. A native installer or
+store can keep running after handoff. Inside a driver or host callback use
+`updates.dispose()` so the callback can return and shutdown can finish.
+
+Browser and App Store metadata requests have a 15-second total deadline and a 1 MiB size limit.
 Disposing the session aborts an outstanding lookup. For HTTP 429 and 503,
 the web and iOS adapters honor valid `Retry-After` headers for up to a day.
 They use the server's `Date` when available to handle clock differences.

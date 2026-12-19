@@ -156,10 +156,10 @@ void main() {
               expect(reads, 2);
             }
           } finally {
-            first.dispose();
+            await first.close();
           }
           final second = open();
-          addTearDown(second.dispose);
+          addTearDown(second.close);
           final restored = (await second.check())!;
           expect(restored.phase, 'ready');
           expect(restored.estimatedDownloadBytes, isNull);

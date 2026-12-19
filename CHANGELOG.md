@@ -1,5 +1,7 @@
 ## Unreleased
 
+* Wait for pending platform operations at shutdown with `PlatformUpdates.close()`.
+
 * Coalesce reentrant platform checks and approvals, and reject conflicting
   simultaneous flexible and immediate requests.
 
