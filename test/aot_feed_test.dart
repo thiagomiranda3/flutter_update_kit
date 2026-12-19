@@ -189,7 +189,17 @@ void main() {
         free -= prefix + 1;
         await expectLater(
           transfer(second),
-          throwsA(isA<FileSystemException>()),
+          throwsA(
+            isA<UpdateSpaceException>()
+                .having((e) => e.phase, 'phase', UpdateSpacePhase.download)
+                .having(
+                  (e) => e.requiredBytes,
+                  'remaining',
+                  bytes.length - prefix,
+                )
+                .having((e) => e.reserveBytes, 'reserve', 4096)
+                .having((e) => e.availableBytes, 'available', free),
+          ),
         );
         expect(requests, [null]);
         expect((await second.downloadCacheUsage()).temporaryFiles, 2);
@@ -197,7 +207,13 @@ void main() {
         if (changed) {
           await expectLater(
             transfer(second),
-            throwsA(isA<FileSystemException>()),
+            throwsA(
+              isA<UpdateSpaceException>().having(
+                (e) => e.requiredBytes,
+                'restart',
+                bytes.length,
+              ),
+            ),
           );
           expect(stages, 0);
         } else {

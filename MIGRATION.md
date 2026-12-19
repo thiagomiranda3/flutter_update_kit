@@ -315,6 +315,13 @@ budget for the pending signed descriptor and journal. These are estimates,
 so handle filesystem errors if another process consumes space or the
 platform installer needs additional working space.
 
+Catch `UpdateSpaceException` before a general `FileSystemException` to
+identify a failed estimate. Its `phase` identifies the download, native
+handoff, AppImage backup or runner staging. Compare `requiredBytes` with
+`availableBytes - reserveBytes`. A resumed download counts only the
+missing bytes until the server rejects the resume validator. The diagnostics
+report includes the phase and omits the free space reading and paths.
+
 Use the same client for cache maintenance while transfers are idle.
 
 ```dart

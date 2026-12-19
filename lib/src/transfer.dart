@@ -212,11 +212,15 @@ extension _Transfer on UpdateKit {
     Future<void> checkSpace(int prefix) async {
       // Use the selected artifact, including a code-only alternative.
       // A rejected If-Range or bad reconstruction needs a full preflight.
-      if (freeBytes == null) return;
+      final probe = freeBytes;
+      if (probe == null) return;
       preservePrefix = prefix > 0;
-      if (await _budget(_root) < asset.size - prefix) {
-        throw const FileSystemException('Insufficient download space');
-      }
+      requireUpdateSpace(
+        UpdateSpacePhase.download,
+        requiredBytes: asset.size - prefix,
+        availableBytes: await probe(_root),
+        reserveBytes: reserveBytes,
+      );
       preservePrefix = false;
       if (_cancelled || _closed) throw http.RequestAbortedException(url);
     }

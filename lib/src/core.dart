@@ -19,9 +19,11 @@ import 'package:pub_semver/pub_semver.dart';
 import 'file_read.dart';
 import 'github_releases.dart';
 import 'response_body.dart';
+import 'space.dart';
 import 'windows_installer.dart';
 
 export 'github_releases.dart' show GitHubReleases;
+export 'space.dart' show UpdateSpaceException, UpdateSpacePhase;
 export 'windows_installer.dart' show WindowsInstaller;
 
 part 'local_files.dart';

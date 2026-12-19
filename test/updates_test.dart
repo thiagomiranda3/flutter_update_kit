@@ -2427,7 +2427,12 @@ void main() {
         ),
       );
       addTearDown(updater.dispose);
+      final report = UpdateDiagnostics(updater);
+      addTearDown(report.close);
       await expectLater(stage(updater), throwsA(isA<FileSystemException>()));
+      await Future<void>.delayed(Duration.zero);
+      expect(report.snapshot().last['spacePhase'], 'download');
+      expect(report.exportJson(), isNot(contains('availableBytes')));
       expect(await updater.pendingInstaller(), isNull);
       space = 1003;
       await stage(updater);
@@ -2435,7 +2440,14 @@ void main() {
       space = 1002;
       await expectLater(
         updater.launchInstaller(),
-        throwsA(isA<FileSystemException>()),
+        throwsA(
+          isA<UpdateSpaceException>()
+              .having((e) => e.phase, 'phase', UpdateSpacePhase.install)
+              .having((e) => e.requiredBytes, 'required', 3)
+              .having((e) => e.reserveBytes, 'reserve', 1000)
+              .having((e) => e.availableBytes, 'available', 1002)
+              .having((e) => e.path, 'path', isEmpty),
+        ),
       );
       expect(checks, 2);
     },

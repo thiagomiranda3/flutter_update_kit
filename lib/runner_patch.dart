@@ -13,7 +13,10 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
 import 'src/aot_delta.dart';
+import 'src/space.dart';
 import 'supervisor.dart';
+
+export 'src/space.dart' show UpdateSpaceException, UpdateSpacePhase;
 
 const _limit = 128 * 1024 * 1024;
 const _signature = 64;
@@ -226,18 +229,24 @@ Future<BundleSlot> stageRunnerPatch({
   }
   if (freeBytes != null) {
     final available = await freeBytes(staging);
-    var budget = available < reserveBytes ? 0 : available - reserveBytes;
+    var requiredBytes = 0;
     await for (final file in base.root.list(
       recursive: true,
       followLinks: false,
     )) {
       if (file is! File) continue;
       final isImage = p.relative(file.path, from: base.root.path) == name;
-      budget -= isImage ? size : await file.length();
-      if (budget < 0) {
-        throw const FileSystemException('Insufficient runner staging space');
+      requiredBytes += isImage ? size : await file.length();
+      if (requiredBytes < 0) {
+        throw const FileSystemException('Runner tree exceeds supported size');
       }
     }
+    requireUpdateSpace(
+      UpdateSpacePhase.runnerStaging,
+      requiredBytes: requiredBytes,
+      availableBytes: available,
+      reserveBytes: reserveBytes,
+    );
   }
   final root = await staging.createTemp('trial-');
   try {

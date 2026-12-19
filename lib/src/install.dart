@@ -42,9 +42,13 @@ extension DesktopInstallation on UpdateKit {
       throw const FormatException('Installer rejected by native trust policy');
     }
     final free = freeBytes;
-    if (free != null &&
-        await _budget(staged.file.parent) < staged.release.installer!.size) {
-      throw const FileSystemException('Insufficient install space');
+    if (free != null) {
+      requireUpdateSpace(
+        UpdateSpacePhase.install,
+        requiredBytes: staged.release.installer!.size,
+        availableBytes: await free(staged.file.parent),
+        reserveBytes: reserveBytes,
+      );
     }
     // Preflight may wait for native policy UI or application callbacks.
     // Discard a handoff superseded or cancelled during that time.
@@ -100,12 +104,15 @@ extension DesktopInstallation on UpdateKit {
         throw UnsupportedError('Requires a regular AppImage');
       }
       final current = File(path);
-      if (free != null &&
-          await _budget(current.parent) - staged.release.installer!.size <
-              await current.length()) {
-        throw const FileSystemException(
-          'Insufficient space for AppImage backup',
+      if (free != null) {
+        requireUpdateSpace(
+          UpdateSpacePhase.appImageBackup,
+          requiredBytes:
+              staged.release.installer!.size + await current.length(),
+          availableBytes: await free(current.parent),
+          reserveBytes: reserveBytes,
         );
+        if (_closed || _cancelled) throw http.RequestAbortedException(feed);
       }
       final dir = await current.parent.createTemp('.update-');
       final replacement = File(p.join(dir.path, 'next.AppImage'));

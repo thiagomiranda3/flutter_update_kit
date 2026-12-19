@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Report the operation and disk estimates on preflight failure. Write
+  directly to a fresh runner image and restore Unix permissions afterwards.
+  Avoid caching ranges that would be evicted during the same transfer.
+
 * Honor immediate cancellation and allow offer listeners to stop automatic
   transfers before invoking Sparkle or consulting the host download policy.
 

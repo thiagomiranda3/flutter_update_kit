@@ -159,7 +159,12 @@ void main() {
         final oldCount = await root.list().length;
         await expectLater(
           limited(requiredSpace - 1),
-          throwsA(isA<FileSystemException>()),
+          throwsA(
+            isA<UpdateSpaceException>()
+                .having((e) => e.phase, 'phase', UpdateSpacePhase.runnerStaging)
+                .having((e) => e.requiredBytes, 'bytes', requiredSpace)
+                .having((e) => e.reserveBytes, 'reserve', 4096),
+          ),
         );
         expect(await root.list().length, oldCount);
         expect((await limited(requiredSpace)).version, '1.0.1');

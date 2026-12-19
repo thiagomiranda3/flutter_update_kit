@@ -30,6 +30,7 @@ class UpdateDiagnostics {
           'total': event.total,
           if (event.bytesPerSecond > 0) 'bytesPerSecond': event.bytesPerSecond,
           if (error != null) 'errorType': error.runtimeType.toString(),
+          if (error is UpdateSpaceException) 'spacePhase': error.phase.name,
           if (error is UpdateHttpException) ...{
             'statusCode': error.statusCode,
             'fromCooldown': error.fromCooldown,

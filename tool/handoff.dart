@@ -88,7 +88,12 @@ Future<void> main(List<String> args) async {
         ? http.Response(envelope, 200)
         : http.Response.bytes(await file.readAsBytes(), 200),
   );
+  final broken = Platform.isLinux && p.basename(file.path) == 'broken.AppImage';
+  const reserve = 4096;
+  var free = asset.size + reserve + 2;
   final kit = UpdateKit(
+    reserveBytes: broken ? reserve : 0,
+    freeBytes: broken ? (_) async => free : null,
     app: 'fixture',
     channel: 'stable',
     target: target,
@@ -126,8 +131,23 @@ Future<void> main(List<String> args) async {
       },
     );
     final offer = (await updater.checkForUpdates())!;
-    if (Platform.isLinux && p.basename(file.path) == 'broken.AppImage') {
+    if (broken) {
       final image = File(Platform.environment['APPIMAGE']!);
+      try {
+        await kit.launchInstaller(expected: offer.release);
+        throw StateError('Expected insufficient backup space');
+      } on UpdateSpaceException catch (error) {
+        if (error.phase != UpdateSpacePhase.appImageBackup ||
+            error.reserveBytes != reserve ||
+            error.availableBytes != free ||
+            error.requiredBytes != asset.size + 3 ||
+            await image.readAsString() != 'old' ||
+            (await image.stat()).modeString() != 'rwxr-x---') {
+          rethrow;
+        }
+      }
+      stdout.writeln('Verified one-byte AppImage backup shortage');
+      free++;
       try {
         await updater.quitAndInstall(expected: offer.release);
         throw StateError('An unlaunchable AppImage was accepted');
