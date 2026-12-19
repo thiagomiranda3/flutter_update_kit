@@ -182,6 +182,22 @@ showing another estimate. Customize the message with
 The check can take longer because it reads any previous installer
 on a worker. The live example accepts `--dart-define=PREVIEW_DOWNLOAD=true`.
 
+To require fresh consent when the amount changes, set
+`confirmLargerDownload: true` on either desktop feed. This includes the
+preview. Each approval limits planned payload bytes to the displayed
+estimate, including concurrent requests and retries. This excludes feed
+requests, headers and unsolicited bytes from a server ignoring ranges.
+
+If an attempted differential transfer would exceed its estimate,
+`apply` returns false and clears `available`. Call `check` again and
+display the current offer before another `apply(expected: offer)`.
+For the same version and installer digest, the session offers a plain
+transfer with `requiresFullDownload` when there is no saved prefix.
+`UpdatePrompt` refreshes automatically and shows **Download full installer**.
+The user can decline. An attempt already approved for the entire file
+reports a transfer limit error if retrying would exceed that allowance.
+The live example accepts `--dart-define=CONFIRM_LARGER_DOWNLOAD=true`.
+
 ### GitHub Releases and authenticated feeds
 
 Use `GitHubDesktopFeed` with `PlatformUpdates` to select a release by tag on

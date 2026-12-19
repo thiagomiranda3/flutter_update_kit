@@ -46,6 +46,26 @@ class _PreviewDriver extends _Driver {
   );
 }
 
+class _FullDriver extends _Driver {
+  @override
+  Future<PlatformOffer?> check() async {
+    checks++;
+    if (starts > 1) return null;
+    return PlatformOffer(
+      '2',
+      totalBytes: 40 * 1024 * 1024,
+      requiresFullDownload: starts == 1,
+      estimatedDownloadBytes: starts == 0 ? 1024 : 40 * 1024 * 1024,
+    );
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    expect(offer.requiresFullDownload, starts == 1);
+    return ++starts == 2;
+  }
+}
+
 class _LimitedDriver extends _Driver implements CheckCooldown {
   @override
   Duration checkCooldown = Duration.zero;
@@ -146,6 +166,41 @@ class _Pausable extends _Controlled implements PausableDownload {
 
 void main() {
   for (final pt in [true, false]) {
+    testWidgets('full installer fallback requires a new tap pt=$pt', (
+      tester,
+    ) async {
+      final driver = _FullDriver();
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      final labels = pt ? UpdatePromptLabels.ptBR : const UpdatePromptLabels();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UpdatePrompt(
+            updates: session,
+            labels: labels,
+            child: const Text('Host'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1 KiB.'), findsOneWidget);
+      await tester.tap(find.text(labels.update));
+      await tester.pumpAndSettle();
+      expect(driver.starts, 1);
+      expect(driver.checks, 2);
+      expect(find.text(labels.update), findsNothing);
+      expect(
+        find.text(labels.downloadSize(40 << 20, 40 << 20)),
+        findsOneWidget,
+      );
+      final button = find.text(
+        pt ? 'Baixar instalador completo' : 'Download full installer',
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(driver.starts, 2);
+      expect(button, findsNothing);
+    });
     testWidgets('desktop preview is localized and refreshes on veto pt=$pt', (
       tester,
     ) async {

@@ -6,6 +6,7 @@ import 'dart:ui' show AppExitType;
 import 'package:flutter/material.dart';
 
 import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/update_prompt.dart';
 
 const live = bool.fromEnvironment('LIVE_UPDATES');
 const installed = String.fromEnvironment(
@@ -84,6 +85,9 @@ class _ConsoleState extends State<Console> {
                     previousInstaller: previous.isEmpty ? null : previous,
                     previewDownload: const bool.fromEnvironment(
                       'PREVIEW_DOWNLOAD',
+                    ),
+                    confirmLargerDownload: const bool.fromEnvironment(
+                      'CONFIRM_LARGER_DOWNLOAD',
                     ),
                     reusePreviousInstaller: const bool.fromEnvironment(
                       'REUSE_PREVIOUS_INSTALLER',
@@ -299,6 +303,16 @@ class _ConsoleState extends State<Console> {
                             color: Color(0xff425776),
                           ),
                         ),
+                        if (next?.estimatedDownloadBytes
+                            case final int bytes) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            const UpdatePromptLabels().downloadSize(
+                              bytes,
+                              next!.totalBytes,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 22),
                         FilledButton.icon(
                           style: FilledButton.styleFrom(
@@ -314,6 +328,8 @@ class _ConsoleState extends State<Console> {
                           label: Text(
                             next == null
                                 ? 'Check again'
+                                : next.requiresFullDownload
+                                ? const UpdatePromptLabels().downloadFull
                                 : live
                                 ? 'Update'
                                 : 'Simulate update',

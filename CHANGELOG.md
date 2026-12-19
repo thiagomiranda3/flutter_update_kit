@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Opt into `confirmLargerDownload` on signed desktop feeds to obtain fresh
+  consent before switching from an estimated patch to the full installer.
+  Use `useDifferential: false` to skip local reconstruction on a retry.
+
 * Bound both StoreKit loading and UIKit presentation, resolve the pending
   request on engine detach and ignore duplicate or late completions.
 

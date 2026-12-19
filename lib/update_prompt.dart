@@ -28,6 +28,9 @@ class UpdatePromptLabels {
   /// Labels for deferral, consent, restart and recovering a failed check.
   final String later, update, restart, retry;
 
+  /// Fresh approval for a desktop fallback that needs the full file.
+  final String downloadFull;
+
   /// Disabled retry action while the update service requests a delay.
   final String waiting;
 
@@ -45,6 +48,7 @@ class UpdatePromptLabels {
     this.inProgress = 'Update in progress',
     this.later = 'Later',
     this.update = 'Update',
+    this.downloadFull = 'Download full installer',
     this.restart = 'Restart',
     this.retry = 'Check again',
     this.waiting = 'Try again later',
@@ -61,6 +65,7 @@ class UpdatePromptLabels {
     inProgress: 'Atualização em andamento',
     later: 'Mais tarde',
     update: 'Atualizar',
+    downloadFull: 'Baixar instalador completo',
     restart: 'Reiniciar',
     retry: 'Verificar novamente',
     waiting: 'Tente novamente mais tarde',
@@ -517,9 +522,11 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                             ? labels.retry
                             : widget.updates.canResumeDownload
                             ? labels.resume
-                            : (offer.phase == 'ready'
-                                  ? labels.restart
-                                  : labels.update),
+                            : offer.requiresFullDownload
+                            ? labels.downloadFull
+                            : offer.phase == 'ready'
+                            ? labels.restart
+                            : labels.update,
                       ),
                     ),
                   ],
