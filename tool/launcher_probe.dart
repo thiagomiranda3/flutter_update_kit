@@ -1,0 +1,114 @@
+// Invoke the compiled launcher in a separate process against disposable
+// signed slot_child builds. Production platform trust remains enabled.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/supervisor.dart';
+import 'package:path/path.dart' as p;
+
+Future<void> main(List<String> args) async {
+  final [launcher, first, second] = args;
+  final temp = await Directory.systemTemp.createTemp('kit cli ');
+  try {
+    final journal = File(p.join(temp.path, 'journal.json'));
+    final config = File(p.join(temp.path, 'settings.json'));
+    final key = await Ed25519().newKeyPair();
+    final entry = p.join(
+      'bin',
+      Platform.isWindows ? 'slot_child.exe' : 'slot_child',
+    );
+    Future<Map<String, String>> slot(String path, String version) async {
+      final root = Directory(path).absolute;
+      return {
+        'directory': root.path,
+        'version': version,
+        'signature': await signBundle(root, 'probe', version, entry, key),
+      };
+    }
+
+    final base = await slot(first, '1.0.0');
+    final candidate = await slot(second, '1.1.0');
+    final profiles = MigrationProfiles(
+      Directory(p.join(temp.path, 'profiles')),
+    );
+    await profiles.original.create(recursive: true);
+    final original = await File(p.join(profiles.original.path, 'data'))
+        .writeAsString('original');
+    await config.writeAsString(
+      jsonEncode({
+        'app': 'probe',
+        'entry': entry,
+        'base': base,
+        'candidate': candidate,
+        'profiles': profiles.root.path,
+        'journal': journal.path,
+        'publicKey': base64Encode((await key.extractPublicKey()).bytes),
+      }),
+    );
+
+    Future<void> invoke({
+      bool rollback = false,
+      int expected = 0,
+      String? reason,
+    }) async {
+      final result = await Process.run(
+        launcher,
+        [if (rollback) '--rollback-confirmed', config.path],
+        environment: {'GETMAN_TRIAL': 'healthy'},
+      ).timeout(const Duration(seconds: 30));
+      if (result.exitCode != expected ||
+          (reason != null && !result.stderr.toString().contains(reason))) {
+        throw StateError(
+          'Launcher returned ${result.exitCode}: ${result.stderr}',
+        );
+      }
+    }
+
+    final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
+    try {
+      await lock.lock(FileLock.exclusive);
+      await invoke(rollback: true, expected: 78, reason: 'launcher lock');
+      if (await journal.exists()) throw StateError('Contender wrote a journal');
+    } finally {
+      await lock.close();
+    }
+    await invoke(
+      rollback: true,
+      expected: 78,
+      reason: 'No matching confirmed upgrade',
+    );
+    stdout.writeln(
+      'Compiled launcher refused concurrent and unconfirmed rollback',
+    );
+    if (!Platform.isLinux) return;
+    // The unsigned macOS and Windows fixtures cannot pass distribution trust.
+    await invoke();
+    final accepted = jsonDecode(await journal.readAsString());
+    final saved = File(p.join(profiles.root.path, accepted['profile'], 'data'));
+    if (accepted['active'] != candidate['signature'] ||
+        await saved.readAsString() != 'migrated') {
+      throw StateError('CLI missed the first upgrade');
+    }
+    await invoke(rollback: true);
+    await invoke();
+    await invoke(
+      rollback: true,
+      expected: 78,
+      reason: 'No matching confirmed upgrade',
+    );
+    final state = jsonDecode(await journal.readAsString());
+    if (state['active'] != base['signature'] ||
+        state['rejected'] != candidate['signature'] ||
+        state['profile'] != null ||
+        await original.readAsString() != 'original' ||
+        await saved.readAsString() != 'migrated') {
+      throw StateError('CLI changed the wrong profile');
+    }
+    stdout.writeln(
+      'Compiled launcher restored the signed base and retained migrated data',
+    );
+  } finally {
+    await temp.delete(recursive: true);
+  }
+}

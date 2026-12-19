@@ -35,7 +35,7 @@ jobs:
       - name: Verify demo update
         working-directory: example
         run: dart pub global run fvm:main flutter test --no-pub
-      - run: dart pub global run fvm:main dart build cli --target=bin/launch.dart
+      - run: dart pub global run fvm:main dart build cli --target=bin/launch.dart --output=build/launcher
       - name: Verify supervised recovery and repeated launch
         shell: bash
         run: |
@@ -45,6 +45,9 @@ jobs:
           entry=bin/slot_child
           if [[ "$RUNNER_OS" == "Windows" ]]; then entry=bin/slot_child.exe; fi
           dart pub global run fvm:main dart run tool/rollback_probe.dart base-slot candidate-slot "$entry" records
+          launcher=build/launcher/bundle/bin/launch
+          if [[ "$RUNNER_OS" == "Windows" ]]; then launcher="$launcher.exe"; fi
+          dart pub global run fvm:main dart run tool/launcher_probe.dart "$launcher" base-slot candidate-slot
       - name: Verify Windows installer launch
         if: runner.os == 'Windows'
         run: |
