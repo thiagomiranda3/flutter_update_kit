@@ -30,8 +30,8 @@ def prepare(args):
         command("ditto", "-c", "-k", "--keepParent", bundle, args.out / f"app-{version}.zip")
     command(args.sdk / "generate_appcast", "--ed-key-file", args.key,
             "--download-url-prefix", args.prefix, args.out)
-    command(args.sdk / "sign_update", "--verify", "--ed-key-file", args.key, args.out / "appcast.xml")
-    command(sys.executable, Path(__file__).with_name("verify_sparkle.py"), args.sdk, args.key, args.out)
+    command(sys.executable, Path(__file__).with_name("verify_sparkle.py"), args.sdk, args.key, args.out,
+            '--require-signed-feed')
 
 
 if __name__ == "__main__":

@@ -231,7 +231,9 @@ For automatic downloads with host-owned scheduling set `SUAllowsAutomaticUpdates
 
 Use [signed feeds](https://sparkle-project.org/documentation/customization/) with `SURequireSignedFeed`, `SUVerifyUpdateBeforeExtraction` and `SURequireFeedBundleIdentifier`. The disposable pilot alone enables `FlutterUpdateKitLocalTesting` with these three flags and `SUSignedFeedFailureExpirationInterval` equal to zero for its loopback server. Never ship the local testing flag.
 
-Use Developer ID and notarization for distribution. Follow [Sparkle publishing](https://sparkle-project.org/documentation/publishing/) and [delta updates](https://sparkle-project.org/documentation/delta-updates/). Keep the preceding ZIP in the generation directory. With two signed test archives and an appcast, verify locally on the publisher machine with `python3 tool/verify_sparkle.py SDK/bin /secure/path/sparkle.key archives`. This compares reconstructed files and symbolic links. It does not exercise Gatekeeper, installation permissions or relaunch.
+Use Developer ID and notarization for distribution. Follow [Sparkle publishing](https://sparkle-project.org/documentation/publishing/) and [delta updates](https://sparkle-project.org/documentation/delta-updates/). Keep the preceding ZIP in the generation directory. With two signed test archives and an appcast, verify locally on the publisher machine with `python3 -B tool/verify_sparkle.py SDK/bin /secure/path/sparkle.key archives --require-signed-feed`.
+
+This checks the catalog signature, both ZIPs and the delta. The verifier expects one app per ZIP, relative framework links without parent traversal and the same app identity and Sparkle key across builds. It compares the rebuilt files, permissions and links, then runs strict code signature checks on all three bundles. Gatekeeper, installation permissions and relaunch need separate distribution tests. The packaging command always uses this strict mode. The standalone verifier also supports older archive-only test fixtures without the flag when the app permits an unsigned catalog.
 
 ## Verification
 

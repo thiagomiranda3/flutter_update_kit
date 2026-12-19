@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Verify Sparkle ZIP layouts, build identity, permissions and signed feed
+  requirements. Check code signatures again after reconstructing a delta
+  during macOS packaging.
+
 * Skip unavailable Play start modes. Offer restart on foreground after a
   deferred flexible download finishes, even if its ready event was missed.
 
