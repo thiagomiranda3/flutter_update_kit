@@ -63,16 +63,30 @@ class StoreDriver extends PlatformDriver {
     if (android) {
       final info = await channel.invokeMapMethod<String, dynamic>('check');
       if (info == null) return null;
+      final flexible = info['flexible'] == true;
+      final immediate = info['immediate'] == true;
+      final resume = info['resume'] == true;
+      final phase = info['phase'] as String;
+      // Availability alone cannot justify a blocking prompt. Play may
+      // allow neither start mode while still owning a prior transfer.
+      if (!resume &&
+          !flexible &&
+          !immediate &&
+          phase != 'downloading' &&
+          phase != 'installing' &&
+          phase != 'ready') {
+        return null;
+      }
       return PlatformOffer(
         info['version'] as String,
-        flexible: info['flexible'] == true,
-        immediate: info['immediate'] == true,
-        resume: info['resume'] == true,
+        flexible: flexible,
+        immediate: immediate,
+        resume: resume,
         priority: info['priority'] as int,
         stalenessDays: info['stalenessDays'] as int?,
         downloadedBytes: info['bytes'] as int? ?? 0,
         totalBytes: info['total'] as int? ?? 0,
-        phase: info['phase'] as String,
+        phase: phase,
       );
     }
     _id = null;

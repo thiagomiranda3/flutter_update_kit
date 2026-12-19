@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Skip unavailable Play start modes. Offer restart on foreground after a
+  deferred flexible download finishes, even if its ready event was missed.
+
 * Show determinate progress in the accessible update prompt. Add desktop
   transfer details and a custom formatter to UpdatePanel. Keep late results
   from a previous controller out of a replacement panel.

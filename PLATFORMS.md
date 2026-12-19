@@ -179,6 +179,12 @@ snapshot for [Play downloads](https://developer.android.com/reference/com/google
 The prompt can show `offer.downloadFraction` before the next progress event.
 It keeps the resume action available for interrupted immediate flows.
 
+If Play allows neither start mode, a new update produces no offer until a
+later check finds it eligible. Active transfers, interrupted immediate
+flows and downloaded updates remain visible. When a dismissed download
+becomes ready in the background, the next foreground check offers restart
+even if the app missed the ready event. Users can defer restart separately.
+
 The flexible flow allows use during download. Listen to `updates.progress`
 and recheck on a ready event or on resume. Apply a ready offer after the
 user approves restart. Interrupted immediate flows have `resume == true`.

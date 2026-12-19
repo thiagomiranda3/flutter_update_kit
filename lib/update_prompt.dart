@@ -105,7 +105,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   PlatformOffer? _offer;
   bool _busy = false;
   bool _refresh = false;
-  (String, String?)? _dismissed;
+  (String, String?, bool)? _dismissed;
   bool _retry = false;
   double? _fraction;
   int _generation = 0;
@@ -183,7 +183,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
           event.phase == 'ready' ||
           event.phase == 'failed' ||
           event.phase == 'cancelled') {
-        _dismissed = null;
+        if (event.phase != 'ready') _dismissed = null;
         unawaited(_check());
       }
     });
@@ -300,7 +300,9 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final labels = widget.labels;
     final offer = _offer;
     final required = offer != null && _required(offer);
-    final identity = offer == null ? null : (offer.version, offer.build);
+    final identity = offer == null
+        ? null
+        : (offer.version, offer.build, offer.phase == 'ready');
     final visible = offer != null && (required || _dismissed != identity);
     final label = offer?.build == null || offer?.build == offer?.version
         ? offer?.version ?? ''

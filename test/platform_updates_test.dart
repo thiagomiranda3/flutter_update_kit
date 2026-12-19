@@ -243,6 +243,79 @@ void main() {
       expect((await next).bytes, 3);
     },
   );
+  test(
+    'Play keeps active transfers even when new flows are disabled',
+    () async {
+      final session = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+      addTearDown(session.dispose);
+      info.addAll({'immediate': false, 'flexible': false});
+      for (final phase in ['idle', 'failed', 'cancelled']) {
+        info['phase'] = phase;
+        expect(await session.check(), isNull);
+        await expectLater(session.apply(), throwsStateError);
+      }
+      for (final phase in ['downloading', 'installing', 'ready']) {
+        info['phase'] = phase;
+        expect((await session.check())?.phase, phase);
+      }
+      await session.apply();
+      expect(calls.last.method, 'complete');
+      info.addAll({'phase': 'idle', 'resume': true});
+      await session.check();
+      await session.apply();
+      expect(calls.last.arguments['immediate'], isTrue);
+    },
+  );
+
+  testWidgets(
+    'Play rechecks eligibility and surfaces a missed ready event once',
+    (tester) async {
+      final session = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+      addTearDown(session.dispose);
+      info.addAll({'immediate': false, 'flexible': false, 'priority': 5});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              require: (offer) => offer.priority >= 5,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      Future<void> resume() async {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      info.addAll({
+        'phase': 'downloading',
+        'priority': 1,
+        'bytes': 1,
+        'total': 2,
+      });
+      await resume();
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      await resume();
+      expect(find.byType(AlertDialog), findsNothing);
+      info['phase'] = 'ready';
+      await resume();
+      expect(find.text('Restart'), findsOneWidget);
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      await resume();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(calls.every((call) => call.method == 'check'), isTrue);
+    },
+  );
+
   testWidgets(
     'Play resume displays a download snapshot and exposes staleness',
     (tester) async {
