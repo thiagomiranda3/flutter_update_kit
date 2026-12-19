@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Allow explicit desktop installation without requesting relaunch.
+  Reject conflicting exit requests while the save decision is pending.
+
 * Add the host-selected Windows EXE profile to DesktopFeed and
   GitHubDesktopFeed. Interactive installation remains the default.
 

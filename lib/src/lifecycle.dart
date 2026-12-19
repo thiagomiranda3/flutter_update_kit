@@ -2,6 +2,8 @@
 // and persistence. A normal quit never starts a download or kills a process.
 part of 'core.dart';
 
+enum _ExitAction { onQuit, installAndExit, installAndRestart }
+
 /// Coalesces concurrent requests and coordinates user-approved exit.
 class AutoUpdater {
   /// Feed and transfer engine for this controller.
@@ -28,6 +30,7 @@ class AutoUpdater {
   Future<void>? _download;
   Future<bool>? _install;
   Release? _expected;
+  _ExitAction? _action;
   String? _downloading;
   bool _handedOff = false;
   Update? _offer;
@@ -128,51 +131,66 @@ class AutoUpdater {
   /// Cancels the current transfer.
   void cancel() => kit.cancel();
 
-  /// Explicit restart after user approval. Returns false on veto or no
-  /// staged installer. The quit hook runs only after successful handoff.
-  /// Pass [expected] to bind consent to the release displayed by the host.
-  Future<bool> quitAndInstall({Release? expected}) => _begin(true, expected);
+  /// Explicit installation after user approval. Returns false on veto,
+  /// conflicting exit intent or no staged installer. The quit hook runs
+  /// only after successful handoff. Pass [expected] to bind consent to
+  /// the displayed release. Set [restart] to false to omit the relaunch
+  /// request for AppImage, Inno Setup and NSIS. Interactive installers
+  /// and system handlers control their own relaunch behavior.
+  Future<bool> quitAndInstall({Release? expected, bool restart = true}) =>
+      _begin(
+        restart ? _ExitAction.installAndRestart : _ExitAction.installAndExit,
+        expected,
+      );
 
   /// Invoke from the application's final exit guard after other vetoes.
   /// Returns true when the host may exit. It never calls quit recursively.
   Future<bool> onExitRequested() {
     if (_handedOff) return Future.value(true);
+    // A second quit must not bypass a pending save or launch. Once handed
+    // off, the explicit quit callback is allowed through this same guard.
+    if (_install != null && _action != _ExitAction.onQuit) {
+      return Future.value(false);
+    }
     if (!autoInstallOnAppQuit || _check != null || _download != null) {
       return Future.value(true);
     }
-    return _begin(false);
+    return _begin(_ExitAction.onQuit);
   }
 
-  Future<bool> _begin(bool restart, [Release? expected]) {
+  Future<bool> _begin(_ExitAction action, [Release? expected]) {
     if (_handedOff) return Future.value(true);
     if (_check != null || _download != null) return Future.value(false);
     if (_install != null) {
-      if (expected != null && _expected?._sameRelease(expected) != true) {
+      if (_action != action ||
+          (expected != null && _expected?._sameRelease(expected) != true)) {
         return Future.value(false);
       }
       return _install!;
     }
+    _action = action;
     _expected = expected;
-    return _install = _perform(restart, expected).whenComplete(() {
+    return _install = _perform(action, expected).whenComplete(() {
+      _action = null;
       _expected = null;
       _install = null;
     });
   }
 
-  Future<bool> _perform(bool restart, Release? expected) async {
+  Future<bool> _perform(_ExitAction action, Release? expected) async {
     final staged = await kit.pendingInstaller();
-    if (staged == null) return !restart;
+    if (staged == null) return action == _ExitAction.onQuit;
     if (expected != null && !expected._sameRelease(staged)) {
       throw StateError('Staged installer differs from approval');
     }
     if (!await prepareToQuit()) return false;
     await kit.launchInstaller(
-      restart: restart,
+      restart: action == _ExitAction.installAndRestart,
       windowsInstaller: windowsInstaller,
       expected: staged,
     );
     _handedOff = true;
-    if (restart) await quit();
+    if (action != _ExitAction.onQuit) await quit();
     return true;
   }
 }

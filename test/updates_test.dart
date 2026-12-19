@@ -249,6 +249,61 @@ void main() {
     },
   );
 
+  for (final automatic in [true, false]) {
+    test(
+      'a second exit cannot bypass the save decision (auto=$automatic)',
+      () async {
+        const target = 'windows-x64';
+        final installer = host(abi: 'native', target: target);
+        final saving = Completer<void>();
+        final veto = Completer<bool>();
+        var saves = 0;
+        final updater = AutoUpdater(
+          installer,
+          autoInstallOnAppQuit: automatic,
+          prepareToQuit: () async {
+            saves++;
+            saving.complete();
+            return veto.future;
+          },
+          quit: () async => fail('Unexpected quit'),
+        );
+        expect(await updater.quitAndInstall(restart: false), isFalse);
+        expect(await updater.onExitRequested(), isTrue);
+        await publish('2.0.0', target: target, installer: 'app.exe');
+        await stage(installer);
+        final release = (await installer.pendingInstaller())!;
+        final first = updater.quitAndInstall(expected: release, restart: false);
+        await saving.future;
+        expect(
+          updater.quitAndInstall(expected: release, restart: false),
+          same(first),
+        );
+        expect(await updater.quitAndInstall(expected: release), isFalse);
+        expect(await updater.onExitRequested(), isFalse);
+        veto.complete(false);
+        expect(await first, isFalse);
+        expect(saves, 1);
+      },
+    );
+  }
+
+  test(
+    'normal exit and restart requests cannot share an empty install',
+    () async {
+      final updater = AutoUpdater(
+        kit,
+        autoInstallOnAppQuit: true,
+        prepareToQuit: () async => fail('No staged installer'),
+        quit: () async => fail('Unexpected quit'),
+      );
+      final normal = updater.onExitRequested();
+      expect(updater.onExitRequested(), same(normal));
+      expect(await updater.quitAndInstall(), isFalse);
+      expect(await normal, isTrue);
+    },
+  );
+
   test('renewed installer policy cannot reuse earlier approval', () async {
     const target = 'windows-x64';
     final installer = host(abi: 'native', target: target);
