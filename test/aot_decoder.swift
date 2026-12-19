@@ -26,7 +26,8 @@ struct DecoderProbe {
         let diskFull = CocoaError(.fileWriteOutOfSpace)
         let wrapped = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
                               userInfo: [NSUnderlyingErrorKey: POSIXError(.ENOSPC)])
-        for failure: Error in [diskFull, wrapped, POSIXError(.ENOMEM)] {
+        for failure: Error in [diskFull, wrapped, POSIXError(.ENOMEM), AOTError.insufficientSpace,
+                               AOTError.capacityUnavailable] {
             let postponed: Int? = try waiting.prepareTrial(3, prepare: { throw failure },
                 commit: { _ in fatalError("Consumed trial during resource pressure") })
             precondition(postponed == nil && waiting.pending == 3)
@@ -76,6 +77,29 @@ struct DecoderProbe {
     static func main() throws {
         try checkLedger()
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
+        var space = try AOTSpace(available: 5120, reserve: 4096)
+        do {
+            try space.account(1)
+            fatalError("Consumed reserved bytes")
+        } catch AOTError.insufficientSpace {}
+        do {
+            _ = try AOTSpace(available: UInt64.max, reserve: UInt64.max)
+            fatalError("Overflow in space preflight")
+        } catch AOTError.insufficientSpace {}
+        let tree = root.appendingPathComponent("framework-copy")
+        try FileManager.default.createDirectory(at: tree, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: tree) }
+        try Data("framework".utf8).write(to: tree.appendingPathComponent("resource"))
+        try FileManager.default.createSymbolicLink(atPath: tree.appendingPathComponent("alias").path,
+                                                    withDestinationPath: "resource")
+        var exact = try AOTSpace(available: 1024 + 4096 + 9 + 127, reserve: 4096)
+        try exact.accountFramework(tree)
+        try exact.account(127)
+        do {
+            try exact.account(1)
+            fatalError("Wrong framework size")
+        } catch AOTError.insufficientSpace {}
+        _ = try AOTSpace(directory: root, reserve: 1)
         let key = try Curve25519.Signing.PublicKey(rawRepresentation:
             Data(contentsOf: root.appendingPathComponent("key")))
         let bytes = try Data(contentsOf: root.appendingPathComponent("patch"))

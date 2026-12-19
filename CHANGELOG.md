@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Add an optional macOS AOT disk reserve at staging and launch. Write
+  synchronized receipts without concatenating a second full code image.
+
 * Withdraw pending mobile store requests on focus loss and abort an iOS
   metadata refresh that outlives the approving foreground session.
 * Tie Sparkle answers to the information cycle that requested them while

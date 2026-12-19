@@ -14,13 +14,15 @@ public final class MacAOT {
     private let engine: URL
     private let key: Curve25519.Signing.PublicKey
     private let lock: FileHandle
+    private let reserveBytes: UInt64
     private var state: AOTLedger
     private var trial: UInt64?
     private var running: UInt64?
     private var ledger: URL { root.appendingPathComponent("state.json") }
     private let files = FileManager.default
 
-    private init() throws {
+    private init(reserveBytes: UInt64) throws {
+        self.reserveBytes = reserveBytes
         let host = Bundle.main
         guard let text = host.object(forInfoDictionaryKey: "FlutterUpdateKitAOTPublicKey") as? String,
               let raw = Data(base64Encoded: text), let executable = host.executableURL,
@@ -65,6 +67,11 @@ public final class MacAOT {
         guard trial == nil, running == state.confirmed else { throw AOTError.busy }
         let patch = try decode(data, staged: false)
         let next = try state.staging(patch.sequence)
+        if reserveBytes > 0 {
+            var space = try AOTSpace(directory: root, reserve: reserveBytes)
+            try space.account(UInt64(patch.receipt.count))
+            try space.account(UInt64(patch.executable.count))
+        }
         try patch.writeReceipt(to: slot(patch.sequence), replace: true)
         do {
             try save(next)
@@ -90,6 +97,11 @@ public final class MacAOT {
         let bytes = try AOTPatch.read(slot(sequence), limit: AOTPatch.limit + AOTPatch.maxPrefix)
         let patch = try decode(bytes, staged: true)
         guard patch.sequence == sequence else { throw AOTError.corrupt }
+        if reserveBytes > 0 {
+            var space = try AOTSpace(directory: root, reserve: reserveBytes)
+            try space.account(UInt64(patch.executable.count))
+            try space.accountFramework(framework)
+        }
         // Never trust a persisted framework or its links. Clone installed
         // resources and materialize only authenticated bytes on each boot.
         let copy = root.appendingPathComponent("launch-\(UUID().uuidString)/App.framework")
@@ -162,9 +174,15 @@ public final class MacAOT {
 
     /// Call once on the main thread, before creating the FlutterViewController.
     public static func start() -> FlutterDartProject? {
+        start(reserveBytes: 0)
+    }
+
+    /// Reserve free space on the Application Support volume at stage and boot.
+    /// A positive value enables preflight. Pressure defers a pending trial.
+    public static func start(reserveBytes: UInt64) -> FlutterDartProject? {
         precondition(Thread.isMainThread && instance == nil)
         do {
-            let store = try MacAOT()
+            let store = try MacAOT(reserveBytes: reserveBytes)
             let project = try store.select()
             instance = store
             return project

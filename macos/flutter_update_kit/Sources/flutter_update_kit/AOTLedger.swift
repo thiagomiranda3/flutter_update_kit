@@ -2,6 +2,52 @@
 // Optional previous keeps ledgers written by earlier releases readable.
 import Foundation
 
+// Track logical bytes per volume without adding untrusted or very large
+// sizes together. Leave space for the next atomic state.json replacement.
+struct AOTSpace {
+    private var remaining: UInt64
+
+    init(available: UInt64, reserve: UInt64) throws {
+        remaining = available
+        try account(reserve)
+        try account(1024)
+    }
+
+    init(directory: URL, reserve: UInt64) throws {
+        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: directory.path)
+        guard let free = attrs?[.systemFreeSize] as? NSNumber else {
+            throw AOTError.capacityUnavailable
+        }
+        try self.init(available: free.uint64Value, reserve: reserve)
+    }
+
+    mutating func account(_ size: UInt64) throws {
+        guard size <= remaining else { throw AOTError.insufficientSpace }
+        remaining -= size
+    }
+
+    // Account for both the installed framework copy and the replacement
+    // executable until its atomic write finishes. Never follow bundle links.
+    mutating func accountFramework(_ framework: URL) throws {
+        var failed = false
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        guard let files = FileManager.default.enumerator(at: framework,
+            includingPropertiesForKeys: Array(keys), errorHandler: { _, _ in
+                failed = true
+                return false
+            }) else { throw AOTError.capacityUnavailable }
+        for case let url as URL in files {
+            guard let values = try? url.resourceValues(forKeys: keys) else {
+                throw AOTError.capacityUnavailable
+            }
+            if values.isSymbolicLink == true || values.isRegularFile != true { continue }
+            guard let size = values.fileSize, size >= 0 else { throw AOTError.capacityUnavailable }
+            try account(UInt64(size))
+        }
+        if failed { throw AOTError.capacityUnavailable }
+    }
+}
+
 struct AOTLedger: Codable {
     var highest: UInt64 = 0
     var pending: UInt64?
@@ -10,6 +56,8 @@ struct AOTLedger: Codable {
 
     // Transient resource pressure is not evidence of a bad receipt.
     private static func resourceFailure(_ error: Error) -> Bool {
+        if case AOTError.insufficientSpace = error { return true }
+        if case AOTError.capacityUnavailable = error { return true }
         var cause: NSError? = error as NSError
         let temporary = [ENOSPC, EDQUOT, ENOMEM, EMFILE, ENFILE, EBUSY, EAGAIN]
         // Foundation can wrap a POSIX error. Bound traversal of nested errors.

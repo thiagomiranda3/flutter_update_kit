@@ -7,6 +7,7 @@ import Foundation
 
 enum AOTError: Error {
     case invalidPatch, incompatible, corrupt, stale, unavailable, busy
+    case insufficientSpace, capacityUnavailable
 }
 
 struct AOTPatch {

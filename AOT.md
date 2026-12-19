@@ -98,6 +98,20 @@ trial. The loader commits the journal before loading any candidate code
 and asking Flutter to use that bundle. It never edits the installed app.
 Each launch recreates a temporary framework. The next owner removes it.
 
+Use `MacAOT.start(reserveBytes: 128 * 1024 * 1024)` to keep a 128 MiB
+margin on the Application Support volume. Zero disables this preflight.
+The stage estimate covers the receipt, executable and a 1 KiB journal.
+The launch estimate counts all regular files copied from the installed
+framework, the atomic replacement executable and the journal. Symbolic
+links are not followed. Logical file sizes can overestimate cloned data
+and exclude filesystem overhead. Keep the download reserve separate.
+
+If the probe fails or cannot leave the requested margin, staging reports
+`capacityUnavailable` or `insufficientSpace` through the existing
+`aot_rejected` error. A pending or confirmed launch instead runs bundled
+code and preserves the selected sequence. A later launch retries when
+space is available.
+
 If the trial exits before confirmation, the next launch chooses the last
 confirmed patch or bundled code. A damaged confirmed patch falls back to
 the verified predecessor or bundled code. If the loader runs out of disk
