@@ -241,7 +241,7 @@ class MetadataReader {
       );
     }
     final bytes = BytesBuilder(copy: false);
-    await consumeBody(response, request.url, abort, (chunk) {
+    await consumeBody(response.stream, request.url, abort, (chunk) {
       if (bytes.length + chunk.length > limit) {
         throw const FormatException('Update metadata too large');
       }

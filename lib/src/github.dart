@@ -103,7 +103,11 @@ extension _ReleaseFeed on UpdateKit {
       builder.clear();
       await _fetch(url, limit, builder.add);
     }, url);
-    return utf8.decode(builder.takeBytes());
+    try {
+      return utf8.decode(builder.takeBytes());
+    } on FormatException {
+      throw const FormatException('Invalid response encoding');
+    }
   }
 
   /// Select across bounded pages without following remote pagination URLs.
@@ -120,7 +124,14 @@ extension _ReleaseFeed on UpdateKit {
           : source._api.replace(
               queryParameters: {'page': '$page', 'per_page': '30'},
             );
-      final entries = jsonDecode(await _readRemote(address, 4 * 1024 * 1024));
+      final body = await _readRemote(address, 4 * 1024 * 1024);
+      final Object? entries;
+      try {
+        entries = jsonDecode(body);
+      } on FormatException {
+        // Decoder exceptions carry the source, including private release notes.
+        throw const FormatException('Invalid GitHub release page');
+      }
       if (entries is! List || entries.length > 30) {
         throw const FormatException('Invalid GitHub release page');
       }
@@ -134,4 +145,19 @@ extension _ReleaseFeed on UpdateKit {
     }
     return best;
   }
+}
+
+// A temporary CDN URL can authorize a private download. Keep the original
+// API location and error category, never the redirect or adapter message.
+Never _assetError(Object error, Uri origin) {
+  if (error is http.RequestAbortedException) {
+    throw http.RequestAbortedException(origin);
+  }
+  if (error is TimeoutException) {
+    throw TimeoutException('GitHub asset timed out', error.duration);
+  }
+  if (error is http.ClientException || error is SocketException) {
+    throw http.ClientException('GitHub asset transfer failed', origin);
+  }
+  throw HttpException('GitHub asset unavailable', uri: origin);
 }

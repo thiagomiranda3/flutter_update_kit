@@ -6,13 +6,13 @@ import 'package:http/http.dart' as http;
 
 /// Reads one response, waiting at most [idleTimeout] for each network chunk.
 Future<void> consumeBody(
-  http.StreamedResponse response,
+  Stream<List<int>> body,
   Uri uri,
   Completer<void> abort,
   FutureOr<void> Function(List<int>) consume, {
   Duration? idleTimeout,
 }) async {
-  final iterator = StreamIterator(response.stream);
+  final iterator = StreamIterator(body);
   // One listener per request, independent of the number of chunks. Cancelling
   // an iterator completes a pending moveNext even if transport cleanup stalls.
   void cancel() => iterator.cancel().ignore();

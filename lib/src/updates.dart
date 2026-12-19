@@ -793,15 +793,18 @@ class UpdateKit {
       }
 
       var response = await send(request);
-      if (token != null && githubAsset && response.statusCode == 302) {
+      final redirected =
+          token != null && githubAsset && response.statusCode == 302;
+      if (redirected) {
         discardBody(response);
-        final location = Uri.parse(response.headers['location'] ?? '');
-        _require(
-          location.scheme == 'https' &&
-              location.userInfo.isEmpty &&
-              location.host.endsWith('.githubusercontent.com'),
-          'Invalid GitHub redirect',
-        );
+        final location = Uri.tryParse(response.headers['location'] ?? '');
+        if (location == null ||
+            location.scheme != 'https' ||
+            location.userInfo.isNotEmpty ||
+            location.hasFragment ||
+            !location.host.endsWith('.githubusercontent.com')) {
+          throw const FormatException('Invalid GitHub redirect');
+        }
         final asset = http.AbortableRequest(
           'GET',
           location,
@@ -809,7 +812,11 @@ class UpdateKit {
         )..followRedirects = false;
         if (offset != null) asset.headers['Range'] = 'bytes=$range';
         if (ifRange != null) asset.headers['If-Range'] = ifRange;
-        response = await send(asset);
+        try {
+          response = await send(asset);
+        } on Exception catch (error) {
+          _assetError(error, url);
+        }
       }
       final headers = {
         for (final e in response.headers.entries) e.key.toLowerCase(): e.value,
@@ -853,7 +860,10 @@ class UpdateKit {
         rethrow;
       }
       int count = 0;
-      await consumeBody(response, url, abort, (chunk) {
+      final body = redirected
+          ? response.stream.handleError((Object e) => _assetError(e, url))
+          : response.stream;
+      await consumeBody(body, url, abort, (chunk) {
         if (chunk.isEmpty) return Future<void>.value();
         count += chunk.length;
         _require(count <= limit, 'Download too large');

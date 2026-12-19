@@ -207,6 +207,66 @@ void main() {
     },
   );
 
+  for (final failure in ['page', 'redirect', 'headers', 'stream', 'abort']) {
+    test(
+      'private GitHub $failure errors omit signed URLs and payloads',
+      () async {
+        const secret = 'test-private-value';
+        const cdn = 'release-assets.githubusercontent.com';
+        final client = MockClient.streaming((req, _) async {
+          if (req.url.path.endsWith('/releases')) {
+            final body = failure == 'page'
+                ? secret
+                : jsonEncode([
+                    {
+                      'draft': false,
+                      'prerelease': false,
+                      'tag_name': 'v2.0.0',
+                      'assets': [
+                        {'name': 'update.json', 'id': 9, 'state': 'uploaded'},
+                      ],
+                    },
+                  ]);
+            return http.StreamedResponse(Stream.value(utf8.encode(body)), 200);
+          }
+          if (req.url.host == 'api.github.com') {
+            final redirect = failure == 'redirect'
+                ? 'https://[malformed-$secret'
+                : 'https://$cdn/release?signature=$secret';
+            return http.StreamedResponse(
+              const Stream.empty(),
+              302,
+              headers: {'location': redirect},
+            );
+          }
+          expect(req.url.host, cdn);
+          expect(req.headers['authorization'], isNull);
+          final error = http.ClientException('Failed ${req.url}', req.url);
+          if (failure == 'headers') throw error;
+          if (failure == 'abort') throw http.RequestAbortedException(req.url);
+          return http.StreamedResponse(Stream.error(error), 200);
+        });
+        final kit = host(client: client, github: true);
+        final event = kit.events.firstWhere(
+          (event) =>
+              event.phase == Phase.failed || event.phase == Phase.cancelled,
+        );
+        final matcher = switch (failure) {
+          'page' || 'redirect' => isA<FormatException>(),
+          'abort' => isA<http.RequestAbortedException>(),
+          _ => isA<http.ClientException>(),
+        };
+        await expectLater(kit.check(), throwsA(matcher));
+        final terminal = await event;
+        expect(terminal.error.toString(), isNot(contains(secret)));
+        expect(
+          terminal.phase,
+          failure == 'abort' ? Phase.cancelled : Phase.failed,
+        );
+      },
+    );
+  }
+
   test(
     'private GitHub assets use numeric IDs and drop auth on CDN redirect',
     () async {
