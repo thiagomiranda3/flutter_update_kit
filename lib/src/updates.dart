@@ -1141,6 +1141,16 @@ class UpdateKit {
     return _readInWorker((check) => _hashFile(path, digest, check));
   }
 
+  Future<Map<int, int>> _planBlocks(Artifact asset, File seed) async {
+    final path = seed.path;
+    final blocks = asset.blocks;
+    try {
+      return await _readInWorker((check) => _seedOffsets(path, blocks, check));
+    } on FileSystemException {
+      return {};
+    }
+  }
+
   Future<void> _reconstruct(
     Artifact asset,
     Uri url,
@@ -1148,14 +1158,9 @@ class UpdateKit {
     _TransferMeter meter,
     Future<void> Function(List<int>) append,
   ) async {
-    final Map<int, int> reusable;
+    final reusable = await _planBlocks(asset, seed);
     final RandomAccessFile input;
     try {
-      final path = seed.path;
-      final blocks = asset.blocks;
-      reusable = await _readInWorker(
-        (check) => _seedOffsets(path, blocks, check),
-      );
       if (_cancelled) throw http.RequestAbortedException(url);
       if (reusable.isEmpty) return;
       input = await seed.open();

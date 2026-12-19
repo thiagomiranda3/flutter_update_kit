@@ -28,16 +28,20 @@ extension InstallerTransferEstimate on Artifact {
     if (blocks.isEmpty || reuseFrom == null) return _fullTransfer(this);
     final path = reuseFrom.path;
     final reusable = await Isolate.run(() => _seedOffsets(path, blocks, () {}));
-    if (reusable.isEmpty) return _fullTransfer(this);
-    var requests = 0;
-    var bytes = 0;
-    for (var i = 0; i < blocks.length; i++) {
-      if (reusable.containsKey(i)) continue;
-      if (i == 0 || reusable.containsKey(i - 1)) requests++;
-      bytes += min(Artifact.blockSize, size - i * Artifact.blockSize);
-    }
-    return (bytes: bytes, requests: requests, differential: true);
+    return _estimateBlocks(this, reusable);
   }
+}
+
+TransferEstimate _estimateBlocks(Artifact asset, Map<int, int> reusable) {
+  if (reusable.isEmpty) return _fullTransfer(asset);
+  var requests = 0;
+  var bytes = 0;
+  for (var i = 0; i < asset.blocks.length; i++) {
+    if (reusable.containsKey(i)) continue;
+    if (i == 0 || reusable.containsKey(i - 1)) requests++;
+    bytes += min(Artifact.blockSize, asset.size - i * Artifact.blockSize);
+  }
+  return (bytes: bytes, requests: requests, differential: true);
 }
 
 TransferEstimate _fullTransfer(Artifact asset) =>

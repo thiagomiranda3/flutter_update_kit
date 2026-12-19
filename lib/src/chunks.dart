@@ -278,29 +278,28 @@ extension _ChunkTransfer on UpdateKit {
     }
   }
 
-  Future<void> _rebuildChunks(
-    Artifact asset,
-    Uri url,
-    File? seed,
-    Uri? compressed,
-    Set<String> verified,
-    _TransferMeter meter,
-    Future<void> Function(List<int>) append,
-  ) async {
+  Future<
+    ({
+      Map<String, int> positions,
+      Map<String, File> cached,
+      TransferEstimate plan,
+    })
+  >
+  _planChunks(Artifact asset, File? seed, bool compressed) async {
     final positions = <String, int>{};
-    if (seed != null &&
-        await seed.exists() &&
-        await seed.length() <= _installerLimit) {
-      try {
+    try {
+      if (seed != null &&
+          await seed.exists() &&
+          await seed.length() <= _installerLimit) {
         var position = 0;
-        final chunks = await _readInWorker(ContentChunk._seed(seed.path));
-        for (final c in chunks) {
+        for (final c in await _readInWorker(ContentChunk._seed(seed.path))) {
           positions[c.digest] = position;
           position += c.size;
         }
-      } on FileSystemException {
-        positions.clear();
       }
+    } on FileSystemException {
+      // A missing optional file does not prevent use of the shared cache.
+      positions.clear();
     }
     var cached = <String, File>{};
     try {
@@ -311,6 +310,23 @@ extension _ChunkTransfer on UpdateKit {
     final plan = _estimateChunks(
       asset,
       (hash) => positions.containsKey(hash) || cached.containsKey(hash),
+      compressed,
+    );
+    return (positions: positions, cached: cached, plan: plan);
+  }
+
+  Future<void> _rebuildChunks(
+    Artifact asset,
+    Uri url,
+    File? seed,
+    Uri? compressed,
+    Set<String> verified,
+    _TransferMeter meter,
+    Future<void> Function(List<int>) append,
+  ) async {
+    final (:positions, :cached, :plan) = await _planChunks(
+      asset,
+      seed,
       compressed != null,
     );
     if (!plan.differential) return;
