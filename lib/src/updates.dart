@@ -154,6 +154,26 @@ class UpdateKit {
     return until != null && until.isAfter(DateTime.now()) ? until : null;
   }
 
+  /// Delay before an automatic check, at least [minimum]. If all configured
+  /// feed origins are cooling down, wait for the first one to become usable.
+  /// Does not account for host policies, paused checks or active operations.
+  Duration nextCheckDelay([Duration minimum = Duration.zero]) {
+    if (minimum.isNegative) throw ArgumentError.value(minimum, 'minimum');
+    final primary = feedRetryAt;
+    if (primary == null) return minimum;
+    var first = primary;
+    for (final mirror in mirrors) {
+      final until = _cooldowns[mirror.origin]?.until;
+      if (until == null) return minimum;
+      if (until.isBefore(first)) first = until;
+    }
+    final wait = first.difference(DateTime.now());
+    // Timer truncates fractional milliseconds. Round up to avoid waking early.
+    return wait > minimum
+        ? Duration(milliseconds: (wait.inMicroseconds + 999) ~/ 1000)
+        : minimum;
+  }
+
   /// Maximum wait for network operations.
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
@@ -437,7 +457,8 @@ class UpdateKit {
     unawaited(_events.close());
   }
 
-  /// Waits [every] after each completed check and optional transfer.
+  /// Waits at least [every] after each completed check and optional transfer.
+  /// Server cooldowns defer polling while all feed origins are unavailable.
   /// Periodic failures go to events. Manual checks still throw to the caller.
   void schedule({
     Duration every = const Duration(hours: 6),
@@ -452,7 +473,7 @@ class UpdateKit {
     Future<void> tick() async {
       if (_closed || id != _scheduleId) return;
       try {
-        if (_busy || _trial != null) return;
+        if (_busy || _trial != null || nextCheckDelay() > Duration.zero) return;
         final update = await check();
         if (autoDownload &&
             id == _scheduleId &&
@@ -466,7 +487,7 @@ class UpdateKit {
         /* reported by _run */
       } finally {
         if (!_closed && id == _scheduleId) {
-          _timer = Timer(every, () => unawaited(tick()));
+          _timer = Timer(nextCheckDelay(every), () => unawaited(tick()));
         }
       }
     }
@@ -474,7 +495,7 @@ class UpdateKit {
     if (immediately) {
       unawaited(tick());
     } else {
-      _timer = Timer(every, () => unawaited(tick()));
+      _timer = Timer(nextCheckDelay(every), () => unawaited(tick()));
     }
   }
 

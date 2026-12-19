@@ -2,6 +2,7 @@
 
 * Expose HTTP status and retry deadlines through UpdateHttpException.
   Distinguish local cooldowns from network responses in diagnostics.
+  Defer polling until the first available feed origin can be used.
   Reject malformed runner metadata before allocating a trial slot.
 
 * Add optional online AOT release checks before transfer and staging.

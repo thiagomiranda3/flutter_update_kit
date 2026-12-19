@@ -1495,6 +1495,98 @@ void main() {
     );
   }
 
+  for (final desktop in [true, false]) {
+    test(
+      'server cooldown postpones a periodic check (desktop=$desktop)',
+      () async {
+        const interval = Duration(seconds: 10);
+        var calls = 0;
+        final limited = host(
+          retries: 0,
+          client: MockClient((r) async {
+            calls++;
+            return http.Response('', 429, headers: {'retry-after': '300'});
+          }),
+        );
+        await expectLater(limited.check(), throwsA(isA<UpdateHttpException>()));
+        final before = limited.lastEvent;
+        final timers = <Duration>[];
+        await runZoned(
+          () async {
+            if (desktop) {
+              final session = await FlutterUpdateKit.initialize(
+                kit: limited,
+                checkInterval: interval,
+                prepareToQuit: () async => false,
+                quit: () async {},
+                onError: (_) => fail('Unexpected duplicate failure'),
+              );
+              session.pauseChecks();
+              session.resumeChecks();
+              await session.close();
+            } else {
+              limited.schedule(every: interval);
+              limited.stop();
+              limited.schedule(every: interval, immediately: false);
+              limited.stop();
+            }
+          },
+          zoneSpecification: ZoneSpecification(
+            createTimer: (self, parent, zone, duration, callback) {
+              if (duration >= interval) timers.add(duration);
+              return parent.createTimer(zone, duration, callback);
+            },
+          ),
+        );
+        expect(calls, 1);
+        expect(limited.lastEvent, before);
+        expect(timers.map((d) => d.inSeconds), [
+          inInclusiveRange(295, 300),
+          inInclusiveRange(295, 300),
+        ]);
+        expect(
+          limited.nextCheckDelay(const Duration(hours: 1)),
+          const Duration(hours: 1),
+        );
+        expect(
+          () => limited.nextCheckDelay(const Duration(seconds: -1)),
+          throwsArgumentError,
+        );
+      },
+    );
+  }
+
+  test(
+    'a healthy mirror keeps polling open until every origin is limited',
+    () async {
+      await publish('2.1.0');
+      var backupChecks = 0;
+      final limited = host(
+        retries: 0,
+        mirrors: [Uri.https('backup.example', '/feed/')],
+        client: MockClient((r) async {
+          if (r.url.host == 'backup.example') {
+            if (++backupChecks == 1) {
+              return http.Response.bytes(server['update.json']!, 200);
+            }
+            return http.Response('', 429, headers: {'retry-after': '120'});
+          }
+          return http.Response('', 503, headers: {'retry-after': '600'});
+        }),
+      );
+      expect(await limited.check(), isNotNull);
+      expect(limited.feedRetryAt, isNotNull);
+      expect(limited.nextCheckDelay(), Duration.zero);
+      await expectLater(limited.check(), throwsA(isA<UpdateHttpException>()));
+      expect(limited.nextCheckDelay().inSeconds, inInclusiveRange(115, 120));
+      expect(
+        limited.feedRetryAt!.difference(DateTime.now()).inSeconds,
+        inInclusiveRange(595, 600),
+      );
+      expect(backupChecks, 2);
+    },
+  );
+
   test(
     'respect Retry-After on the feed and allow subsequent downloads',
     () async {

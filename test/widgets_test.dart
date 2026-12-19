@@ -157,6 +157,9 @@ class _DelayedKit extends Fake implements UpdateKit {
   final requests = <Completer<Update?>>[];
 
   @override
+  Duration nextCheckDelay([Duration minimum = Duration.zero]) => minimum;
+
+  @override
   Future<Update?> check({bool manual = false}) {
     requests.add(Completer<Update?>());
     return requests.last.future;

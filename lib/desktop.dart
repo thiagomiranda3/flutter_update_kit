@@ -92,11 +92,18 @@ class FlutterUpdateKit {
 
   void _schedule() {
     if (!checksEnabled || _checking) return;
-    _timer = Timer(_interval!, () => unawaited(_check()));
+    _timer = Timer(
+      updater.kit.nextCheckDelay(_interval!),
+      () => unawaited(_check()),
+    );
   }
 
   Future<void> _check() async {
     if (_closed || _paused || _checking) return;
+    if (_interval != null && updater.kit.nextCheckDelay() > Duration.zero) {
+      _schedule();
+      return;
+    }
     _checking = true;
     try {
       await updater.checkForUpdates(reuseFrom: _reuseFrom);
