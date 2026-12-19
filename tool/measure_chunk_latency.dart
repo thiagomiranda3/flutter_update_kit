@@ -12,11 +12,16 @@ import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && (args.length != 1 || args.single != '--small-cache')) {
+    throw ArgumentError('measure_chunk_latency [--small-cache]');
+  }
+  final small = args.isNotEmpty;
   final root = await Directory.systemTemp.createTemp('chunk-latency-');
   final key = await Ed25519().newKeyPair();
-  const size = ContentChunk.maximum;
-  const count = 8;
+  final size = small ? ContentChunk.minimum : ContentChunk.maximum;
+  final count = 32 * 1024 * 1024 ~/ size;
+  final capacity = small ? 4 * 1024 * 1024 : size * count;
   final data = Uint8List(size * count);
   final chunks = <ContentChunk>[];
   for (var index = 0; index < count; index++) {
@@ -47,11 +52,12 @@ Future<void> main() async {
     publicKey: base64Encode((await key.extractPublicKey()).bytes),
     feed: Uri.https('kit.invalid', '/feed.json'),
     client: transport,
-    cacheBytes: data.length,
+    cacheBytes: capacity,
     parallelism: 4,
   );
   try {
     for (var i = 0; i < 5; i++) {
+      if (small) await kit.clearDownloadCache(includeSharedChunks: true);
       feed = await Release(
         app: 'latency',
         channel: 'stable',
@@ -79,11 +85,21 @@ Future<void> main() async {
         timer.cancel();
         sample();
       }
-      if (requests != 1) throw StateError('Expected exactly one network fill');
+      watch.stop();
+      if (requests != (small ? i + 1 : 1)) {
+        throw StateError('Unexpected number of network fills');
+      }
+      final usage = await kit.downloadCacheUsage(includeSharedChunks: true);
+      if (usage.chunkBytes != capacity ||
+          usage.chunkFiles != capacity ~/ size) {
+        throw StateError('Unexpected cache size');
+      }
       stdout.writeln(
         jsonEncode({
           'pass': i,
           'bytes': data.length,
+          'cacheBytes': usage.chunkBytes,
+          'cacheFiles': usage.chunkFiles,
           'elapsedUs': watch.elapsedMicroseconds,
           'longGaps': stalls,
           'maxGapUs': maximum,
