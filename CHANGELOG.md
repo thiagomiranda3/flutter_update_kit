@@ -1,5 +1,11 @@
 ## Unreleased
 
+* Recheck the signed installer offer online before transfer and handoff
+  by default for `DesktopFeed`. Use `recheckInstallers: false` for offline
+  handoff. The low-level `UpdateKit` keeps its offline default.
+* Retain launcher ownership after confirmation write failures until the
+  app exits. Exercise the compiled CLI under contention and Linux rollback.
+
 * Reject malformed store and browser metadata. Recheck displayed iOS
   notes on consent and accept numeric web builds in semantic versions.
 

@@ -126,6 +126,10 @@ class DesktopFeed {
   /// Called after a successful handoff.
   final Future<void> Function() quit;
 
+  /// Check the signed feed before transfer and again at installer handoff.
+  /// Set to false to permit installation using the last verified local policy.
+  final bool recheckInstallers;
+
   /// Pinned Authenticode certificate thumbprint for Windows installers.
   /// When provided, the native verifier must also accept the signature.
   final String? windowsThumbprint;
@@ -145,6 +149,7 @@ class DesktopFeed {
     required this.quit,
     this.channel = 'stable',
     this.windowsThumbprint,
+    this.recheckInstallers = true,
     this.verifyInstaller,
   });
 }

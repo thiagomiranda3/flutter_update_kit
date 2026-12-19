@@ -31,6 +31,7 @@ void main() {
     String channel = 'stable',
     int cohort = 0,
     int retries = 2,
+    bool recheckInstallers = false,
     http.Client? client,
   }) {
     final instance = UpdateKit(
@@ -44,6 +45,7 @@ void main() {
       publicKey: public,
       cohort: cohort,
       retries: retries,
+      recheckInstallers: recheckInstallers,
       client:
           client ??
           MockClient((r) async {
@@ -297,6 +299,88 @@ void main() {
       await expectLater(driver.apply(offer, immediate: true), throwsStateError);
       expect(await installer.pendingInstaller(), isNull);
       expect(hits, ['update.json', 'update.json']);
+    },
+  );
+
+  test('online installer approval requires the same signed release before any transfer', () async {
+    const target = 'windows-x64';
+    final desktop = host(
+      target: target,
+      abi: 'native',
+      recheckInstallers: true,
+    );
+    await publish('2.0.0', target: target, installer: 'old.exe');
+    final approved = (await desktop.check())!;
+    await publish('2.0.0', target: target, installer: 'other.exe');
+    await expectLater(desktop.download(approved), throwsStateError);
+    expect(hits, ['update.json', 'update.json']);
+    expect(await desktop.pendingInstaller(), isNull);
+    await stage(desktop);
+    expect(hits.last, 'other.exe');
+    expect((await desktop.pendingInstaller())!.installer!.name, 'other.exe');
+  });
+
+  test('withdrawal during the save hook cancels desktop handoff and preserves the staged copy', () async {
+    const target = 'windows-x64';
+    final desktop = host(
+      target: target,
+      abi: 'native',
+      recheckInstallers: true,
+    );
+    await publish('2.0.0', target: target, installer: 'app.exe');
+    final updater = AutoUpdater(
+      desktop,
+      autoDownload: false,
+      prepareToQuit: () async {
+        await publish(
+          '2.0.0',
+          target: target,
+          installer: 'app.exe',
+          rollout: 0,
+        );
+        return true;
+      },
+      quit: () async => fail('Unexpected quit'),
+    );
+    final driver = InstallerDriver(updater);
+    final shown = (await driver.check())!;
+    await expectLater(driver.apply(shown, immediate: false), throwsStateError);
+    expect(hits, ['update.json', 'update.json', 'app.exe', 'update.json']);
+    expect((await desktop.recoveryStatus()).installer!.version, '2.0.0');
+    expect(desktop.lastEvent!.phase, Phase.failed);
+  });
+
+  test(
+    'online handoff refuses changed bytes after the final policy check',
+    () async {
+      const target = 'windows-x64';
+      var corrupt = false;
+      final desktop = host(
+        target: target,
+        abi: 'native',
+        recheckInstallers: true,
+        client: MockClient((req) async {
+          final name = req.url.pathSegments.last;
+          if (corrupt && name == 'update.json') {
+            final file = await dir
+                .list(recursive: true)
+                .where(
+                  (e) =>
+                      e is File &&
+                      e.path.endsWith('.exe') &&
+                      e.parent.path != dir.path,
+                )
+                .single;
+            await (file as File).writeAsBytes([4, 5, 6]);
+          }
+          return http.Response.bytes(server[name]!, 200);
+        }),
+      );
+      await publish('2.0.0', target: target, installer: 'app.exe');
+      await stage(desktop);
+      corrupt = true;
+      await expectLater(desktop.launchInstaller(), throwsFormatException);
+      expect(desktop.lastEvent!.phase, Phase.failed);
     },
   );
 

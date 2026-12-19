@@ -49,7 +49,8 @@ extension DesktopInstallation on UpdateKit {
     // Preflight may wait for native policy UI or application callbacks.
     // Discard a handoff superseded or cancelled during that time.
     if (_closed || _cancelled) throw http.RequestAbortedException(feed);
-    if (free != null || trust != null) {
+    if (recheckInstallers) await _recheckInstaller(staged.release);
+    if (free != null || trust != null || recheckInstallers) {
       final current = await _installer();
       _require(
         current != null &&

@@ -87,6 +87,7 @@ Future<void> main(List<String> args) async {
     storage: root,
     publicKey: base64Encode((await key.extractPublicKey()).bytes),
     client: client,
+    recheckInstallers: true,
   );
   try {
     final order = <String>[];

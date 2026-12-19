@@ -51,6 +51,7 @@ PlatformDriver createDriver(
           publicKey: config.publicKey,
           feed: config.url,
           freeBytes: availableBytes,
+          recheckInstallers: config.recheckInstallers,
           installerTrust: (file) async {
             final thumbprint = config.windowsThumbprint;
             if (thumbprint != null &&

@@ -83,6 +83,10 @@ class UpdateKit {
   /// Optional host probe for available space in bytes.
   final Future<int> Function(Directory)? freeBytes;
 
+  /// Require the exact installer offer to remain eligible online before
+  /// download and after handoff preflight. Leave off for offline installs.
+  final bool recheckInstallers;
+
   /// Optional platform signature check before installer handoff.
   final Future<bool> Function(File)? installerTrust;
 
@@ -127,6 +131,7 @@ class UpdateKit {
     this.zstdPath,
     this.freeBytes,
     this.installerTrust,
+    this.recheckInstallers = false,
     this.accessToken,
     this.cohort,
     this.retries = 2,
@@ -904,8 +909,23 @@ class UpdateKit {
   }
 
   /// Supply the previous installer or current AppImage to reuse signed blocks.
-  Future<void> download(Update update, {File? reuseFrom}) =>
-      _run(() => _download(update, reuseFrom: reuseFrom));
+  Future<void> download(Update update, {File? reuseFrom}) => _run(() async {
+    final offer = recheckInstallers && update.kind == UpdateKind.installer
+        ? await _recheckInstaller(update.release)
+        : update;
+    await _download(offer, reuseFrom: reuseFrom);
+  });
+
+  Future<Update> _recheckInstaller(Release expected) async {
+    final refreshed = await _check(manual: true);
+    if (_cancelled || _closed) throw http.RequestAbortedException(feed);
+    if (refreshed == null ||
+        refreshed.kind != UpdateKind.installer ||
+        !refreshed.release._sameRelease(expected)) {
+      throw StateError('Installer offer changed. Check for updates again');
+    }
+    return refreshed;
+  }
 
   Future<void> _download(Update update, {File? reuseFrom}) async {
     final release = await _verify(update._envelope);

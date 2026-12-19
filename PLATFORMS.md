@@ -234,7 +234,13 @@ then run `fvm dart run tool/check_runtime.dart ../kit_runtime` from the checkout
 ### Desktop install checks
 
 The Windows and Linux adapter configured with `DesktopFeed` checks free
-space before download and handoff. Set `windowsThumbprint` on Windows to
+space before download and handoff. By default it refreshes the signed feed
+before downloading and again after saving and checking native trust. If
+the release changed, was withdrawn or cannot be reached, the app stays
+open. A new decision requires a fresh check. Set `recheckInstallers: false`
+to allow offline handoff using the last accepted local policy. Low-level
+`UpdateKit` keeps offline handoff by default and accepts
+`recheckInstallers: true` to require both online checks. Set `windowsThumbprint` on Windows to
 pin the publisher certificate in addition to the feed signature. The native
 check also requires a valid Authenticode result. Use `verifyInstaller` for
 an additional asynchronous host policy. It receives the absolute path of
@@ -245,13 +251,14 @@ accepts `freeBytes` and `installerTrust` directly for custom environments.
 
 ### Desktop installer verification in CI
 
-The Linux test builds data-only DEB and RPM packages, signs a private feed
+The Linux test builds minimal DEB and RPM fixtures, signs a private feed
 and stages each file. It runs [xdg-open](https://manpages.debian.org/testing/xdg-utils/xdg-open.1.en.html)
 in a disposable desktop profile with a private D-Bus session and virtual
 display. A temporary handler checks the staged path, file extension, bytes
-and digest. This exercises the desktop association without installing
-packages. In production the desktop needs a registered handler. A successful
-dispatch does not guarantee that the user completed installation.
+and digest. In disposable package roots, the test installs version 1.0.0,
+upgrades it with the received file, and verifies both the package database
+and the running fixture at 2.0.0. In production the desktop needs a
+registered handler. Only the system installer can confirm installation.
 
 The Windows test checks a signed SDK tool under its real certificate and
 a mismatched pin. It creates an unsigned MSIX with
