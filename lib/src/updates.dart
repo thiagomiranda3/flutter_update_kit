@@ -493,10 +493,9 @@ class UpdateKit {
       try {
         if (await file.length() > _manifestLimit) continue;
         records[name] = await file.readAsString();
-      } on FileSystemException {
-        // The other copy may still be intact.
       } on FormatException {
-        // Invalid text.
+        // Invalid text can be repaired. Propagate I/O failures instead,
+        // since an unreadable copy may contain a newer withdrawal.
       }
     }
     if (!present) return null;
@@ -999,10 +998,7 @@ class UpdateKit {
       final id = state[slot];
       if (id == null) continue;
       final trial = slot == 'pending';
-      if (trial) {
-        state['trial'] = state.remove(slot)!;
-        await _write(state);
-      }
+      var entered = false;
       late Release release;
       late T value;
       try {
@@ -1028,9 +1024,19 @@ class UpdateKit {
           sha256.convert(bytes).toString() == asset.digest,
           'Damaged module',
         );
+        // Only consume a trial immediately before control reaches host code.
+        // A busy disk during verification says nothing about module health.
+        if (trial) {
+          state['trial'] = state.remove(slot)!;
+          await _write(state);
+        }
+        entered = true;
         value = await decode(bytes);
       } catch (e) {
-        state.remove(trial ? 'trial' : slot);
+        if (!entered && (e is FileSystemException || e is OutOfMemoryError)) {
+          rethrow;
+        }
+        state.remove(trial && state.containsKey('trial') ? 'trial' : slot);
         state['rejected'] = id;
         await _write(state);
         _emit(Phase.rollback, error: e);

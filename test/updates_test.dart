@@ -1242,6 +1242,52 @@ void main() {
     await kit.skip('1.3.0');
   }, skip: Platform.isWindows);
 
+  test(
+    'temporary storage failure preserves both a pending and an active module',
+    () async {
+      await publish('1.1.0');
+      await stage(kit);
+      final journal = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere((f) => f.path.endsWith('state.json'));
+      for (final trial in [true, false]) {
+        final original = await journal.readAsString();
+        final requests = hits.length;
+        await expectLater(
+          _failReads('.evc', () => boot(kit)),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await journal.readAsString(), original);
+        final loaded = (await kit.boot(utf8.decode))!;
+        expect(loaded.trial, trial);
+        expect(loaded.value, '1.1.0');
+        if (trial) await kit.confirm();
+        expect(hits.length, requests);
+      }
+    },
+  );
+
+  test(
+    'I/O inside the decoder still consumes the trial and rolls back',
+    () async {
+      await publish('1.1.0');
+      await stage(kit);
+      expect(await boot(kit), '1.1.0');
+      await kit.confirm();
+      await publish('1.2.0');
+      await stage(kit);
+      final result = await kit.boot((bytes) {
+        final text = utf8.decode(bytes);
+        if (text == '1.2.0') throw const FileSystemException('Decoder failed');
+        return text;
+      });
+      expect(result!.value, '1.1.0');
+      expect(result.trial, isFalse);
+      expect(await kit.check(), isNull);
+    },
+  );
+
   test('a signed policy survives truncation, a split write and deletion of either copy', () async {
     await publish('1.1.0');
     final module = (await Release.verify(
@@ -1284,6 +1330,14 @@ void main() {
     await expectLater(host().check(), throwsFormatException);
     final withdrawn = await policy(2, revoke: true);
     await mirror.writeAsString(withdrawn);
+    final offline = host();
+    await expectLater(
+      _failReads('policy.mirror', () => boot(offline)),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await mirror.readAsString(), withdrawn);
+    expect(await primary.readAsString(), original);
+    expect((await offline.recoveryStatus()).active?.version, '1.1.0');
     expect(await boot(host()), isNull);
     expect(await primary.readAsString(), withdrawn);
     await expectLater(host().check(), throwsFormatException);
@@ -1647,6 +1701,31 @@ void main() {
       await client.download(update!, reuseFrom: seed);
       expect((await client.pendingInstaller())?.version, '3.0.0');
       expect(hits, ['update.json']);
+    },
+  );
+}
+
+// Simulate an existing file which cannot be opened, leaving type checks
+// and all unrelated reads and writes on the real temporary filesystem.
+class _Unreadable implements File {
+  @override
+  final String path;
+  _Unreadable(this.path);
+
+  @override
+  Future<int> length() async => throw const FileSystemException('Busy');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<T> _failReads<T>(String suffix, Future<T> Function() body) {
+  final parent = Zone.current;
+  return IOOverrides.runZoned(
+    body,
+    createFile: (path) {
+      if (path.endsWith(suffix)) return _Unreadable(path);
+      return parent.run(() => File(path));
     },
   );
 }
