@@ -81,9 +81,10 @@ extension _Transfer on UpdateKit {
     Update update,
     String id,
     File destination,
-    File? seed,
-  ) async {
-    final asset = update.artifact!;
+    File? seed, {
+    Artifact? alternate,
+  }) async {
+    final asset = alternate ?? update.artifact!;
     final url = update._assets.isEmpty
         ? update._directory.resolve(asset.name)
         : (update._assets[asset.name] ??

@@ -135,3 +135,45 @@ callback configured on the supervisor. Keep both slots available and call
 `reportHealthy()` after startup. The launcher owns rollback and probation.
 Production validation on signed Windows and Linux distribution builds,
 integration with the automatic feed and storage cleanup remain separate.
+
+## Opt in to a signed release feed
+
+Configure UpdateKit with the original bundle's semantic version as
+`current`, a build-specific `abi`, and a feed public key independent of
+the runner key. Keep an installer or Sparkle available for every release.
+An ordinary `check()` still returns that native offer, including on older
+clients. Use the extra path only in a desktop app with a configured loader,
+after user consent. Do not schedule simultaneous automatic downloads.
+
+```dart
+final offer = await kit.check();
+if (offer != null && await confirmWithUser(offer)) {
+  final staged = await kit.stageAot(
+    offer,
+    runningVersion: compiledVersion,
+    stage: MacAotUpdates.stage,
+  );
+  if (staged) {
+    await offerRestart();
+  } else {
+    await presentNativeUpdate(offer);
+  }
+}
+```
+
+Use the executing code's semantic version for `compiledVersion`. The
+original app bundle version remains unchanged after a successful patch.
+For Linux and Windows the callback should call `stageRunnerPatch` with the
+pinned supervisor key and `offer.release.version`, then register the
+verified candidate with the launcher. Keep the base immutable.
+
+The signed descriptor requires a positive policy sequence, ABI, exact
+baseline and a bounded `.aot` file. The client enforces the transfer length
+and rechecks the digest and local policy before handing bytes to the
+runner. The runner verifies its own signature and baseline. A false return
+means the caller should use the ordinary offer. Exceptions include
+cancellation, revocation, network errors and rejection by the runner.
+Surface the error and recheck policy before requesting a native fallback.
+A local policy check cannot detect a server change until a refresh occurs.
+Staging does not start or confirm code. Keep checking for rollback after
+restart and confirm only after the new process is healthy.

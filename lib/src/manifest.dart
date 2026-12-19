@@ -237,6 +237,7 @@ class Release {
       baseline: baseline,
       module: module,
       installer: installer,
+      aot: aot,
       sparkle: sparkle,
       sequence: nextSequence,
       rollout: paused ? 0 : requestedRollout,
@@ -262,6 +263,7 @@ class Release {
     baseline: baseline,
     module: module,
     installer: installer,
+    aot: version == toVersion ? aot : null,
     sparkle: sparkle,
     sequence: nextSequence,
     rollout: rollout,
@@ -272,6 +274,10 @@ class Release {
 
   /// Optional compatible payload and native installer fallback.
   final Artifact? module, installer;
+
+  /// Optional signed code-only patch. Hosts without explicit opt-in use the
+  /// installer or Sparkle as before. Requires a matching ABI and baseline.
+  final Artifact? aot;
 
   /// Requests native Sparkle handoff on macOS.
   final bool sparkle;
@@ -292,6 +298,7 @@ class Release {
     Set<String> revoked = const {},
     this.module,
     this.installer,
+    this.aot,
     this.sparkle = false,
   }) : revoked = Set.unmodifiable(revoked) {
     _require(
@@ -319,6 +326,20 @@ class Release {
       'Invalid release',
     );
     _require(module != null || installer != null || sparkle, 'Empty release');
+    if (aot case final patch?) {
+      _require(
+        module == null &&
+            baseline != null &&
+            abi != null &&
+            abi!.isNotEmpty &&
+            sequence > 0 &&
+            patch.name.endsWith('.aot') &&
+            patch.size <= 128 * 1024 * 1024 + (sparkle ? 256 : 4161) &&
+            patch.blocks.isEmpty &&
+            patch.chunks.isEmpty,
+        'AOT requires a native fallback, versioned policy, ABI and baseline',
+      );
+    }
     if (module != null) {
       _require(
         module!.size <= _moduleLimit &&
@@ -363,6 +384,7 @@ class Release {
         'revoked': revoked.toList()..sort(),
         'module': module,
         'installer': installer,
+        if (aot != null) 'aot': aot,
         'sparkle': sparkle,
       }),
     );
@@ -412,6 +434,7 @@ class Release {
       revoked: Set<String>.from(fields['revoked'] ?? const []),
       module: read('module'),
       installer: read('installer'),
+      aot: read('aot'),
       sparkle: fields['sparkle'],
     );
   }

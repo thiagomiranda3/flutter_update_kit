@@ -105,8 +105,12 @@ abstract final class MacUpdates {
 /// embedded FlutterUpdateKitAOTPublicKey. Uses a separate key from Sparkle.
 abstract final class MacAotUpdates {
   /// Supply one signed aot-patch artifact. The next launch tries it once.
-  static Future<void> stage(Uint8List patch) =>
-      MacUpdates._channel.invokeMethod<void>('aotStage', patch);
+  static Future<void> stage(Uint8List patch) async {
+    if (patch.length <= 248 || patch.length > 128 * 1024 * 1024 + 256) {
+      throw const FormatException('Invalid macOS AOT patch length');
+    }
+    await MacUpdates._channel.invokeMethod<void>('aotStage', patch);
+  }
 
   /// Call after the first healthy frame and successful storage startup.
   static Future<void> confirm() =>
