@@ -32,11 +32,12 @@ typedef LoadedModule<T> = ({T value, String version, bool trial});
 class UpdateKit {
   final String app, channel, target, current, abi;
   final Uri feed;
+  final GitHubReleases? github;
   final Directory _root;
   final SimplePublicKey _key;
   final http.Client _client;
   final bool _ownsClient;
-  final int cohort;
+  final int? cohort;
   final int retries;
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
@@ -53,14 +54,19 @@ class UpdateKit {
     required this.target,
     required this.current,
     required this.abi,
-    required this.feed,
+    Uri? feed,
+    this.github,
     required Directory storage,
     required String publicKey,
-    this.cohort = 0,
+    this.cohort,
     this.retries = 2,
     this.timeout = const Duration(seconds: 30),
     http.Client? client,
-  }) : _key = SimplePublicKey(
+  }) : feed =
+           feed ??
+           github?._api ??
+           (throw ArgumentError('Choose an HTTPS feed or GitHub Releases')),
+       _key = SimplePublicKey(
          base64Decode(publicKey),
          type: KeyPairType.ed25519,
        ),
@@ -83,21 +89,40 @@ class UpdateKit {
       _key.bytes.length == 32 &&
           retries >= 0 &&
           retries <= 5 &&
-          cohort >= 0 &&
-          cohort < 100 &&
+          (cohort == null || (cohort! >= 0 && cohort! < 100)) &&
           timeout > Duration.zero,
       'Invalid key or cohort',
     );
+    _require(feed == null || github == null, 'Choose only one feed source');
     _require(
-      feed.scheme == 'https' &&
-          feed.host.isNotEmpty &&
-          feed.userInfo.isEmpty &&
-          !feed.hasFragment &&
-          !feed.hasQuery &&
-          feed.pathSegments.isNotEmpty &&
-          _filename.hasMatch(feed.pathSegments.last),
+      this.feed.scheme == 'https' &&
+          this.feed.host.isNotEmpty &&
+          this.feed.userInfo.isEmpty &&
+          !this.feed.hasFragment &&
+          !this.feed.hasQuery &&
+          this.feed.pathSegments.isNotEmpty &&
+          _filename.hasMatch(this.feed.pathSegments.last),
       'Use an HTTPS feed file',
     );
+  }
+
+  /// Stable across restarts, ABI changes, channels and native upgrades.
+  /// The bucket is local to this app and never travels with the request.
+  Future<int> installationCohort() async {
+    if (cohort != null) return cohort!;
+    final key = sha256.convert(utf8.encode(app));
+    final file = File(p.join(_root.parent.path, '$key.cohort'));
+    if (await file.exists()) {
+      final bucket = int.tryParse(await file.readAsString());
+      _require(bucket != null && bucket >= 0 && bucket < 100, 'Invalid cohort');
+      return bucket!;
+    }
+    await file.parent.create(recursive: true);
+    final bucket = Random.secure().nextInt(100);
+    final pending = await File('${file.path}.tmp')
+        .writeAsString('$bucket', flush: true);
+    await pending.rename(file.path);
+    return bucket;
   }
 
   Stream<UpdateEvent> get events => _events.stream;
@@ -276,15 +301,16 @@ class UpdateKit {
 
   Future<Update?> check({bool manual = false}) => _run(() async {
     _emit(Phase.checking);
-    final builder = BytesBuilder(copy: false);
-    await _retry(() async {
-      builder.clear();
-      await _fetch(feed, _manifestLimit, builder.add);
-    }, feed);
-    final envelope = utf8.decode(builder.takeBytes());
+    final source = await _locate();
+    if (source == null) {
+      _emit(Phase.current);
+      return null;
+    }
+    final envelope = await _readRemote(source.url, _manifestLimit);
     final release = await Release.verify(envelope, _key);
     _require(
-      release.app == app &&
+      (source.version == null || release.version == source.version) &&
+          release.app == app &&
           release.channel == channel &&
           release.target == target,
       'Wrong feed',
@@ -293,13 +319,13 @@ class UpdateKit {
     final kind = _select(release, state);
     if (_version(release.version) <= _version(state['floor'] ?? current) ||
         _version(release.version) < _version(state['staged'] ?? current) ||
-        cohort >= release.rollout ||
+        await installationCohort() >= release.rollout ||
         (!manual && state['skip'] == release.version) ||
         kind == null) {
       _emit(Phase.current);
       return null;
     }
-    final update = Update._(release, kind, envelope, feed.resolve("."));
+    final update = Update._(release, kind, envelope, source.url.resolve("."));
     _emit(Phase.available, version: release.version, update: update);
     return update;
   });
@@ -379,26 +405,19 @@ class UpdateKit {
     File seed,
     Future<void> Function(List<int>, {bool local}) append,
   ) async {
+    final reusable = await _seedOffsets(seed.path, asset.blocks);
+    if (_cancelled) throw http.RequestAbortedException(url);
+    if (reusable.isEmpty) return;
     final input = await seed.open();
     try {
-      final reusable = <int>{};
-      for (int index = 0; index < asset.blocks.length; index++) {
-        if (_cancelled) throw http.RequestAbortedException(url);
-        final bytes = await input.read(Artifact.blockSize);
-        if (bytes.isEmpty) break;
-        if (sha256.convert(bytes).toString() == asset.blocks[index]) {
-          reusable.add(index);
-        }
-      }
-      if (reusable.isEmpty) return;
       for (int i = 0; i < asset.blocks.length;) {
         final start = i * Artifact.blockSize;
-        if (reusable.contains(i)) {
-          await input.setPosition(start);
+        if (reusable.containsKey(i)) {
+          await input.setPosition(reusable[i]!);
           await append(await input.read(Artifact.blockSize), local: true);
           i++;
         } else {
-          while (i < asset.blocks.length && !reusable.contains(i)) {
+          while (i < asset.blocks.length && !reusable.containsKey(i)) {
             i++;
           }
           final end = i == asset.blocks.length
@@ -423,10 +442,11 @@ class UpdateKit {
     final release = await _verify(update._envelope);
     final state = await _read();
     _require(
-      update._directory == feed.resolve(".") &&
+      (github?._owns(update._directory, release.version) ??
+              (update._directory == feed.resolve("."))) &&
           _select(release, state) == update.kind &&
           update.kind != UpdateKind.sparkle &&
-          release.rollout > cohort &&
+          release.rollout > await installationCohort() &&
           _trial == null &&
           !state.containsKey('trial') &&
           _version(release.version) >= _version(state['staged'] ?? current) &&

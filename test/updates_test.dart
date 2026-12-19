@@ -499,4 +499,135 @@ void main() {
     expect((await rollback).error, isA<TimeoutException>());
     expect(await kit.check(), isNull);
   });
+
+  test(
+    'GitHub pins all assets to the highest published matching SemVer tag',
+    () async {
+      final entries = <Map<String, dynamic>>[];
+      void add(
+        String tag, {
+        bool draft = false,
+        bool pre = false,
+        String name = 'stable.json',
+      }) {
+        entries.add({
+          'tag_name': tag,
+          'draft': draft,
+          'prerelease': pre,
+          'assets': [
+            {
+              'name': name,
+              'state': 'uploaded',
+              'browser_download_url': 'https://untrusted.invalid/a',
+            },
+          ],
+        });
+      }
+
+      add('v2.1.0');
+      add('v3.0.0', draft: true);
+      add('v2.0.0');
+      add('v4.0.0', name: 'other.json');
+      add('v2.3.0-beta.1', pre: true);
+      add('v9.9.9-beta.1');
+      add('../unsafe');
+      add('build');
+      await publish('2.1.0');
+      final seen = <String>[];
+      final source = GitHubReleases(
+        owner: 'org',
+        repository: 'app',
+        manifest: 'stable.json',
+      );
+      final client = MockClient((request) async {
+        final url = request.url;
+        seen.add(url.toString());
+        if (url.host == 'api.github.com') {
+          return http.Response(jsonEncode(entries), 200);
+        }
+        return http.Response.bytes(
+          server[url.path.endsWith('.json') ? 'update.json' : 'main.evc']!,
+          200,
+        );
+      });
+      final github = UpdateKit(
+        app: 'demo',
+        target: 'macos-arm64',
+        abi: 'A',
+        channel: 'stable',
+        current: '1.0.0',
+        github: source,
+        storage: dir,
+        publicKey: public,
+        client: client,
+      );
+      addTearDown(github.dispose);
+      final offer = await github.check();
+      add('v2.2.0');
+      await github.download(offer!);
+      expect(seen, [
+        'https://api.github.com/repos/org/app/releases',
+        'https://github.com/org/app/releases/download/v2.1.0/stable.json',
+        'https://github.com/org/app/releases/download/v2.1.0/main.evc',
+      ]);
+      await expectLater(github.check(), throwsFormatException);
+      expect(await boot(github), '2.1.0');
+      expect(
+        () => GitHubReleases(
+          owner: '../demo',
+          repository: 'app',
+          manifest: 'stable.json',
+        ),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test('staged rollout bucket persists across base version changes', () async {
+    UpdateKit install(String version) {
+      final k = UpdateKit(
+        app: 'demo',
+        target: 'macos-arm64',
+        abi: 'A',
+        channel: 'stable',
+        current: version,
+        feed: Uri.parse('${base}update.json'),
+        storage: dir,
+        publicKey: public,
+      );
+      addTearDown(k.dispose);
+      return k;
+    }
+
+    final bucket = await install('1.0.0').installationCohort();
+    expect(bucket, inInclusiveRange(0, 99));
+    expect(await install('2.0.0').installationCohort(), bucket);
+  });
+  test(
+    'reassemble reordered blocks completely offline after the offer',
+    () async {
+      final a = List.filled(Artifact.blockSize, 4);
+      final b = List.filled(Artifact.blockSize, 5);
+      final seed = await File('${dir.path}/old.AppImage')
+          .writeAsBytes([...a, ...b]);
+      final desired = await File('${dir.path}/new.AppImage')
+          .writeAsBytes([...b, ...a, ...a]);
+      final asset = await Artifact.fromFile(desired, differential: true);
+      server['update.json'] = utf8.encode(
+        await Release(
+          app: 'demo',
+          channel: 'stable',
+          target: 'linux-x64',
+          version: '3.0.0',
+          installer: asset,
+        ).sign(key),
+      );
+      final client = host(target: 'linux-x64');
+      final update = await client.check();
+      server.clear();
+      await client.download(update!, reuseFrom: seed);
+      expect((await client.pendingInstaller())?.version, '3.0.0');
+      expect(hits, ['update.json']);
+    },
+  );
 }
