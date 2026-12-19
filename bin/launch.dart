@@ -9,14 +9,14 @@ import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
-  if (args.length != 1) {
-    stderr.writeln('launch trusted-local-config.json');
+  final rollback = args.length == 2 && args.first == '--rollback-confirmed';
+  if (!rollback && args.length != 1) {
+    stderr.writeln('launch [--rollback-confirmed] trusted-local-config.json');
     exitCode = 64;
     return;
   }
-  final config = jsonDecode(
-    await File(args.single).readAsString(),
-  ) as Map<String, dynamic>;
+  final config =
+      jsonDecode(await File(args.last).readAsString()) as Map<String, dynamic>;
   String absolute(String path) {
     if (!p.isAbsolute(path)) {
       throw const FormatException('Expected absolute local path');
@@ -82,6 +82,13 @@ Future<void> main(List<String> args) async {
     },
   );
   try {
+    if (rollback) {
+      await supervisor.rollbackConfirmed(base, candidate);
+      stdout.writeln(
+        'Selected the previous verified installation for next launch',
+      );
+      return;
+    }
     final result = await supervisor.run(base, candidate);
     exitCode = result.exitCode;
   } on RecoveryRequired catch (error) {

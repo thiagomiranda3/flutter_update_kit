@@ -108,6 +108,37 @@ Future<void> main(List<String> args) async {
   stdout.writeln(
     'Restored the second version and its saved work after a third-version crash',
   );
+  // Repeat the signed selection with an independent journal and explicit
+  // consent, without forcing a child crash or editing the auto-recovery log.
+  final manualFile = File('$storage/manual.json');
+  final manual = BundleSupervisor(
+    app: 'probe',
+    entry: entry,
+    journal: manualFile,
+    key: await key.extractPublicKey(),
+    profiles: profiles,
+  );
+  final approved = await manual.run(
+    base,
+    candidate,
+    environment: {'GETMAN_TRIAL': 'healthy'},
+  );
+  if (approved.rolledBack) throw StateError('Manual trial failed');
+  final upgraded = jsonDecode(await manualFile.readAsString());
+  final retained = File('${chain.path}/${upgraded['profile']}/data');
+  await manual.rollbackConfirmed(base, candidate);
+  final offline = await manual.run(
+    base,
+    candidate,
+    environment: {'GETMAN_TRIAL': 'healthy'},
+  );
+  if (!offline.rolledBack ||
+      offline.version != base.version ||
+      await original.readAsString() != 'original' ||
+      await retained.readAsString() != 'migrated') {
+    throw StateError('Manual recovery did not preserve both profiles');
+  }
+  stdout.writeln('Manually restored the exact base and retained both profiles');
   final damaged = File('$storage/unusable.json');
   final guarded = BundleSupervisor(
     app: 'probe',

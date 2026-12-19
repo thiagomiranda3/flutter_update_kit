@@ -255,9 +255,94 @@ class BundleSupervisor {
   }
 
   Future<void> _save(Map<String, dynamic> state) async {
-    final tmp = await File('${journal.path}.next')
-        .writeAsString(jsonEncode(state), flush: true);
+    final tmp = File('${journal.path}.next');
+    final type = await FileSystemEntity.type(tmp.path, followLinks: false);
+    if (type == FileSystemEntityType.file) {
+      await tmp.delete();
+    } else if (type != FileSystemEntityType.notFound) {
+      throw const RecoveryRequired('Invalid temporary journal');
+    }
+    await tmp.create(exclusive: true);
+    await tmp.writeAsString(jsonEncode(state), flush: true);
     await tmp.rename(journal.path);
+  }
+
+  // An advisory OS lock need not distinguish two callers in one isolate.
+  // Hold both guards until all child and journal work is finished.
+  static final _owners = <String>{};
+
+  Future<T> _exclusive<T>(Future<T> Function() action) async {
+    await journal.parent.create(recursive: true);
+    final path = p.join(
+      await journal.parent.resolveSymbolicLinks(),
+      '${p.basename(journal.path)}.lock',
+    );
+    if (!_owners.add(path)) {
+      throw const RecoveryRequired('Launcher already running');
+    }
+    try {
+      final type = await FileSystemEntity.type(path, followLinks: false);
+      if (type != FileSystemEntityType.notFound &&
+          type != FileSystemEntityType.file) {
+        throw const RecoveryRequired('Invalid launcher lock');
+      }
+      final lock = await File(path).open(mode: FileMode.append);
+      try {
+        await lock.lock(FileLock.exclusive);
+        return await action();
+      } finally {
+        await lock.close();
+      }
+    } finally {
+      _owners.remove(path);
+    }
+  }
+
+  /// Selects the verified predecessor and its saved profile for the next
+  /// launch. Call from the external launcher with the app stopped. No
+  /// data is deleted or merged. Legacy journals lack the predecessor
+  /// attestation and need a new confirmed upgrade before manual rollback.
+  Future<void> rollbackConfirmed(BundleSlot base, BundleSlot expected) =>
+      _exclusive(() async {
+        final state = await _readJournal();
+        if (state['active'] != expected.signature ||
+            state['previous'] != base.signature ||
+            state.containsKey('trial') ||
+            Version.parse(expected.version) <= Version.parse(base.version)) {
+          throw const RecoveryRequired('No matching confirmed upgrade');
+        }
+        await _restore(state, base, expected);
+      });
+
+  Future<void> _restore(
+    Map<String, dynamic> state,
+    BundleSlot base,
+    BundleSlot candidate,
+  ) async {
+    final previous = state['previous'];
+    if (previous != null && previous != base.signature) {
+      throw const RecoveryRequired('Wrong predecessor for recovery');
+    }
+    // Verify both inputs before committing the rollback. A damaged backup
+    // must leave the existing selection intact for an offline repair.
+    if (!await _usable(base)) {
+      throw const RecoveryRequired('Invalid rollback installation');
+    }
+    final store = profiles;
+    if (state.containsKey('profile')) {
+      if (store == null || !state.containsKey('previousProfile')) {
+        throw const RecoveryRequired('Missing rollback profile reference');
+      }
+      await store._resolve(state['previousProfile']);
+      state['profile'] = state.remove('previousProfile');
+    } else if (store != null) {
+      await store._resolve(null);
+    }
+    state.remove('previous');
+    state.remove('failures');
+    state['active'] = base.signature;
+    state['rejected'] = candidate.signature;
+    await _save(state);
   }
 
   /// The caller supplies a previously trusted base and a candidate. Keep the
@@ -273,10 +358,7 @@ class BundleSupervisor {
         probation.isNegative) {
       throw ArgumentError('Invalid upgrade or startup policy');
     }
-    await journal.parent.create(recursive: true);
-    final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
-    try {
-      await lock.lock(FileLock.exclusive);
+    return _exclusive(() async {
       final state = await _readJournal();
       final active = state['active'];
       if (active != null &&
@@ -335,9 +417,12 @@ class BundleSupervisor {
           if (early == null || early == 0) {
             state.remove('trial');
             state.remove('failures');
-            if (!approved && data != null) {
-              state['previousProfile'] = state['profile'];
-              state['profile'] = p.basename(data.path);
+            if (!approved) {
+              state['previous'] = base.signature;
+              if (data != null) {
+                state['previousProfile'] = state['profile'];
+                state['profile'] = p.basename(data.path);
+              }
             }
             state['active'] = candidate.signature;
             await _save(state);
@@ -358,21 +443,20 @@ class BundleSupervisor {
             'Startup failed. Retry before reverting',
           );
         }
-        if (approved && store != null) {
-          state['profile'] = state.remove('previousProfile');
+        if (approved) {
+          await _restore(state, base, candidate);
+        } else {
+          state['active'] = base.signature;
+          state['rejected'] = candidate.signature;
+          state.remove('failures');
+          await _save(state);
         }
-        state['active'] = base.signature;
-        state['rejected'] = candidate.signature;
-        state.remove('failures');
-        await _save(state);
       }
       return await _runBase(
         base,
         withData(await store?._resolve(state['profile'])),
       );
-    } finally {
-      await lock.close();
-    }
+    });
   }
 
   Future<LaunchResult> _runBase(
@@ -406,7 +490,7 @@ class BundleSupervisor {
       if (state is! Map<String, dynamic> || !signature(state['active'])) {
         throw const RecoveryRequired('Missing active installation');
       }
-      for (final slot in ['trial', 'rejected']) {
+      for (final slot in ['trial', 'rejected', 'previous']) {
         if (state.containsKey(slot) && !signature(state[slot])) {
           throw const RecoveryRequired('Invalid journal slot');
         }
@@ -418,6 +502,14 @@ class BundleSupervisor {
                 !RegExp(r'^trial-[a-zA-Z0-9_-]+$').hasMatch(name))) {
           throw const RecoveryRequired('Invalid journal profile');
         }
+      }
+      if (state['previous'] == state['active'] ||
+          state['trial'] == state['active'] ||
+          (state.containsKey('previousProfile') &&
+              !state.containsKey('profile')) ||
+          (state['previousProfile'] != null &&
+              state['previousProfile'] == state['profile'])) {
+        throw const RecoveryRequired('Conflicting recovery selections');
       }
       final failures = state['failures'];
       if (failures != null &&

@@ -311,6 +311,30 @@ for a disposable harness. This is a separate deployment topology from in-place
 Sparkle, EXE and package-manager installs. It restores binaries and assets.
 Use MigrationProfiles for compatible host-managed data, or design backward-compatible migrations.
 
+### Manually restoring a confirmed installation
+
+Use this with the external two-slot launcher only. Close the app first and
+obtain explicit approval for the rollback. Run the following command with
+the same trusted local configuration used to confirm the upgrade.
+
+```sh
+fvm dart run bin/launch.dart --rollback-confirmed trusted-local-config.json
+```
+
+The equivalent API is `await supervisor.rollbackConfirmed(base, candidate)`.
+It checks the exact confirmed and preceding signatures, validates the
+earlier installation and checks that its saved profile exists. It records
+the selection without starting a process. The next normal invocation
+starts the base and skips the rejected candidate. When using
+`MigrationProfiles`, edits made after upgrading remain in the newer profile.
+They are not merged into the older schema. Retain both directories until
+the user has recovered any needed edits.
+
+The operation refuses a pending trial, an unrelated signed fallback or a
+missing previous profile. Older journals lack the predecessor signature
+needed for this command. They remain usable for normal launches. A new
+confirmed upgrade records the required pair.
+
 ## Deployment policy
 
 * Use increasing positive sequence numbers for signed rollout policies.

@@ -1,4 +1,6 @@
 // File-level checks for verified external launch without executing any slot.
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -41,4 +43,95 @@ void main() {
       await expectLater(supervisor.verifySlot(slot), throwsFormatException);
     },
   );
+  test('manual rollback requires the recorded predecessor, profile and exclusive ownership', () async {
+    final root = await Directory.systemTemp.createTemp('manual-recovery-');
+    addTearDown(() => root.delete(recursive: true));
+    final app = await root.createTemp();
+    final entry = await File(p.join(app.path, 'app')).writeAsString('valid');
+    final key = await Ed25519().newKeyPair();
+    Future<BundleSlot> slot(String version) async => BundleSlot(
+      app,
+      version,
+      await signBundle(app, 'demo', version, 'app', key),
+    );
+    final base = await slot('1.1.0');
+    final next = await slot('1.2.0');
+    final unrelated = await slot('1.0.0');
+    final journal = File(p.join(root.path, 'journal.json'));
+    final store = MigrationProfiles(Directory(p.join(root.path, 'profiles')));
+    await store.original.create(recursive: true);
+    final saved = await store.root.createTemp('trial-');
+    final active = await store.root.createTemp('trial-');
+    final savedData = await File(p.join(saved.path, 'edit'))
+        .writeAsString('my work');
+    final activeData = await File(p.join(active.path, 'edit'))
+        .writeAsString('latest work');
+    final allow = Completer<void>();
+    final entered = Completer<void>();
+    final supervisor = BundleSupervisor(
+      app: 'demo',
+      entry: 'app',
+      journal: journal,
+      key: await key.extractPublicKey(),
+      profiles: store,
+      platformCheck: (value) async {
+        if (!entered.isCompleted) entered.complete();
+        await allow.future;
+        return true;
+      },
+    );
+    final valid = {
+      'active': next.signature,
+      'previous': base.signature,
+      'profile': p.basename(active.path),
+      'previousProfile': p.basename(saved.path),
+    };
+    final malformed = [
+      {...valid}..remove('previous'),
+      {...valid, 'previous': unrelated.signature},
+      {...valid, 'trial': unrelated.signature},
+      {...valid, 'previousProfile': p.basename(active.path)},
+    ];
+    for (final state in malformed) {
+      await journal.writeAsString(jsonEncode(state));
+      await expectLater(
+        supervisor.rollbackConfirmed(base, next),
+        throwsA(isA<RecoveryRequired>()),
+      );
+      expect(jsonDecode(await journal.readAsString()), state);
+    }
+    expect(entered.isCompleted, isFalse);
+    await journal.writeAsString(jsonEncode(valid));
+    await entry.writeAsString('invalid');
+    final rollback = supervisor.rollbackConfirmed(base, next);
+    await entered.future;
+    await expectLater(
+      supervisor.rollbackConfirmed(base, next),
+      throwsA(isA<RecoveryRequired>()),
+    );
+    allow.complete();
+    await expectLater(rollback, throwsA(isA<RecoveryRequired>()));
+    expect(jsonDecode(await journal.readAsString()), valid);
+    await entry.writeAsString('valid');
+    final relocated = await saved.rename(p.join(root.path, 'missing'));
+    await expectLater(
+      supervisor.rollbackConfirmed(base, next),
+      throwsA(isA<RecoveryRequired>()),
+    );
+    expect(jsonDecode(await journal.readAsString()), valid);
+    await relocated.rename(saved.path);
+    await supervisor.rollbackConfirmed(base, next);
+    final restored = jsonDecode(await journal.readAsString());
+    expect(restored, {
+      'active': base.signature,
+      'rejected': next.signature,
+      'profile': p.basename(saved.path),
+    });
+    expect(await savedData.readAsString(), 'my work');
+    expect(await activeData.readAsString(), 'latest work');
+    await expectLater(
+      supervisor.rollbackConfirmed(base, next),
+      throwsA(isA<RecoveryRequired>()),
+    );
+  });
 }
