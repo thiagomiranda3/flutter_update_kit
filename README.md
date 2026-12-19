@@ -74,7 +74,7 @@ This is a developer preview. The two paths share release selection, while Sparkl
 
 Use Flutter 3.50.3 via FVM. Add this repository as a Git dependency named `flutter_update_kit` and pin a reviewed commit. Use Swift Package Manager for macOS. Import `package:flutter_update_kit/flutter_update_kit.dart` on desktop, `package:flutter_update_kit/eval.dart` for interpreted widgets and `package:flutter_update_kit/macos.dart` for Sparkle.
 
-Create one updater for each app process. Use an app-private support directory and one writer. Keep the same instance until shutdown. Use separate feeds per platform, architecture and channel. The kit persists a random bucket from 0 through 99 per installation. Pass an explicit cohort only to override that assignment.
+Create one updater for each app process. Use an app-private support directory and one writer. Keep the same instance until shutdown. Use separate feeds per platform, architecture and channel. The kit persists a random bucket from 0 through 99 per installation. Concurrent first checks in one Dart isolate share this assignment. Pass an explicit cohort only to override it.
 
 ```dart
 final kit = UpdateKit(
@@ -100,9 +100,11 @@ if (update != null && await userAccepts(update.release)) {
 
 Call `kit.bootDart<Widget>()` on startup before checking the network, and again after a module download to reload in place. Mount `result?.value ?? embeddedWidget` using a keyed subtree or a value notifier. After the first healthy frame and application checks, call `await kit.confirm()` only if `result.trial` is true. On failure call `await kit.reject()` and mount the result of boot again. Handle I/O and decoding errors with the embedded UI. `kit.boot<T>(decode)` also supports a host-defined decoder. A confirmed version sets a floor within the same app, channel, native version, target, ABI and key.
 
+A malformed or contradictory activation journal raises `FormatException` before module decoding or cleanup. Keep the embedded interface available and preserve the app-private directory for recovery. An interrupted journal write leaves the existing record authoritative. Avoid deleting update state as a retry strategy because it also holds the version floor and signed withdrawal policy.
+
 Use `kit.events` for progress and status. The available and ready events include the signed offer in `event.update`. Use `kit.schedule(autoDownload: true)` for an immediate check and six-hour polling, `stop()` to stop polling, `cancel()` to abort a transfer, `skip(version)` to suppress one automatic offer and `dispose()` on shutdown. A manual check still respects compatibility, rollout and version rules. Network failures leave confirmed modules usable. Keep an embedded fallback for the first boot and any unusable cache.
 
-For Windows and Linux, check `await kit.pendingInstaller()` on launch or after download. Obtain consent, persist app state and call `await kit.launchInstaller()`. Exit the old app only after successful handoff. Windows relies on the EXE's own signing, user interaction, process coordination and relaunch policy. Linux requires an APPIMAGE environment path to a writable regular .AppImage file. The Linux adapter restores the old file if spawning fails. It cannot detect a crash after successful spawning. No package-manager integration or privilege escalation is included.
+For Windows and Linux, check `await kit.pendingInstaller()` on launch or after download. Save the returned release as `approved`, obtain consent for that release, persist app state and call `await kit.launchInstaller(expected: approved)`. Exit the old app only after successful handoff. Windows relies on the EXE's own signing, user interaction, process coordination and relaunch policy. Linux requires an APPIMAGE environment path to a writable regular .AppImage file. The Linux adapter restores the old file if spawning fails. It cannot detect a crash after successful spawning. No package-manager integration or privilege escalation is included.
 
 ### Desktop app lifecycle
 
@@ -124,15 +126,17 @@ final updater = AutoUpdater(
   onSparkle: (_) => MacUpdates.check(background: true),
 );
 
-await updater.checkForUpdates();
-// After a signed desktop installer is ready and the user requests restart
-await updater.quitAndInstall();
+final offer = await updater.checkForUpdates();
+if (offer != null && offer.kind == UpdateKind.installer &&
+    await userApprovesRestart(offer.release)) {
+  await updater.quitAndInstall(expected: offer.release);
+}
 ```
 
-- Concurrent calls to `checkForUpdates`, `downloadUpdate` and `quitAndInstall` share the in-flight operation. If automatic downloads are disabled, call `downloadUpdate()` after the user accepts. `kit.schedule` is a separate low-level timer. Use only one scheduler.
+- Concurrent calls to `checkForUpdates`, `downloadUpdate` and compatible `quitAndInstall` requests share the in-flight operation. Pass the displayed release as `expected` to reject a replacement before saving. The kit checks again after saving. This comparison includes rollout, sequence, notes and artifact names even when the version and bytes match. If the selection changes, show the updated offer and obtain fresh approval. If automatic downloads are disabled, call `downloadUpdate()` after the user accepts. `kit.schedule` is a separate low-level timer. Use only one scheduler.
 - Windows and Linux apps can call `onExitRequested()` from their final exit guard after all other vetoes. Return its boolean as the exit decision. It never requests a second quit. A veto leaves the artifact staged. All handlers should be idempotent. macOS installation runs through Sparkle below. A module uses `boot`, `confirm` or `reject` instead of an installer.
 - Windows defaults to interactive installation. Select `WindowsInstaller.inno` for an Inno Setup package that explicitly supports the custom `/RELAUNCH` flag (see `tool/probe.iss`), or `WindowsInstaller.nsis` for a compatible NSIS package (`tool/probe.nsi`). Only choose an unattended mode with prior user consent. The test installers run per-user. The host chooses this profile, never a field from the feed. Use the host trust callback for Windows publisher checks. MSIX is handed to the system installer.
-- The client retries transient failures twice by default. Configure `retries` from 0 to 5. Transient responses including 429 and 503 honor numeric and HTTP-date `Retry-After` values. Waits up to 30 seconds are cancellable. A longer wait fails the operation and suppresses new requests to that origin on this instance for up to 24 hours. Other configured mirrors remain available. Interrupted transfers with strong ETags or Last-Modified dates resume with Range and If-Range, including across process restarts. Invalid range responses trigger a fresh download. Cancellation discards partial data. Integrity failures never activate a payload. Progress exposes assembled `received`, expected `total`, network `transferred` and average `bytesPerSecond`. Block indexing and hashing of large files run on worker isolates.
+- The client retries transient failures twice by default. Configure `retries` from 0 to 5. Transient responses including 429 and 503 honor numeric and HTTP-date `Retry-After` values. Waits up to 30 seconds are cancellable. A longer wait fails the operation and suppresses new requests to that origin on this instance for up to 24 hours. Other configured mirrors remain available. Interrupted transfers with strong ETags or Last-Modified dates resume with Range and If-Range, including across process restarts. Invalid range responses or unreadable validators trigger a fresh download. Cancellation discards partial data. Integrity failures never activate a payload. Progress exposes assembled `received`, expected `total`, network `transferred` and average `bytesPerSecond`. Block indexing and hashing of large files run on worker isolates.
 
 ### Isolated logic updates
 

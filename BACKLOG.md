@@ -106,6 +106,14 @@ The Getman reference app lives on its dev branch.
 
 ## Verification notes
 
+- [Cross-version probe](MIGRATION.md#verify-upgrades-and-rollback-against-the-published-preview)
+  alternates the hosted preview and the checkout for eight processes.
+  Local tests also simulate malformed journal entries, a torn resume marker,
+  a stalled response, a replacement during exit approval and sixteen
+  concurrent first checks. The isolated Getman release pilot rendered
+  widget revision 1.15, exited without confirmation and restored revision
+  1.14 plus isolated logic on the next offline launch.
+
 - The [receipt benchmark](AOT.md#measure-verification-on-macos) separates
   verification from full host startup. Two instrumented Getman dev runs
   used 17 processes each, including path controls, an interrupted trial,

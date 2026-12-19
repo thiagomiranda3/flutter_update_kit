@@ -1,5 +1,14 @@
 ## Unreleased
 
+* Test upgrade, interrupted trial, rollback and withdrawal across fresh
+  processes using the hosted preview and the local checkout.
+* Bind installer and recovery approval to the signed release fields, including
+  changes after saving. Pass the displayed release to `quitAndInstall(expected: …)`.
+* Validate feed field types and activation journals before using them.
+  Preserve previous data on malformed journals and replace temporary metadata
+  safely after an interrupted write.
+* Cancel stalled response streams, restart downloads with unreadable resume
+  records and share concurrent rollout assignment within the app isolate.
 * Share repeated FastCDC ranges within a transfer, including concurrent
   downloads, with a bounded reuse window and matching request cost model.
 * Stream file verification on macOS and preserve confirmed code when
