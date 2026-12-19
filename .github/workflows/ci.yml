@@ -88,6 +88,15 @@ jobs:
           dart pub global run fvm:main dart run tool/handoff.dart probe.AppImage
           printf '#!%s/missing-interpreter\n' "$RUNNER_TEMP" > broken.AppImage
           dart pub global run fvm:main dart run tool/handoff.dart broken.AppImage
+      - name: Verify explicit install and normal exit without requesting relaunch
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        shell: bash
+        run: |
+          fixture=probe.AppImage
+          if [[ "$RUNNER_OS" == "Windows" ]]; then fixture=probe.exe; fi
+          for mode in explicit onQuit; do
+            KIT_TEST_EXIT="$mode" dart pub global run fvm:main dart run tool/handoff.dart "$fixture"
+          done
       - name: Verify DEB and RPM handoff, private upgrades and launch
         if: runner.os == 'Linux'
         run: |

@@ -66,6 +66,13 @@ Future<void> main(List<String> args) async {
       !p.isWithin(Directory.systemTemp.absolute.path, root.path)) {
     throw StateError('Expected private test paths');
   }
+  final exit = Platform.environment['KIT_TEST_EXIT'];
+  if (exit != null &&
+      (!['explicit', 'onQuit'].contains(exit) ||
+          p.basename(file.path) !=
+              (Platform.isWindows ? 'probe.exe' : 'probe.AppImage'))) {
+    throw StateError('Only use no-relaunch checks with the native fixture');
+  }
   final key = await Ed25519().newKeyPair();
   final target = Platform.isWindows ? 'windows-x64' : 'linux-x64';
   final asset = await Artifact.fromFile(file);
@@ -95,18 +102,26 @@ Future<void> main(List<String> args) async {
   );
   try {
     final order = <String>[];
-    final updater = AutoUpdater(
+    final profile = exit != null && Platform.isWindows
+        ? (exit == 'explicit' ? WindowsInstaller.inno : WindowsInstaller.nsis)
+        : switch (p.basename(file.path)) {
+            'inno.exe' => WindowsInstaller.inno,
+            'nsis.exe' => WindowsInstaller.nsis,
+            _ => WindowsInstaller.interactive,
+          };
+    late final AutoUpdater updater;
+    updater = AutoUpdater(
       kit,
-      windowsInstaller: switch (p.basename(file.path)) {
-        'inno.exe' => WindowsInstaller.inno,
-        'nsis.exe' => WindowsInstaller.nsis,
-        _ => WindowsInstaller.interactive,
-      },
+      windowsInstaller: profile,
+      autoInstallOnAppQuit: exit == 'onQuit',
       prepareToQuit: () async {
         order.add('flush');
         return true;
       },
       quit: () async {
+        if (!await updater.onExitRequested()) {
+          throw StateError('Recursive guard blocked approved exit');
+        }
         order.add('quit');
       },
     );
@@ -135,19 +150,46 @@ Future<void> main(List<String> args) async {
       );
       return;
     }
-    await Future.wait([
+    final decisions = await Future.wait([
       for (var i = 0; i < 2; i++)
-        updater.quitAndInstall(expected: offer.release),
+        if (exit == 'onQuit')
+          updater.onExitRequested()
+        else
+          updater.quitAndInstall(
+            expected: offer.release,
+            restart: exit == null,
+          ),
     ]);
-    if (order.join(',') != 'flush,quit') {
+    if (decisions.contains(false) ||
+        order.join(',') != (exit == 'onQuit' ? 'flush' : 'flush,quit')) {
       throw StateError('Incorrect exit order');
     }
     final signal = File(p.join(root.path, 'started'));
+    if (exit != null && Platform.isLinux) {
+      final installed = await Artifact.fromFile(
+        File(Platform.environment['APPIMAGE']!),
+      );
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (installed.digest != asset.digest || await signal.exists()) {
+        throw StateError(
+          'AppImage was not replaced or unexpectedly relaunched',
+        );
+      }
+      stdout.writeln('Verified AppImage replacement without relaunch ($exit)');
+      return;
+    }
     for (int i = 0; i < 150 && !await signal.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
     final package = ['.rpm', '.deb'].contains(p.extension(file.path));
-    if (await signal.readAsString() != (package ? asset.digest : 'ok')) {
+    final expected = exit == null
+        ? (package ? asset.digest : 'ok')
+        : jsonEncode(
+            profile == WindowsInstaller.inno
+                ? ['/SILENT', '/NORESTART']
+                : ['/S', '--updated'],
+          );
+    if (await signal.readAsString() != expected) {
       throw StateError('No launch signal');
     }
     await Future<void>.delayed(const Duration(milliseconds: 1200));
