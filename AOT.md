@@ -152,10 +152,11 @@ final outcome = await supervisor.run(installed, trial);
 
 The standard runner reads the reconstructed library in a fresh, verified
 copy of the application tree. Local disk usage includes that copy.
-The optional space check accounts for every copied file and the larger
-of the old and new code images. The patch digest, decompression and
-reconstruction run in a worker isolate. The
-launcher checks both complete inventories, including the platform trust
+The optional space check counts the unchanged files and the exact size
+of the new code image. The worker reads the original in place and writes
+directly to the new slot. A smaller revision no longer needs enough space
+to duplicate the larger original. Unix file permissions are restored after
+reconstruction, including for read-only code. The launcher checks both complete inventories, including the platform trust
 callback configured on the supervisor. Keep both slots available and call
 `reportHealthy()` after startup. The launcher owns rollback and probation.
 Production validation on signed Windows and Linux distribution builds

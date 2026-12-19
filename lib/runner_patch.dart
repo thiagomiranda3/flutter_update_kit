@@ -129,7 +129,7 @@ Future<Uint8List> buildRunnerPatch({
 /// Both complete bundle signatures are verified. No code is launched here.
 /// Supply [freeBytes] to check the staging volume against the full copy size
 /// before decoding. [reserveBytes] leaves additional space on this volume
-/// and requires [freeBytes] when nonzero. The copied AOT file may temporarily be larger than its replacement.
+/// and requires [freeBytes] when nonzero. The original code stays in the base slot.
 Future<BundleSlot> stageRunnerPatch({
   required BundleSupervisor supervisor,
   required BundleSlot base,
@@ -232,9 +232,8 @@ Future<BundleSlot> stageRunnerPatch({
       followLinks: false,
     )) {
       if (file is! File) continue;
-      final length = await file.length();
       final isImage = p.relative(file.path, from: base.root.path) == name;
-      budget -= isImage && size > length ? size : length;
+      budget -= isImage ? size : await file.length();
       if (budget < 0) {
         throw const FileSystemException('Insufficient runner staging space');
       }
@@ -244,7 +243,9 @@ Future<BundleSlot> stageRunnerPatch({
   try {
     final image = File(p.join(root.path, name));
     await image.parent.create(recursive: true);
-    await File(p.join(base.root.path, name)).copy(image.path);
+    // Reconstruct a new regular file. Copying the old image first would
+    // temporarily need its full length and could inherit a read-only mode.
+    await image.create(exclusive: true);
     await _decodeRunner(
       TransferableTypedData.fromList([Uint8List.sublistView(patch, end + 1)]),
       digest,
@@ -255,6 +256,19 @@ Future<BundleSlot> stageRunnerPatch({
       size,
       offset,
     );
+    if (!Platform.isWindows) {
+      final original = await File(p.join(base.root.path, name)).stat();
+      final mode = original.mode & 511;
+      if (((await image.stat()).mode & 511) != mode) {
+        final change = await Process.run('/bin/chmod', [
+          mode.toRadixString(8),
+          image.absolute.path,
+        ]);
+        if (change.exitCode != 0) {
+          throw const FileSystemException('Cannot preserve runner code mode');
+        }
+      }
+    }
     await for (final node in base.root.list(
       recursive: true,
       followLinks: false,

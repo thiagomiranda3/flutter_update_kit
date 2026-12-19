@@ -164,12 +164,50 @@ void main() {
         expect(await root.list().length, oldCount);
         expect((await limited(requiredSpace)).version, '1.0.1');
         expect(File(p.join(base.path, name)).readAsBytesSync(), source);
+        // A smaller revision fits even when the base image would not.
+        final small = source.take(1024).toList();
+        File(p.join(next.path, name)).writeAsBytesSync(small);
+        final smaller = await build();
+        final exact = 'identical native runner'.length + small.length;
+        final shrunk = await stageRunnerPatch(
+          supervisor: supervisor,
+          base: slot,
+          staging: root,
+          target: target,
+          version: '1.0.1',
+          patch: smaller,
+          reserveBytes: 1000,
+          freeBytes: (_) async => 1000 + exact,
+        );
+        expect(File(p.join(shrunk.root.path, name)).readAsBytesSync(), small);
+        expect(File(p.join(base.path, name)).readAsBytesSync(), source);
         if (!Platform.isWindows) {
           final path = p.join(next.path, name);
           final result = await Process.run('chmod', ['755', path]);
           expect(result.exitCode, 0);
           await expectLater(build(), throwsFormatException);
-          await Process.run('chmod', ['644', path]);
+          final original = p.join(base.path, name);
+          expect(
+            (await Process.run('chmod', ['444', path, original])).exitCode,
+            0,
+          );
+          final readOnly = BundleSlot(
+            base,
+            slot.version,
+            await signBundle(base, 'demo', slot.version, entry, key),
+          );
+          final staged = await stageRunnerPatch(
+            supervisor: supervisor,
+            base: readOnly,
+            staging: root,
+            target: target,
+            version: '1.0.1',
+            patch: await build(),
+          );
+          final resultFile = File(p.join(staged.root.path, name));
+          expect(resultFile.readAsBytesSync(), small);
+          expect((await resultFile.stat()).mode & 511, 292);
+          expect((await File(original).stat()).mode & 511, 292);
         }
         File(p.join(next.path, entry)).writeAsStringSync('changed');
         await expectLater(build(), throwsFormatException);
