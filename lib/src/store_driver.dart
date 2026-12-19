@@ -23,6 +23,8 @@ class StoreDriver extends PlatformDriver {
   late final _metadata = MetadataReader(client);
   bool _disposed = false;
   int? _id;
+  static int _request = 0;
+  int? _opening;
   final _events = StreamController<StoreProgress>.broadcast();
   static StoreDriver? _owner;
 
@@ -112,7 +114,16 @@ class StoreDriver extends PlatformDriver {
         _id = null;
         throw StateError('App Store listing changed, check again');
       }
-      return await channel.invokeMethod<bool>('open', {'id': id}) ?? false;
+      final request = _opening = ++_request;
+      try {
+        return await channel.invokeMethod<bool>('open', {
+              'id': id,
+              'request': request,
+            }) ??
+            false;
+      } finally {
+        _opening = null;
+      }
     }
     if (offer.phase == 'installing' ||
         (offer.phase == 'downloading' && !offer.resume)) {
@@ -140,6 +151,11 @@ class StoreDriver extends PlatformDriver {
     if (_disposed) return;
     _disposed = true;
     _metadata.dispose();
+    final request = _opening;
+    if (request != null) {
+      // An older native plugin may not implement cancellation yet.
+      channel.invokeMethod<void>('cancelOpen', {'request': request}).ignore();
+    }
     if (_owner == this) {
       channel.setMethodCallHandler(null);
       _owner = null;

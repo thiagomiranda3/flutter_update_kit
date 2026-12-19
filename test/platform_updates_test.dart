@@ -264,7 +264,8 @@ void main() {
       expect(calls.length, 1);
       await s.apply();
       expect(calls.last.method, 'open');
-      expect(calls.last.arguments, {'id': 456});
+      expect(calls.last.arguments['id'], 456);
+      expect(calls.last.arguments['request'], isPositive);
       version = '1.9.0';
       expect(await s.check(), isNull);
       bundle = 'com.example.foreign';
@@ -308,7 +309,60 @@ void main() {
       expect(calls.where((e) => e.method == 'open'), isEmpty);
       await session.check();
       expect(await session.apply(), isTrue);
-      expect(calls.last.arguments, {'id': id});
+      expect(calls.last.arguments['id'], id);
+    },
+  );
+
+  test(
+    'disposing an iOS session cancels only its pending product load',
+    () async {
+      final opened = Completer<int>();
+      final result = Completer<bool>();
+      var cancels = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'identity') {
+          return {'bundle': 'com.example.app', 'version': '1.9'};
+        }
+        if (call.method == 'open') {
+          opened.complete(call.arguments['request'] as int);
+          return result.future;
+        }
+        if (call.method == 'cancelOpen') {
+          expect(call.arguments['request'], await opened.future);
+          cancels++;
+          result.complete(false);
+          return null;
+        }
+        throw MissingPluginException();
+      });
+      final session = PlatformUpdates.withDriver(
+        StoreDriver(
+          false,
+          'BR',
+          httpClient: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'results': [
+                  {
+                    'kind': 'software',
+                    'bundleId': 'com.example.app',
+                    'version': '2.0',
+                    'trackId': 456,
+                  },
+                ],
+              }),
+              200,
+            ),
+          ),
+        ),
+      );
+      await session.check();
+      final applying = session.apply();
+      await opened.future;
+      session.dispose();
+      session.dispose();
+      expect(await applying.timeout(const Duration(seconds: 1)), isFalse);
+      expect(cancels, 1);
     },
   );
 

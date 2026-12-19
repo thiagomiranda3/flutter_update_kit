@@ -12,6 +12,34 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SKStoreProdu
         return scenes.count == 1 ? scenes[0].keyWindow?.rootViewController : nil
     }
     private var product: SKStoreProductViewController?
+    private var pending: (request: Int, reply: FlutterResult)?
+
+    // Returning to the app must not present a page requested before a scene
+    // change. Once handed off to StoreKit, the user controls dismissal.
+    private func canPresent(_ parent: UIViewController) -> Bool {
+        guard let window = parent.viewIfLoaded?.window,
+              parent.presentedViewController == nil,
+              !parent.isBeingDismissed, !parent.isMovingFromParent else { return false }
+        if let scene = window.windowScene { return scene.activationState == .foregroundActive }
+        return UIApplication.shared.applicationState == .active
+    }
+
+    private func takeReply() -> FlutterResult? {
+        guard let current = pending else { return nil }
+        pending = nil
+        NotificationCenter.default.removeObserver(self)
+        return current.reply
+    }
+
+    @objc private func deactivate(_ notification: Notification) {
+        stopLoading()
+    }
+
+    private func stopLoading() {
+        guard let reply = takeReply() else { return }
+        product = nil
+        reply(false)
+    }
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let channel = FlutterMethodChannel(name: "flutter_update_kit/store",
@@ -30,37 +58,52 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SKStoreProdu
                 return
             }
             result(["bundle": bundle, "version": version])
+        case "cancelOpen":
+            if let args = call.arguments as? [String: Any],
+               let request = args["request"] as? Int, request == pending?.request {
+                stopLoading()
+            }
+            result(nil)
         case "open":
             guard let args = call.arguments as? [String: Any],
                   let id = args["id"] as? NSNumber, id.int64Value > 0,
-                  let parent = host, parent.viewIfLoaded?.window != nil,
-                  parent.presentedViewController == nil, product == nil else {
+                  let parent = host, canPresent(parent), product == nil else {
                 result(FlutterError(code: "presentation", message: "Store presentation unavailable", details: nil))
                 return
             }
             let page = SKStoreProductViewController()
             product = page
+            pending = (args["request"] as? Int ?? 0, result)
+            if let scene = parent.viewIfLoaded?.window?.windowScene {
+                NotificationCenter.default.addObserver(self, selector: #selector(deactivate(_:)),
+                    name: UIScene.willDeactivateNotification, object: scene)
+            } else {
+                NotificationCenter.default.addObserver(self, selector: #selector(deactivate(_:)),
+                    name: UIApplication.willResignActiveNotification, object: nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak page] in
+                guard let self, let page, self.product === page, let reply = self.takeReply() else { return }
+                self.product = nil
+                reply(FlutterError(code: "timeout", message: "StoreKit load timed out", details: nil))
+            }
             page.delegate = self
             page.isModalInPresentation = true
             page.loadProduct(withParameters: [SKStoreProductParameterITunesItemIdentifier: id]) {
                 [weak self, weak parent, weak page] loaded, _ in
                 DispatchQueue.main.async {
-                    guard let self, let page, self.product === page else {
-                        result(FlutterError(code: "detached", message: "Store host detached", details: nil))
-                        return
-                    }
-                    guard let parent, parent.viewIfLoaded?.window != nil,
-                          parent.presentedViewController == nil else {
+                    guard let self, let page, self.product === page,
+                          let reply = self.takeReply() else { return }
+                    guard let parent, self.host === parent, self.canPresent(parent) else {
                         self.product = nil
-                        result(FlutterError(code: "busy", message: "Host presentation changed", details: nil))
+                        reply(FlutterError(code: "busy", message: "Host presentation changed", details: nil))
                         return
                     }
                     if loaded {
-                        parent.present(page, animated: true) { result(true) }
+                        parent.present(page, animated: true) { reply(true) }
                     } else {
                         self.product = nil
                         let url = URL(string: "https://apps.apple.com/app/id\(id.int64Value)")!
-                        UIApplication.shared.open(url, options: [:]) { result($0) }
+                        UIApplication.shared.open(url, options: [:]) { reply($0) }
                     }
                 }
             }
@@ -68,7 +111,13 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SKStoreProdu
         }
     }
 
+    public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        stopLoading()
+        self.registrar = nil
+    }
+
     public func productViewControllerDidFinish(_ viewController: SKStoreProductViewController) {
+        guard product === viewController else { return }
         viewController.dismiss(animated: true)
         product = nil
     }
