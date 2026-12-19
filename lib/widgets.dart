@@ -67,12 +67,17 @@ class UpdatePanel extends StatefulWidget {
   /// Optional translation function for panel labels.
   final String Function(String)? translate;
 
+  /// Optional formatter for active and paused progress samples.
+  /// The received count measures assembled bytes, including local reuse.
+  final String Function(UpdateEvent)? progressLabel;
+
   /// Connects the controls to an existing updater.
   const UpdatePanel({
     super.key,
     required this.updater,
     this.activate,
     this.translate,
+    this.progressLabel,
   });
   @override
   State<UpdatePanel> createState() => _UpdatePanelState();
@@ -112,6 +117,27 @@ class _UpdatePanelState extends State<UpdatePanel> {
   }
 
   String _label(String text) => widget.translate?.call(text) ?? text;
+  String _progress(UpdateEvent event, String percentage, bool paused) {
+    if (widget.progressLabel case final format?) return format(event);
+    final local = MaterialLocalizations.of(context);
+    String bytes(int count) {
+      const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+      var unit = 0;
+      while (count >= 1024 && unit < units.length - 1) {
+        count ~/= 1024;
+        unit++;
+      }
+      return '${local.formatDecimal(count)} ${units[unit]}';
+    }
+
+    return [
+      percentage,
+      '${bytes(event.received)} / ${bytes(event.total)}',
+      if (!paused && event.bytesPerSecond > 0)
+        '${bytes(event.bytesPerSecond)}/s',
+    ].join(' · ');
+  }
+
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -140,6 +166,9 @@ class _UpdatePanelState extends State<UpdatePanel> {
     final paused =
         (event?.error is DownloadPaused || event?.phase == Phase.available) &&
         updater.canResumeDownload;
+    final percentage = event != null && event.total > 0
+        ? '${MaterialLocalizations.of(context).formatDecimal(event.received * 100 ~/ event.total)}%'
+        : null;
     final stagedAot = ready && offer?.stagedAot == true;
     final available =
         event?.phase == Phase.available &&
@@ -184,15 +213,21 @@ class _UpdatePanelState extends State<UpdatePanel> {
         ),
         if (notes.isNotEmpty)
           Text(notes, maxLines: 6, overflow: TextOverflow.ellipsis),
+        if ((downloading || paused) && percentage != null)
+          Text(_progress(event!, percentage, paused)),
         if (stagedAot)
           Semantics(
             liveRegion: true,
             child: Text(_label('Code update ready for the next launch')),
           )
         else if (downloading) ...[
-          LinearProgressIndicator(
-            semanticsLabel: _label('Download progress'),
-            value: event!.total == 0 ? null : event.received / event.total,
+          ExcludeSemantics(
+            excluding: percentage != null,
+            child: LinearProgressIndicator(
+              semanticsLabel: _label('Download progress'),
+              semanticsValue: percentage,
+              value: event!.total == 0 ? null : event.received / event.total,
+            ),
           ),
           Wrap(
             children: [

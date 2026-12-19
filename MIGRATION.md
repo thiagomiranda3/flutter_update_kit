@@ -64,6 +64,12 @@ guard. Respect its result. Call session.close() at shutdown. Supply onSparkle
 for Sparkle releases. Use session.diagnostics.exportJson() for user-approved
 diagnostic reports. It includes no raw exception text, headers or URLs.
 
+UpdatePanel shows the assembled percentage and byte counts while downloading
+or paused. The optional speed measures network traffic, so reused data may
+advance the bar without any network activity. Supply `progressLabel` to
+customize units or use exact counts, e.g. `(e) => '${e.received} / ${e.total} B'`.
+The default display truncates to whole binary units and whole percentages.
+
 Put UpdateSurface around the persistent host subtree below the app's state
 providers. Pass the original navigator as child, optional screen, theme and
 asset bundle. Offstage widgets retain local state and exclude focus while a

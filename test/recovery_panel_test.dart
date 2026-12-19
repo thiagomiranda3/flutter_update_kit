@@ -233,9 +233,11 @@ void main() {
 
     await tester.tap(find.text('Download'));
     await waitFor('Pause');
+    expect(find.textContaining('40% · 2 B / 5 B'), findsOneWidget);
     await tester.tap(find.text('Pause'));
     await waitFor('Resume download');
     expect(find.text('1.1.0 · Paused'), findsOneWidget);
+    expect(find.text('40% · 2 B / 5 B'), findsOneWidget);
     expect(find.text('Fixes'), findsOneWidget);
     expect(find.text('Update failed'), findsNothing);
     await tester.runAsync(() async {
@@ -244,6 +246,18 @@ void main() {
     await tester.pump();
     expect(host.kit.lastEvent?.phase, Phase.available);
     expect(updater.resumableBytes, 2);
+    expect(find.text('40% · 2 B / 5 B'), findsOneWidget);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePanel(
+            updater: updater,
+            progressLabel: (event) => '${event.received} bytes salvos',
+          ),
+        ),
+      ),
+    );
+    expect(find.text('2 bytes salvos'), findsOneWidget);
     await waitFor('Resume download');
     await tester.tap(find.text('Resume download'));
     await waitFor('Restart and install');
