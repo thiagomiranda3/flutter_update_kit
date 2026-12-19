@@ -242,6 +242,14 @@ After migration the second process opens the same profile again and checks
 the new passphrase, saved request and draft. Each package format has a
 separate profile. No system package database is modified.
 
+A separate Linux step repackages the same two builds without internal
+compression using [dpkg-deb](https://manpages.debian.org/testing/dpkg/dpkg-deb.1.en.html)
+`-Znone` and [RPM](https://rpm.org/docs/latest/man/rpm-payloadflags.7)
+`w.ufdio`. The comparison then measures signed FastCDC maps with Zstandard
+frames, with and without a previous file. Only the ordinary packages are
+installed. The uncompressed installer is also the fallback a client may
+have to download, and remains the required size for local staging.
+
 The pilot uses a simulated feed and an instrumented entry point. It
 neither updates an installed Getman nor changes its distribution feed.
 

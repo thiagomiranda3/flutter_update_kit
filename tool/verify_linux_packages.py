@@ -27,7 +27,7 @@ def program(version):
     return f"#!/bin/sh\necho {version}\n".encode()
 
 
-def packages(root, version, bundle=None):
+def packages(root, version, bundle=None, *, uncompressed=False):
     root.mkdir()
     tree = root / "deb"
     (tree / "DEBIAN").mkdir(parents=True)
@@ -49,7 +49,8 @@ Maintainer: Kit tests <test@example.invalid>
         binary.write_bytes(program(version))
         binary.chmod(0o755)
     deb = root / "fixture.deb"
-    subprocess.run(["dpkg-deb", "--build", "--root-owner-group", tree, deb], check=True)
+    deb_flags = ["-Znone"] if uncompressed else []
+    subprocess.run(["dpkg-deb", *deb_flags, "--build", "--root-owner-group", tree, deb], check=True)
 
     spec = root / "fixture.spec"
     spec.write_text(f"""Name: kit-fixture
@@ -74,7 +75,8 @@ cp -a "{payload}/." %{{buildroot}}/opt/kit-fixture/
 %files
 /opt/kit-fixture
 """)
-    subprocess.run(["rpmbuild", "-bb", "--define", f"_topdir {root}", spec], check=True)
+    rpm_flags = ["--define", "_binary_payload w.ufdio"] if uncompressed else []
+    subprocess.run(["rpmbuild", "-bb", "--define", f"_topdir {root}", *rpm_flags, spec], check=True)
     rpm, = (root / "RPMS").rglob("*.rpm")
     return deb, rpm
 
@@ -204,6 +206,20 @@ def main():
         base = "build/probe-base" if getman else "example/build/linux/x64/release/bundle"
         before = Path(base) if flutter else None
         after = Path("build/probe-next") if flutter else None
+        if "--compare-layouts" in sys.argv:
+            if not getman:
+                raise ValueError("Layout comparison requires --getman")
+            # Use the same two build directories as the default package run.
+            # These alternatives are measured offline and never installed.
+            zstd = shutil.which("zstd")
+            if not zstd:
+                raise RuntimeError("Missing Zstandard executable")
+            old = packages(root / "old", "1.0.0", before, uncompressed=True)
+            new = packages(root / "new", "2.0.0", after, uncompressed=True)
+            for original, source in zip(old, new, strict=True):
+                subprocess.run([*fvm, "dart", "run", "tool/compare_installers.dart",
+                                "--zstd", zstd, original, source], check=True, timeout=300)
+            return
         originals = packages(root / "old", "1.0.0", before)
         fixtures = packages(root / "new", "2.0.0", after)
         profile = desktop(root, fixtures)
