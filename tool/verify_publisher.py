@@ -46,9 +46,9 @@ def verify(root):
     configuration = root / "config.json"
     output = root / "release"
 
-    def configure(native_bytes=None):
+    def configure(native_bytes=None, previous=None):
         aot = dict(installed=str(root / "old"), updated=str(root / "new"),
-                   adaptive=True, entry="app", nativeBytes=native_bytes)
+                   adaptive=True, entry="app", nativeBytes=native_bytes, previousInstaller=previous)
         config = dict(app="demo", channel="stable", target="linux-x64", version="1.1.0",
                       sequence=7, baseline="1.0.0", abi="code-v2", base=aot["installed"],
                       next=aot["updated"], installer=str(installer), aotBuild=aot, out=str(output))
@@ -84,6 +84,30 @@ def verify(root):
     previous["installer"].pop("blocks")
     previous.update(sequence=6, revoked=sorted(request["versions"]), rollout=0)
     check(revised == previous, "Compaction dropped release data")
+
+    # A local installer can make the differential much smaller than a code
+    # patch. Only the last four bytes need a GET. Never publish the seed.
+    seed = root / "private-old.AppImage"
+    prefix = b"z" * (2 * 1024 * 1024)
+    installer.write_bytes(prefix + b"next")
+    seed.write_bytes(prefix + b"old!")
+    configure(previous=str(installer))
+    run("build", configuration, data=feed + runner, success=False)
+    check(not output.exists(), "Self comparison should never publish")
+    configure(previous=str(root / "missing.AppImage"))
+    run("build", configuration, data=feed + runner, success=False)
+    check(not output.exists(), "Missing previous installer left output")
+    configure(previous=str(seed))
+    result = run("build", configuration, data=feed + runner)
+    estimate = json.loads(result.stderr.splitlines()[-1])
+    check(estimate["delivery"] == "native" and estimate["installerBytes"] == 4
+          and estimate["installerRequests"] == 1 and estimate["differential"],
+          "Wrong differential estimate")
+    check({f.name for f in output.iterdir()} == {"update.json", installer.name},
+          "Unexpected seed or patch in native release")
+    run("verify", output / "update.json", public)
+    output.rename(root / "differential")
+    installer.write_bytes(b"z" * 60000)
 
     for case in ("compatible", "cheaper", "native"):
         if case == "native":

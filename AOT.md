@@ -415,6 +415,19 @@ For native changes the bundle planner attempts a signed code-only file.
 It retains the native delivery alone if the host changes or the patch would
 cost at least as much as the installer. Set `aotBuild.nativeBytes` to a
 smaller measured native download cost when there is a differential installer.
+For automatic comparison, set `aotBuild.previousInstaller` to the path
+of the exact previous installer or AppImage used as the seed by your
+clients. Keep it separate from the current installer and outside the
+release output. A missing seed or self-comparison stops the build.
+The publisher emits `installerBytes`, `installerRequests` and
+`differential` alongside its decision. It models uncompressed HTTP ranges
+with no cache, no interrupted file and no retries. A compacted catalog
+without the map costs the full installer size. A lower explicit
+`nativeBytes` still wins. Zero is valid for a complete local reconstruction.
+The estimate represents that baseline only. Clients lacking the seed can
+still need the full installer. The previous file is never added to the
+release by this option.
+
 On macOS use `"sparkle": true` instead of the installer field, point both
 bundle paths to .app directories, omit entry and enable `"adaptive": true`
 only inside `aotBuild` for hosts with a version 2 decoder.

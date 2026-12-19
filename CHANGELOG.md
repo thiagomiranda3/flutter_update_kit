@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Compare a signed code patch against a differential installer automatically
+  with `aotBuild.previousInstaller` in the publisher configuration.
+
 * Estimate installer body bytes and GET counts from an optional previous
   file using the client's fixed blocks and FastCDC transfer rules.
 

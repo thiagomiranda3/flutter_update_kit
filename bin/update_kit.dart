@@ -342,6 +342,12 @@ Future<void> main(List<String> args) async {
       config['module'] = file.path;
     }
     if (config['installer'] case final String path) {
+      if (config['aotBuild'] case {'previousInstaller': final String seed}
+          when file == null) {
+        if (await FileSystemEntity.identical(seed, path)) {
+          throw ArgumentError('Expected a separate previous installer');
+        }
+      }
       config['installer'] = (await File(
         path,
       ).copy(p.join(output.path, p.basename(path)))).path;
@@ -384,6 +390,28 @@ Future<void> _writeRelease(
     );
   }
   final key = await _signer(secrets.first);
+  final installer = await asset('installer');
+  final module = await asset('module');
+  Release describe(Artifact? code) => Release(
+    app: config['app'],
+    channel: config['channel'],
+    target: config['target'],
+    version: config['version'],
+    rollout: config['rollout'] ?? 100,
+    notes: config['notes'] ?? '',
+    abi: config['abi'],
+    mandatory: config['mandatory'] ?? false,
+    sequence: config['sequence'] ?? 0,
+    revoked: Set<String>.from(config['revoked'] ?? const []),
+    mandatoryAfter: config['mandatoryAfter'] == null
+        ? null
+        : DateTime.parse(config['mandatoryAfter']),
+    baseline: config['baseline'],
+    module: module,
+    aot: code,
+    installer: installer,
+    sparkle: config['sparkle'] ?? false,
+  );
   if (build != null) {
     final runnerKey = await _signer(secrets.last);
     if ((await runnerKey.extractPublicKey()) ==
@@ -391,9 +419,20 @@ Future<void> _writeRelease(
       throw ArgumentError('Use separate keys for the feed and runner');
     }
     if (config['module'] == null) {
-      final installer = config['installer'] as String?;
       final nativeBytes = build['nativeBytes'] as int?;
-      final size = installer == null ? null : await File(installer).length();
+      var size = installer?.size;
+      TransferEstimate? estimate;
+      if (build['previousInstaller'] case final String path) {
+        if (installer == null) {
+          throw ArgumentError('Expected a separate previous installer');
+        }
+        // A budget-compacted map cannot actually supply a differential.
+        final published = describe(null).fitForPublication().installer!;
+        estimate = await published.estimateTransfer(reuseFrom: File(path));
+        size = estimate.bytes;
+      } else if (build['previousInstaller'] != null) {
+        throw ArgumentError('Expected a previous installer path');
+      }
       final candidate = await planAot(
         target: config['target'],
         installed: Directory(build['installed']),
@@ -415,6 +454,11 @@ Future<void> _writeRelease(
           'delivery': bytes == null ? 'native' : 'aot',
           'reason': candidate.reason,
           'patchBytes': bytes?.length,
+          if (estimate != null) ...{
+            'installerBytes': estimate.bytes,
+            'installerRequests': estimate.requests,
+            'differential': estimate.differential,
+          },
         }),
       );
       if (bytes != null) {
@@ -425,26 +469,7 @@ Future<void> _writeRelease(
       }
     }
   }
-  final release = Release(
-    app: config['app'],
-    channel: config['channel'],
-    target: config['target'],
-    version: config['version'],
-    rollout: config['rollout'] ?? 100,
-    notes: config['notes'] ?? '',
-    abi: config['abi'],
-    mandatory: config['mandatory'] ?? false,
-    sequence: config['sequence'] ?? 0,
-    revoked: Set<String>.from(config['revoked'] ?? const []),
-    mandatoryAfter: config['mandatoryAfter'] == null
-        ? null
-        : DateTime.parse(config['mandatoryAfter']),
-    baseline: config['baseline'],
-    module: await asset('module'),
-    aot: await asset('aot'),
-    installer: await asset('installer'),
-    sparkle: config['sparkle'] ?? false,
-  );
+  final release = describe(await asset('aot'));
   final selected = _fit(release);
   final envelope = await selected.sign(key);
   if (output != null &&

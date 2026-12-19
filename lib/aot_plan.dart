@@ -15,7 +15,8 @@ typedef AotPlan = ({Uint8List? patch, String reason});
 
 /// Builds and signs a compatible patch for an unpacked desktop application.
 /// Pass [nativeBytes] for the smallest available native delivery, including
-/// any installer differential. A tie prefers the ordinary native update.
+/// any installer differential. Zero means every byte is available locally.
+/// A tie prefers the ordinary native update.
 /// The [signer] must be the dedicated runner key. The manifest key is separate.
 /// Filesystem errors are fatal. Incompatible native changes use the fallback.
 Future<AotPlan> planAot({
@@ -42,7 +43,7 @@ Future<AotPlan> planAot({
       base.build.isNotEmpty ||
       next.build.isNotEmpty ||
       next <= base ||
-      (nativeBytes != null && nativeBytes <= 0) ||
+      (nativeBytes != null && nativeBytes < 0) ||
       (os != 'macos' && (entry == null || entry.isEmpty))) {
     throw ArgumentError('Invalid desktop AOT plan');
   }
