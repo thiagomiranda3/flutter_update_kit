@@ -468,8 +468,13 @@ class BundleSupervisor {
     final token = base64UrlEncode(
       List.generate(24, (_) => random.nextInt(256)),
     );
+    // App Sandbox can reject extension issuance for aliased paths such as
+    // /var/folders on macOS. Use the canonical root checked by _inventory.
+    final root = Platform.isMacOS
+        ? await slot.root.resolveSymbolicLinks()
+        : slot.root.absolute.path;
     final child = await Process.start(
-      p.join(slot.root.absolute.path, entry),
+      p.join(root, entry),
       const [],
       environment: {...environment, 'UPDATE_TRIAL': token},
     );

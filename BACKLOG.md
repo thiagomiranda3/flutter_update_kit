@@ -73,7 +73,7 @@ The Getman reference app lives on its dev branch.
   offline restart and corruption recovery in a sandboxed Getman dev build.
 - [x] Compare shifted-block and binary delta algorithms against the version
   parser experiment. Pick a full download if the compressed delta costs more.
-- [ ] Investigate the macOS sandbox extension warning for temporary app paths
+- [x] Investigate the macOS sandbox extension warning for temporary app paths
   without changing entitlements or disabling quarantine.
 - [ ] Benchmark cold start, peak memory, disk pressure and patch size with
   code layout changes. Bound download size before entering the method channel.
@@ -105,6 +105,13 @@ The Getman reference app lives on its dev branch.
 - [ ] Review trust boundaries, document maintenance, sign and publish a stable release.
 
 ## Verification notes
+
+- In a disposable macOS Getman dev host, two launches using the
+  `/var/folders` alias emitted the sandbox extension warning. Two launches
+  of the very same bundle via its resolved `/private/var/folders` path and
+  two launches of a strict-verified copy in `/private/tmp` did not. This
+  isolates the local path effect without changing entitlements or quarantine.
+  The external supervisor now uses the canonical root on macOS.
 
 - The launcher probe simulates insufficient profile space and a failed
   snapshot. Both start the verified base, retain the original data and

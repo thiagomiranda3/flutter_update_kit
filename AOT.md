@@ -47,6 +47,12 @@ code image (v2). None of these choices can replace native host changes.
    scheduling to the host. Choose an increasing sequence for each attempt,
    including retries. Close and reopen the app to try it.
 
+For a disposable sandboxed host, resolve the path to the app before
+launch. For example, use a resolved `/private/var/folders/…` path on macOS.
+In the Getman pilot the equivalent `/var/folders/…` alias triggered a
+sandbox extension warning even with the original embedded code. Keep
+sandbox and quarantine settings intact.
+
 ## Build compatibility
 
 Keep the exact original bundle. Xcode may change the runner's resource
