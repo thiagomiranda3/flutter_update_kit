@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/overlay.dart';
 import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/src/platform_contract.dart'
+    show MetadataReader;
 import 'package:flutter_update_kit/src/store_driver.dart';
 import 'package:flutter_update_kit/update_prompt.dart';
 import 'package:http/http.dart' as http;
@@ -190,6 +192,69 @@ void main() {
       await expectLater(s.apply(), throwsStateError);
     },
   );
+  test(
+    'iOS rechecks both numeric product and marketing version before presenting',
+    () async {
+      int id = 456;
+      String version = '2.0';
+      final session = PlatformUpdates.withDriver(
+        StoreDriver(
+          false,
+          'BR',
+          httpClient: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'results': [
+                  {
+                    'kind': 'software',
+                    'bundleId': 'com.example.app',
+                    'version': version,
+                    'trackId': id,
+                  },
+                ],
+              }),
+              200,
+            ),
+          ),
+        ),
+      );
+      addTearDown(session.dispose);
+      await session.check();
+      id++;
+      await expectLater(session.apply(), throwsStateError);
+      await session.check();
+      version = '2.1';
+      await expectLater(session.apply(), throwsStateError);
+      expect(calls.where((e) => e.method == 'open'), isEmpty);
+      await session.check();
+      expect(await session.apply(), isTrue);
+      expect(calls.last.arguments, {'id': id});
+    },
+  );
+
+  test('metadata has one total deadline and ignores a late response', () async {
+    final slow = Completer<http.Response>();
+    var requests = 0;
+    final url = Uri.https('example.org', '/version.json');
+    final client = MockClient((r) async {
+      if (++requests == 1) return slow.future;
+      if (requests == 2) return http.Response('[]', 200);
+      return http.Response('{}', 200);
+    });
+    final reader = MetadataReader(
+      client,
+      timeout: const Duration(milliseconds: 100),
+    );
+    final pending = reader.read(url);
+    await expectLater(pending, throwsA(isA<TimeoutException>()));
+    slow.complete(http.Response('{}', 200));
+    await expectLater(reader.read(url), throwsFormatException);
+    expect(await reader.read(url), isEmpty);
+    reader.dispose();
+    await expectLater(reader.read(url), throwsStateError);
+    expect((await client.get(url)).statusCode, 200);
+  });
+
   test('approval refers to the exact checked offer', () async {
     final driver = _Driver();
     final session = PlatformUpdates.withDriver(driver);

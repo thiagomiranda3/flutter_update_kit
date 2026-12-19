@@ -1,4 +1,5 @@
 // Transport-independent update state. Store offers never carry executable URLs.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -136,25 +137,74 @@ Version marketingVersion(String input) {
   );
 }
 
-/// Reads bounded JSON metadata without following redirects.
-Future<Map<String, dynamic>> metadata(http.Client client, Uri url) async {
-  final request = http.Request('GET', url)..followRedirects = false;
-  const timeout = Duration(seconds: 15);
-  final response = await client.send(request).timeout(timeout);
-  const limit = 1024 * 1024;
-  if (response.statusCode != 200 || (response.contentLength ?? 0) > limit) {
-    await response.stream.listen(null).cancel();
-    throw http.ClientException(
-      'Invalid update response (${response.statusCode})',
-      url,
-    );
-  }
-  final bytes = BytesBuilder(copy: false);
-  await for (final chunk in response.stream.timeout(timeout)) {
-    if (bytes.length + chunk.length > limit) {
-      throw const FormatException('Update metadata too large');
+/// A single bounded metadata lookup owned by a store or browser session.
+class MetadataReader {
+  final http.Client _client;
+
+  /// Maximum wait for the entire response.
+  final Duration timeout;
+  Completer<void>? _pending;
+  bool _closed = false;
+
+  /// Borrows the adapter's client. The deadline covers headers and body.
+  MetadataReader(this._client, {this.timeout = const Duration(seconds: 15)});
+
+  /// Read JSON without redirects or late completion after disposal.
+  Future<Map<String, dynamic>> read(Uri url) async {
+    if (_closed || _pending != null) {
+      throw StateError('Metadata reader closed or busy');
     }
-    bytes.add(chunk);
+    final abort = _pending = Completer<void>();
+    final request = http.AbortableRequest(
+      'GET',
+      url,
+      abortTrigger: abort.future,
+    )..followRedirects = false;
+    try {
+      return await Future.any<Map<String, dynamic>>([
+        _fetch(request, abort),
+        abort.future.then((_) => throw http.RequestAbortedException(url)),
+      ]).timeout(timeout);
+    } finally {
+      _pending = null;
+      if (!abort.isCompleted) abort.complete();
+    }
   }
-  return jsonDecode(utf8.decode(bytes.takeBytes())) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> _fetch(
+    http.AbortableRequest request,
+    Completer<void> abort,
+  ) async {
+    final response = await _client.send(request);
+    const limit = 1024 * 1024;
+    if (abort.isCompleted ||
+        response.statusCode != 200 ||
+        (response.contentLength ?? 0) > limit) {
+      await response.stream.listen(null).cancel();
+      throw http.ClientException(
+        'Invalid update response (${response.statusCode})',
+        request.url,
+      );
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in response.stream) {
+      if (abort.isCompleted) throw http.RequestAbortedException(request.url);
+      if (bytes.length + chunk.length > limit) {
+        throw const FormatException('Update metadata too large');
+      }
+      bytes.add(chunk);
+    }
+    final data = jsonDecode(utf8.decode(bytes.takeBytes()));
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Expected update metadata object');
+    }
+    return data;
+  }
+
+  /// Stops in-flight work, leaving borrowed clients open.
+  void dispose() {
+    _closed = true;
+    final pending = _pending;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
 }

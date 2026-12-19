@@ -16,7 +16,9 @@ The platform-specific checks below need a real, configured host. Use
 action, and dispose the session at shutdown. Pass the exact object seen by
 the user as `expected` when saving or asking for confirmation asynchronously.
 If a newer check supersedes that object, present the current offer again.
-The built-in prompt handles this automatically.
+The built-in prompt handles this automatically. Browser and App Store
+metadata requests have a 15-second total deadline and a 1 MiB size limit.
+Disposing the session aborts an outstanding lookup.
 
 ## Foreground checks
 
@@ -103,7 +105,10 @@ to the session. The default is US. The sample selects BR unless overridden
 with `--dart-define=COUNTRY=US`. Lookup compares the installed short version
 to the App Store listing, not TestFlight build numbers. Missing products
 and network failures are reported as errors. The matching numeric product
-ID opens StoreKit. If loading fails, the host opens the App Store URL.
+ID opens StoreKit. The adapter looks up the listing again on approval.
+A change in product ID or marketing version requires a fresh check and
+new approval. If loading the store sheet fails, the host opens the App
+Store URL.
 
 Verify with a listed app in the intended storefront on an iPhone. Test
 the current release, an older release, dismissing the sheet, offline

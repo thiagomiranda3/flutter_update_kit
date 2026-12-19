@@ -2,6 +2,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -45,6 +46,31 @@ void main() {
       expect(reloaded, isTrue);
     },
   );
+  test('disposing a pending approval cannot reload the page', () async {
+    final pending = Completer<http.Response>();
+    final started = Completer<void>();
+    var requests = 0;
+    var reloads = 0;
+    http.Response response() => http.Response('{"version":"1.1.0"}', 200);
+    final driver = BrowserUpdatePlugin(
+      '1.0.0',
+      Uri.base,
+      () => reloads++,
+      MockClient((request) async {
+        if (++requests == 1) return response();
+        started.complete();
+        return pending.future;
+      }),
+    );
+    final offer = await driver.check();
+    final applied = driver.apply(offer!, immediate: false);
+    await started.future;
+    driver.dispose();
+    await expectLater(applied, throwsA(isA<http.RequestAbortedException>()));
+    pending.complete(response());
+    await Future<void>.delayed(Duration.zero);
+    expect(reloads, 0);
+  });
   test('foreign base rejected before any HTTP call', () async {
     final driver = BrowserUpdatePlugin(
       '1.0.0',

@@ -20,6 +20,8 @@ class StoreDriver extends PlatformDriver {
   /// Client for product metadata requests.
   final http.Client client;
   final bool _owns;
+  late final _metadata = MetadataReader(client);
+  bool _disposed = false;
   int? _id;
   final _events = StreamController<StoreProgress>.broadcast();
   static StoreDriver? _owner;
@@ -55,6 +57,7 @@ class StoreDriver extends PlatformDriver {
 
   @override
   Future<PlatformOffer?> check() async {
+    if (_disposed) throw StateError('Store session closed');
     if (android) {
       final info = await channel.invokeMapMethod<String, dynamic>('check');
       if (info == null) return null;
@@ -77,7 +80,7 @@ class StoreDriver extends PlatformDriver {
       'entity': 'software',
       'country': country.toLowerCase(),
     });
-    final data = await metadata(client, url);
+    final data = await _metadata.read(url);
     final records = (data['results'] as List).whereType<Map>().where(
       (e) => e['bundleId'] == local['bundle'] && e['kind'] == 'software',
     );
@@ -97,9 +100,16 @@ class StoreDriver extends PlatformDriver {
 
   @override
   Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    if (_disposed) throw StateError('Store session closed');
     if (!android) {
-      if (_id == null) throw StateError('Check the App Store first');
-      return await channel.invokeMethod<bool>('open', {'id': _id}) ?? false;
+      final id = _id;
+      if (id == null) throw StateError('Check the App Store first');
+      final latest = await check();
+      if (_disposed || _id != id || latest?.version != offer.version) {
+        _id = null;
+        throw StateError('App Store listing changed, check again');
+      }
+      return await channel.invokeMethod<bool>('open', {'id': id}) ?? false;
     }
     if (offer.phase == 'ready') {
       return await channel.invokeMethod<bool>('complete', {
@@ -120,6 +130,9 @@ class StoreDriver extends PlatformDriver {
 
   @override
   void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _metadata.dispose();
     if (_owner == this) {
       channel.setMethodCallHandler(null);
       _owner = null;

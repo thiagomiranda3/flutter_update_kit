@@ -12,6 +12,8 @@ class BrowserUpdatePlugin extends PlatformDriver {
   /// Installed semantic version, optionally with a numeric build.
   final String version;
   final http.Client _client;
+  late final _metadata = MetadataReader(_client);
+  bool _disposed = false;
 
   /// Deployment root in the current origin.
   final Uri base;
@@ -39,7 +41,7 @@ class BrowserUpdatePlugin extends PlatformDriver {
             'check': DateTime.now().microsecondsSinceEpoch.toString(),
           },
         );
-    final data = await metadata(_client, uri);
+    final data = await _metadata.read(uri);
     final next = Version.parse(data['version'] as String);
     final current = Version.parse(version);
     final build = int.tryParse('${data['build_number']}') ?? 0;
@@ -65,7 +67,7 @@ class BrowserUpdatePlugin extends PlatformDriver {
   @override
   Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
     final latest = await check();
-    if (latest?.version != offer.version) {
+    if (_disposed || latest?.version != offer.version) {
       throw StateError('Web deployment changed, check again');
     }
     reload();
@@ -73,7 +75,12 @@ class BrowserUpdatePlugin extends PlatformDriver {
   }
 
   @override
-  void dispose() => _client.close();
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _metadata.dispose();
+    _client.close();
+  }
 }
 
 /// Creates a same-origin browser updater.
