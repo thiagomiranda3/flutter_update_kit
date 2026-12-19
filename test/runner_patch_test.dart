@@ -47,6 +47,7 @@ void main() {
           installed: base,
           updated: next,
           target: target,
+          adaptive: true,
           app: 'demo',
           entry: entry,
           current: '1.0.0',
@@ -67,6 +68,7 @@ void main() {
           [...source.take(100), ...source.skip(200)],
           [...source.take(1024), 0, ...source.skip(1025)],
           List.filled(source.length, 0),
+          [...source.skip(16384), ...source.take(16384)],
         ]) {
           File(p.join(next.path, name)).writeAsBytesSync(content);
           final data = await build();

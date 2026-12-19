@@ -6,6 +6,11 @@ import Foundation
 @main
 struct DecoderProbe {
     static func checkLedger() throws {
+        var invalid = Data([0, 0, 0, 1, 0])
+        do {
+            try AOTPatch.applyBlocks(&invalid, original: Data([1]), size: 1)
+            fatalError("Read past the original image")
+        } catch AOTError.corrupt {}
         let old = Data(#"{"confirmed": 2, "highest": 2}"#.utf8)
         let initial = try JSONDecoder().decode(AOTLedger.self, from: old).validated()
         let waiting = try initial.staging(3)

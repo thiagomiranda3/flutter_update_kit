@@ -48,6 +48,7 @@ void main() {
     ([...old.take(1024), 1, 2, 3, ...old.skip(1024)], 1),
     ([...old.take(1024), ...old.skip(1031)], 1),
     (List.filled(old.length, 0), 2),
+    ([...old.skip(8192), ...old.take(8192)], 3),
     ([...old.take(45), old[45] ^ 5, ...old.skip(46)], 0),
   ];
   Future<Uint8List> adaptive() => buildMacAotPatch(

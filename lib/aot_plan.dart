@@ -60,6 +60,7 @@ Future<AotPlan> planAot({
             installed: installed,
             updated: updated,
             target: os,
+            adaptive: adaptive,
             app: app,
             entry: entry!,
             current: current,

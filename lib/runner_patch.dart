@@ -62,6 +62,7 @@ Future<Uint8List> buildRunnerPatch({
   required String current,
   required String version,
   required KeyPair signer,
+  bool adaptive = false,
 }) async {
   if (Version.parse(version) <= Version.parse(current)) {
     throw ArgumentError('Expected a newer version');
@@ -80,7 +81,7 @@ Future<Uint8List> buildRunnerPatch({
   }
   final original = await _code(installed, name),
       next = await _code(updated, name);
-  final delta = encodeAot(original, next, adaptive: true);
+  final delta = encodeAot(original, next, adaptive: true, blocks: adaptive);
   if (delta.bytes.length > _limit) {
     throw const FormatException('Oversized patch');
   }
@@ -179,7 +180,8 @@ Future<BundleSlot> stageRunnerPatch({
       size > _limit ||
       offset < 0 ||
       offset > size ||
-      !['xor', 'shift', 'full'].contains(info['codec']) ||
+      !['xor', 'shift', 'full', 'blocks'].contains(info['codec']) ||
+      (info['codec'] == 'blocks' && offset != 0) ||
       sha256.convert(payload).toString() != info['digest']) {
     throw const FormatException('Mismatched or corrupt patch');
   }
@@ -190,12 +192,14 @@ Future<BundleSlot> stageRunnerPatch({
   }
   await supervisor.verifySlot(base);
   final old = await _code(base.root, name);
-  final out = _Bounded(size);
+  final blocks = info['codec'] == 'blocks';
+  final out = _Bounded(blocks ? blockStreamSize(size) : size);
   ZLibDecoder(raw: true).startChunkedConversion(out)
     ..add(payload)
     ..close();
   out.close();
-  if (info['codec'] != 'full') {
+  final code = blocks ? decodeAotBlocks(old, out.bytes, size) : out.bytes;
+  if (!blocks && info['codec'] != 'full') {
     for (var i = 0; i < size; i++) {
       final j = i < offset ? i : i - (size - old.length);
       if (j >= 0 && j < old.length && (i < offset || j >= offset)) {
@@ -216,7 +220,7 @@ Future<BundleSlot> stageRunnerPatch({
       } else if (node is File) {
         await File(destination).parent.create(recursive: true);
         final copy = await node.copy(destination);
-        if (path == name) await copy.writeAsBytes(out.bytes, flush: true);
+        if (path == name) await copy.writeAsBytes(code, flush: true);
       } else {
         throw const FormatException('Unsupported link in base');
       }

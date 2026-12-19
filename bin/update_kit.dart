@@ -13,14 +13,16 @@ import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'runner-patch') {
-    if (args.length != 9 || stdin.hasTerminal) {
+    final adaptive = args.length == 10 && args.last == '--adaptive';
+    if ((!adaptive && args.length != 9) || stdin.hasTerminal) {
       throw ArgumentError(
-        'runner-patch windows|linux APP ENTRY BASE_DIR NEXT_DIR BASE_VERSION NEXT_VERSION OUT < seed',
+        'runner-patch windows|linux APP ENTRY BASE_DIR NEXT_DIR BASE_VERSION NEXT_VERSION OUT [--adaptive] < seed',
       );
     }
     final seed = await stdin.transform(utf8.decoder).join();
     final patch = await buildRunnerPatch(
       target: args[1],
+      adaptive: adaptive,
       app: args[2],
       entry: args[3],
       installed: Directory(args[4]),
@@ -51,11 +53,14 @@ Future<void> main(List<String> args) async {
     );
     final file = await File(args[4]).create(exclusive: true);
     await file.writeAsBytes(patch, flush: true);
-    final codec = patch[7] == 49
+    final codec = ascii.decode(patch.take(8).toList()) == 'FUKAOT01'
         ? 'xor'
-        : patch[187] == 1
-        ? 'shift'
-        : 'full';
+        : switch (patch[187]) {
+            1 => 'shift',
+            2 => 'full',
+            3 => 'blocks',
+            _ => throw StateError('Unknown AOT format'),
+          };
     stdout.writeln('Signed AOT patch (${patch.length} bytes, $codec)');
     return;
   }

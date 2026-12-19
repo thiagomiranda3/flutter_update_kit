@@ -119,7 +119,11 @@ Future<Uint8List> buildMacAotPatch({
   final compressed = delta.bytes;
   final extended = delta.kind != 'xor';
   final codec = ByteData(8)
-    ..setUint32(0, delta.kind == 'full' ? 2 : 1)
+    ..setUint32(0, switch (delta.kind) {
+      'blocks' => 3,
+      'full' => 2,
+      _ => 1,
+    })
     ..setUint32(4, delta.offset);
   if (compressed.length > _limit) throw const FormatException('Patch too big');
   final sizes = ByteData(16)

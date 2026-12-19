@@ -39,7 +39,7 @@ fvm dart run bin/update_kit.dart aot-patch Base.app Next.app 1 patch-1.bin < /se
 Add `--adaptive` after the output filename for hosts built with the
 version 2 decoder. Older hosts require the default version 1 format.
 The publisher compares actual compressed wire sizes, including metadata,
-before choosing same-offset XOR (v1), shifted XOR or a compressed full
+before choosing same-offset XOR (v1), shifted XOR, relocated blocks or a compressed full
 code image (v2). None of these choices can replace native host changes.
 
 5. Fetch the patch as bounded bytes from a trusted location and call
@@ -69,7 +69,11 @@ differences with a zero-extended or truncated base. Version 2 authenticates
 two additional big-endian 32-bit words before the signature. Mode 1 applies
 XOR to the matching prefix and aligns the remainder at the end, preserving
 insertions verbatim. Its second word is the common prefix length. Mode 2
-carries the full compressed code image with a zero second word. This works best for
+carries the full compressed code image with a zero second word. Mode 3 also has a zero second word.
+It adds one big-endian uint32 source offset for every 1 KiB output block
+before the XOR residuals. An offset of 0xffffffff selects a literal block.
+Only the original image supplies source data. The signed target size bounds
+the table length and all reads are checked before reconstruction. This works best for
 small changes at stable offsets. A layout change can make a patch large.
 The format bounds inputs and output at 128 MiB each and currently buffers
 them in memory. Measure latency, memory and transfer size for each build.
@@ -105,7 +109,8 @@ The release planner and public feeds do not select these patches yet.
 
 The `runner-patch` command targets unpacked Flutter bundles. Windows uses
 `data/app.so`, Linux uses `lib/libapp.so`. Build, sign and stage on the same
-OS. Keep the runner, engine, mode bits, plugins and assets constant. A
+OS. Pass `--adaptive` after the output filename only for runners that
+support relocated blocks. Without it the original three codecs are used. Keep the runner, engine, mode bits, plugins and assets constant. A
 change elsewhere requires the platform installer. Symbolic links are
 excluded from this initial format. The publisher compares compressed
 same-offset XOR, a prefix-aligned shift for size changes and the compressed

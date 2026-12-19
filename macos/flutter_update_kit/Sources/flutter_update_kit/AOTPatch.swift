@@ -29,6 +29,28 @@ struct AOTPatch {
         return data
     }
 
+    // The offset table length depends only on the signed target length.
+    // Decode each independently bounded 1 KiB block against the original.
+    static func applyBlocks(_ bytes: inout Data, original: Data, size: Int) throws {
+        guard size > 0, size <= limit else { throw AOTError.corrupt }
+        let table = ((size + 1023) / 1024) * 4
+        guard bytes.count == size + table else { throw AOTError.corrupt }
+        try bytes.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
+            try original.withUnsafeBytes { (old: UnsafeRawBufferPointer) in
+                for i in stride(from: 0, to: size, by: 1024) {
+                    let row = (i / 1024) * 4
+                    var start = 0
+                    for k in row..<(row + 4) { start = (start << 8) | Int(out[k]) }
+                    if start == 0xffffffff { continue }
+                    let count = min(size - i, 1024)
+                    guard start + count <= old.count else { throw AOTError.corrupt }
+                    for j in 0..<count { out[table + i + j] ^= old[start + j] }
+                }
+            }
+        }
+        bytes = bytes.subdata(in: table..<bytes.count)
+    }
+
     init(data: Data, staged: Bool, key: Curve25519.Signing.PublicKey, runner: URL,
          engine: URL, base: URL) throws {
         let extended = data.prefix(8) == Data("FUKAOT02".utf8)
@@ -42,10 +64,10 @@ struct AOTPatch {
         let number = data[8..<16].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         let size = data[16..<24].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         guard number > 0, size > 0, size <= Self.limit else { throw AOTError.invalidPatch }
-        // v1 is same-offset XOR. v2 authenticates a shift boundary or a full image.
+        // v1 is same-offset XOR. v2 authenticates the codec and its parameter.
         let codec = extended ? data[184..<188].reduce(0) { ($0 << 8) | Int($1) } : 0
         let offset = extended ? data[188..<192].reduce(0) { ($0 << 8) | Int($1) } : Int(size)
-        guard !extended || (codec == 1 && offset <= Int(size)) || (codec == 2 && offset == 0)
+        guard !extended || (codec == 1 && offset <= Int(size)) || ((codec == 2 || codec == 3) && offset == 0)
         else { throw AOTError.invalidPatch }
         let original = try Self.read(base)
         guard try Self.hash(Self.read(runner)) == data[24..<56],
@@ -59,7 +81,8 @@ struct AOTPatch {
         } else {
             guard Self.hash(body) == data[152..<184] else { throw AOTError.corrupt }
             // A spare byte distinguishes an exact match from truncated output.
-            let capacity = Int(size) + 1
+            let blockHeader = codec == 3 ? ((Int(size) + 1023) / 1024) * 4 : 0
+            let capacity = Int(size) + blockHeader + 1
             result = Data(count: capacity)
             let count = result.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
                 body.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
@@ -68,9 +91,11 @@ struct AOTPatch {
                                               input.count, nil, COMPRESSION_ZLIB)
                 }
             }
-            guard count == size else { throw AOTError.corrupt }
+            guard count == capacity - 1 else { throw AOTError.corrupt }
             result.count = count
-            if codec != 2 {
+            if codec == 3 {
+                try Self.applyBlocks(&result, original: original, size: Int(size))
+            } else if codec != 2 {
                 result.withUnsafeMutableBytes { (out: UnsafeMutableRawBufferPointer) in
                     original.withUnsafeBytes { (old: UnsafeRawBufferPointer) in
                         for i in 0..<min(offset, old.count) { out[i] ^= old[i] }
