@@ -83,3 +83,58 @@ extension LogicModules on UpdateKit {
     );
   }
 }
+
+/// Only verified module bytes can create an instance. A failed call disables
+/// this instance for the session and runs the host-supplied AOT fallback.
+class VerifiedLogic {
+  final Uint8List _bytes;
+  final Duration timeout;
+  bool _disabled = false;
+  VerifiedLogic._(this._bytes, this.timeout);
+  bool get disabled => _disabled;
+  Future<T> invoke<T>(
+    Map<String, Object?> arguments,
+    T Function() fallback,
+  ) async {
+    if (!_disabled) {
+      try {
+        return await _runLogic(
+          _bytes,
+          jsonEncode(arguments),
+          'package:patch/main.dart',
+          'main',
+          timeout,
+        ) as T;
+      } on Object {
+        _disabled = true;
+      }
+    }
+    return fallback();
+  }
+}
+
+extension HybridUpdates on UpdateKit {
+  /// Run a non-sensitive contract probe before exposing a callable service.
+  Future<LoadedModule<VerifiedLogic>?> bootService<T>({
+    required Map<String, Object?> sample,
+    required bool Function(T value) accepts,
+    Duration timeout = const Duration(seconds: 2),
+  }) {
+    if (timeout <= Duration.zero || overlays) {
+      throw ArgumentError('Invalid logic contract');
+    }
+    return boot((bytes) async {
+      final result = await _runLogic(
+        bytes,
+        jsonEncode(sample),
+        'package:patch/main.dart',
+        'main',
+        timeout,
+      );
+      if (result is! T || !accepts(result)) {
+        throw const FormatException('Service probe failed');
+      }
+      return VerifiedLogic._(bytes, timeout);
+    });
+  }
+}

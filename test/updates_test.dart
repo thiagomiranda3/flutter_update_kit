@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/logic.dart';
+import 'package:flutter_update_kit/pack.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -469,6 +470,35 @@ void main() {
       throwsA(isA<http.RequestAbortedException>()),
     );
     expect(calls, 1);
+  });
+
+  test('typed service probes once, calls with fresh data and falls back on a runtime fault', () async {
+    const source = 'int main(int value) => 12 ~/ value;';
+    expect(
+      generateBinding(source, 'PriceService'),
+      contains("invoke<int>({'value': v0}"),
+    );
+    expect(
+      () => generateBinding('dynamic main(dynamic x) => x;', 'Bad'),
+      throwsFormatException,
+    );
+    await publish(
+      '1.1.0',
+      bytes: compileLogic({
+        'patch': {'main.dart': source},
+      }),
+    );
+    await stage(kit);
+    final probe = await kit.bootService<int>(
+      sample: {'value': 3},
+      accepts: (n) => n == 4,
+    );
+    final logic = probe!.value;
+    expect(await logic.invoke<int>({'value': 4}, () => -1), 3);
+    await kit.confirm();
+    expect(await logic.invoke<int>({'value': 0}, () => -1), -1);
+    expect(logic.disabled, isTrue);
+    expect(await logic.invoke<int>({'value': 3}, () => -2), -2);
   });
 
   test('a hung EVC worker times out, recovers last good logic and unblocks the caller', () async {

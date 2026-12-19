@@ -9,6 +9,10 @@ import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
+  if (args.length == 3 && args.first == "bind") {
+    stdout.write(generateBinding(await File(args[1]).readAsString(), args[2]));
+    return;
+  }
   if (args.length == 1 && args.first == 'keygen') {
     if (stdout.hasTerminal) {
       throw StateError('Redirect stdout to a protected key file');

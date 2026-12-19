@@ -36,10 +36,10 @@ The Getman reference app lives on its dev branch.
 ## 0.6 — Hybrid execution
 
 - [ ] Generate typed extension points for registered methods, classes and services.
-- [ ] Compile bounded Dart modules alongside the host AOT application.
+- [x] Compile bounded Dart modules alongside the host AOT application.
 - [ ] Switch screens, themes, translations, fonts and images independently.
 - [ ] Preserve BLoCs, navigation, forms and pending edits across compatible swaps.
-- [ ] Bound interpreter execution and reject invalid results before mounting UI.
+- [x] Bound interpreter execution and reject invalid results before mounting UI.
 - [ ] Research runtime limits for AOT changes. Keep native code behind signed restart.
 
 ## 0.7 — Distribution and reliability
