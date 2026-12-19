@@ -46,37 +46,50 @@ bool _temporary(Object e) =>
     e is _TransientHttp ||
     (e is http.ClientException && e is! http.RequestAbortedException);
 
-Future<bool> _hashFile(String path, String expected) async =>
-    (await sha256.bind(File(path).openRead()).first).toString() == expected;
+Future<bool> _hashFile(
+  String path,
+  String expected, [
+  void Function()? check,
+]) async {
+  final stream = File(path).openRead().map((bytes) {
+    check?.call();
+    return bytes;
+  });
+  return (await sha256.bind(stream).first).toString() == expected;
+}
 
 // Index by content instead of assuming that an unchanged block remains
 // at its old offset. Filesystem and hashing work stays off Flutter's UI.
-Future<Map<int, int>> _seedOffsets(String path, List<String> blocks) =>
-    Isolate.run(() async {
-      final seed = File(path);
-      if (await seed.length() > _installerLimit) return <int, int>{};
-      final targets = blocks.toSet();
-      final offsets = <String, int>{};
-      final input = await seed.open();
-      try {
-        for (
-          int offset = 0;
-          offset < _installerLimit && targets.isNotEmpty;
-          offset += Artifact.blockSize
-        ) {
-          final bytes = await input.read(Artifact.blockSize);
-          if (bytes.isEmpty) break;
-          final hash = sha256.convert(bytes).toString();
-          if (targets.remove(hash)) offsets[hash] = offset;
-        }
-      } finally {
-        await input.close();
-      }
-      return <int, int>{
-        for (int i = 0; i < blocks.length; i++)
-          if (offsets.containsKey(blocks[i])) i: offsets[blocks[i]]!,
-      };
-    });
+Future<Map<int, int>> _seedOffsets(
+  String path,
+  List<String> blocks,
+  void Function() check,
+) async {
+  final seed = File(path);
+  if (await seed.length() > _installerLimit) return <int, int>{};
+  final targets = blocks.toSet();
+  final offsets = <String, int>{};
+  final input = await seed.open();
+  try {
+    for (
+      int offset = 0;
+      offset < _installerLimit && targets.isNotEmpty;
+      offset += Artifact.blockSize
+    ) {
+      check();
+      final bytes = await input.read(Artifact.blockSize);
+      if (bytes.isEmpty) break;
+      final hash = sha256.convert(bytes).toString();
+      if (targets.remove(hash)) offsets[hash] = offset;
+    }
+  } finally {
+    await input.close();
+  }
+  return <int, int>{
+    for (int i = 0; i < blocks.length; i++)
+      if (offsets.containsKey(blocks[i])) i: offsets[blocks[i]]!,
+  };
+}
 
 extension _Transfer on UpdateKit {
   Future<void> _retry(Future<void> Function() action, Uri url) async {

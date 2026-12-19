@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
+import 'file_read.dart';
 import 'response_body.dart';
 
 part 'local_files.dart';

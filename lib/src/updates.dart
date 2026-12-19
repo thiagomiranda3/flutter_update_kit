@@ -903,6 +903,17 @@ class UpdateKit {
     }
   }
 
+  Future<T> _readInWorker<T>(FileRead<T> read) async {
+    if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+    final abort = Completer<void>();
+    _requests.add(abort);
+    try {
+      return await runFileRead(read, abort);
+    } finally {
+      _requests.remove(abort);
+    }
+  }
+
   Future<bool> _valid(File file, Artifact asset) async {
     if (await FileSystemEntity.type(file.path, followLinks: false) !=
             FileSystemEntityType.file ||
@@ -912,7 +923,7 @@ class UpdateKit {
     final path = file.path;
     final digest = asset.digest;
     if (asset.size < 1024 * 1024) return _hashFile(path, digest);
-    return Isolate.run(() => _hashFile(path, digest));
+    return _readInWorker((check) => _hashFile(path, digest, check));
   }
 
   Future<void> _reconstruct(
@@ -924,7 +935,11 @@ class UpdateKit {
     final Map<int, int> reusable;
     final RandomAccessFile input;
     try {
-      reusable = await _seedOffsets(seed.path, asset.blocks);
+      final path = seed.path;
+      final blocks = asset.blocks;
+      reusable = await _readInWorker(
+        (check) => _seedOffsets(path, blocks, check),
+      );
       if (_cancelled) throw http.RequestAbortedException(url);
       if (reusable.isEmpty) return;
       input = await seed.open();

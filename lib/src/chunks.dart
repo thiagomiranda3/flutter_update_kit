@@ -59,7 +59,14 @@ class ContentChunk {
     return Isolate.run(() => _scan(path));
   }
 
-  static List<ContentChunk> _scan(String path) {
+  // Construct the closure outside the transfer, which also captures the kit.
+  static FileRead<List<ContentChunk>> _seed(String path) =>
+      (check) => _scan(path, check);
+
+  static Future<List<ContentChunk>> _scan(
+    String path, [
+    void Function()? check,
+  ]) async {
     final input = File(path).openSync();
     final chunks = <ContentChunk>[];
     final buffer = Uint8List(maximum);
@@ -71,7 +78,10 @@ class ContentChunk {
       while (start < length) {
         final end = min(maximum, length - start);
         while (available < end) {
-          final n = input.readIntoSync(buffer, available, end);
+          final n = check == null
+              ? input.readIntoSync(buffer, available, end)
+              : await input.readInto(buffer, available, end);
+          check?.call();
           if (n == 0) throw const FileSystemException('Input changed');
           available += n;
         }
@@ -229,7 +239,8 @@ extension _ChunkTransfer on UpdateKit {
         await seed.length() <= _installerLimit) {
       try {
         var position = 0;
-        for (final c in await ContentChunk.scan(seed)) {
+        final chunks = await _readInWorker(ContentChunk._seed(seed.path));
+        for (final c in chunks) {
           positions[c.digest] = position;
           position += c.size;
         }
