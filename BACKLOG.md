@@ -81,6 +81,19 @@ The Getman reference app lives on its dev branch.
 - [ ] Integrate compatible patches into the release planner and verified feed.
   Use a whole-app update for native changes or incompatible builds.
 
+## Cross-platform release and package quality
+
+- [ ] Document the public API and enforce 160/160 with Pana.
+- [ ] Add Android Play flexible and immediate flows, resume and completion.
+- [ ] Check iOS releases by storefront and open the matching App Store product.
+- [ ] Add one client for stores, macOS, Windows, Linux and web deployments.
+- [ ] Separate browser code from file APIs and verify a Wasm build.
+- [ ] Add examples, real screenshots, platform matrix and native build CI.
+- [ ] Isolate publisher/compiler dependencies for runtime-only installs.
+- [ ] Keep mobile content restricted to allowlisted resources.
+- [ ] Test store-managed updates with eligible accounts on physical devices.
+- [ ] Revisit desktop code push and patch layout efficiency after the platform work.
+
 ## 1.0 — Stable release
 
 - [ ] Pass desktop CI, recovery drills, compatibility and performance tests.
