@@ -1,0 +1,160 @@
+// An interrupted file is untrusted scratch data. A strong ETag or HTTP date
+// allows If-Range. Every successful path must pass the signed whole-file hash.
+part of '../flutter_update_kit.dart';
+
+String? _validator(Map<String, String> headers) {
+  final etag = headers['etag'];
+  if (etag != null && RegExp(r'^"[!#-~]{0,512}"$').hasMatch(etag)) return etag;
+  final modified = headers['last-modified'];
+  if (modified == null || modified.length > 64) return null;
+  try {
+    return HttpDate.format(HttpDate.parse(modified));
+  } on Object {
+    return null;
+  }
+}
+
+class _TransientHttp extends HttpException {
+  _TransientHttp(int code, Uri uri) : super('HTTP $code', uri: uri);
+}
+
+bool _temporary(Object e) =>
+    e is TimeoutException ||
+    e is SocketException ||
+    e is _TransientHttp ||
+    (e is http.ClientException && e is! http.RequestAbortedException);
+
+Future<bool> _hashFile(String path, String expected) async =>
+    (await sha256.bind(File(path).openRead()).first).toString() == expected;
+
+extension _Transfer on UpdateKit {
+  Future<void> _retry(Future<void> Function() action, Uri url) async {
+    for (int attempt = 0; ; attempt++) {
+      if (_cancelled || _closed) throw http.RequestAbortedException(url);
+      try {
+        await action();
+        return;
+      } catch (error) {
+        if (_cancelled || _closed) throw http.RequestAbortedException(url);
+        if (attempt >= retries || !_temporary(error)) rethrow;
+        _emit(Phase.retrying, error: error);
+        final abort = _abort = Completer<void>();
+        await Future.any([
+          abort.future,
+          Future<void>.delayed(Duration(milliseconds: 250 << attempt)),
+        ]);
+        _abort = null;
+      }
+    }
+  }
+
+  Future<void> _transfer(
+    Update update,
+    String id,
+    File destination,
+    File? seed,
+  ) async {
+    final asset = update.artifact!;
+    final url = update._directory.resolve(asset.name);
+    final partial = _file('$id.part');
+    final marker = _file('$id.validator');
+    final clock = Stopwatch()..start();
+    int transferred = 0;
+
+    Future<void> erase() async {
+      if (await marker.exists()) await marker.delete();
+      if (await partial.exists()) await partial.delete();
+    }
+
+    Future<void> attempt() async {
+      String? tag;
+      var count = 0;
+      if (await partial.exists() &&
+          await marker.exists() &&
+          await marker.length() <= 520) {
+        final raw = await marker.readAsString();
+        tag = _validator({'etag': raw, 'last-modified': raw});
+        count = await partial.length();
+      }
+      if (tag == null || count <= 0 || count >= asset.size) {
+        count = 0;
+        tag = null;
+        await erase();
+      }
+      final output = await partial.open(
+        mode: count == 0 ? FileMode.write : FileMode.append,
+      );
+      Future<void> append(List<int> bytes, {bool local = false}) async {
+        if (_cancelled) throw http.RequestAbortedException(url);
+        _require(count + bytes.length <= asset.size, 'Excess artifact bytes');
+        await output.writeFrom(bytes);
+        count += bytes.length;
+        if (!local) transferred += bytes.length;
+        final elapsed = clock.elapsedMicroseconds;
+        _emit(
+          Phase.downloading,
+          version: update.release.version,
+          received: count,
+          total: asset.size,
+          transferred: transferred,
+          bytesPerSecond: elapsed == 0 ? 0 : transferred * 1000000 ~/ elapsed,
+        );
+      }
+
+      try {
+        try {
+          if (tag != null) {
+            await _fetch(
+              url,
+              asset.size - count,
+              append,
+              offset: count,
+              size: asset.size,
+              ifRange: tag,
+            );
+          } else if (seed != null &&
+              asset.blocks.isNotEmpty &&
+              await seed.exists()) {
+            await _reconstruct(asset, url, seed, append);
+          }
+        } on _RangeUnavailable {
+          if (await marker.exists()) await marker.delete();
+          await output.truncate(0);
+          await output.setPosition(0);
+          count = 0;
+        }
+        if (count == 0) {
+          await _fetch(
+            url,
+            asset.size,
+            append,
+            onHeaders: (headers) async {
+              final validator = _validator(headers);
+              if (validator != null) {
+                await marker.writeAsString(validator, flush: true);
+              }
+            },
+          );
+        }
+        await output.flush();
+      } finally {
+        await output.close();
+      }
+      if (_cancelled) throw http.RequestAbortedException(url);
+      if (count < asset.size) {
+        throw http.ClientException('Incomplete download', url);
+      }
+      _require(await _valid(partial, asset), 'Artifact integrity failure');
+      if (_cancelled) throw http.RequestAbortedException(url);
+      await partial.rename(destination.path);
+      if (await marker.exists()) await marker.delete();
+    }
+
+    try {
+      await _retry(attempt, url);
+    } catch (error) {
+      if (!_temporary(error) || !await marker.exists()) await erase();
+      rethrow;
+    }
+  }
+}

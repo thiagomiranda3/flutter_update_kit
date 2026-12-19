@@ -7,6 +7,7 @@ enum Phase {
   current,
   available,
   downloading,
+  retrying,
   ready,
   trial,
   active,
@@ -21,6 +22,8 @@ typedef UpdateEvent = ({
   String? version,
   int received,
   int total,
+  int transferred,
+  int bytesPerSecond,
   Object? error,
   Update? update,
 });
@@ -34,6 +37,7 @@ class UpdateKit {
   final http.Client _client;
   final bool _ownsClient;
   final int cohort;
+  final int retries;
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
   Timer? _timer;
@@ -53,6 +57,7 @@ class UpdateKit {
     required Directory storage,
     required String publicKey,
     this.cohort = 0,
+    this.retries = 2,
     this.timeout = const Duration(seconds: 30),
     http.Client? client,
   }) : _key = SimplePublicKey(
@@ -76,6 +81,8 @@ class UpdateKit {
     _version(current);
     _require(
       _key.bytes.length == 32 &&
+          retries >= 0 &&
+          retries <= 5 &&
           cohort >= 0 &&
           cohort < 100 &&
           timeout > Duration.zero,
@@ -100,6 +107,8 @@ class UpdateKit {
     String? version,
     int received = 0,
     int total = 0,
+    int transferred = 0,
+    int bytesPerSecond = 0,
     Object? error,
     Update? update,
   }) {
@@ -109,6 +118,8 @@ class UpdateKit {
         version: version,
         received: received,
         total: total,
+        transferred: transferred,
+        bytesPerSecond: bytesPerSecond,
         error: error,
         update: update,
       ));
@@ -266,7 +277,10 @@ class UpdateKit {
   Future<Update?> check({bool manual = false}) => _run(() async {
     _emit(Phase.checking);
     final builder = BytesBuilder(copy: false);
-    await _fetch(feed, _manifestLimit, builder.add);
+    await _retry(() async {
+      builder.clear();
+      await _fetch(feed, _manifestLimit, builder.add);
+    }, feed);
     final envelope = utf8.decode(builder.takeBytes());
     final release = await Release.verify(envelope, _key);
     _require(
@@ -285,7 +299,7 @@ class UpdateKit {
       _emit(Phase.current);
       return null;
     }
-    final update = Update._(release, kind, envelope);
+    final update = Update._(release, kind, envelope, feed.resolve("."));
     _emit(Phase.available, version: release.version, update: update);
     return update;
   });
@@ -296,6 +310,8 @@ class UpdateKit {
     FutureOr<void> Function(List<int>) consume, {
     int? offset,
     int? size,
+    String? ifRange,
+    Future<void> Function(Map<String, String>)? onHeaders,
   }) async {
     if (_cancelled) throw http.RequestAbortedException(url);
     final abort = _abort = Completer<void>();
@@ -307,9 +323,20 @@ class UpdateKit {
       );
       final range = offset == null ? null : '$offset-${offset + limit - 1}';
       if (offset != null) request.headers['Range'] = 'bytes=$range';
+      if (ifRange != null) request.headers['If-Range'] = ifRange;
       final response = await _client.send(request).timeout(timeout);
+      final code = response.statusCode;
+      if (code == 408 ||
+          code == 502 ||
+          code == 503 ||
+          code == 504 ||
+          code == 500) {
+        await response.stream.listen(null).cancel();
+        throw _TransientHttp(code, url);
+      }
       if (offset != null &&
           (response.statusCode != 206 ||
+              (ifRange != null && _validator(response.headers) != ifRange) ||
               response.headers['content-range'] != 'bytes $range/$size')) {
         await response.stream.listen(null).cancel();
         throw const _RangeUnavailable();
@@ -322,6 +349,7 @@ class UpdateKit {
           uri: url,
         );
       }
+      await onHeaders?.call(response.headers);
       int count = 0;
       await for (final chunk in response.stream.timeout(timeout)) {
         if (abort.isCompleted) throw http.RequestAbortedException(url);
@@ -337,16 +365,19 @@ class UpdateKit {
     }
   }
 
-  Future<bool> _valid(File file, Artifact asset) async =>
-      await file.exists() &&
-      await file.length() == asset.size &&
-      (await sha256.bind(file.openRead()).first).toString() == asset.digest;
+  Future<bool> _valid(File file, Artifact asset) async {
+    if (!await file.exists() || await file.length() != asset.size) return false;
+    final path = file.path;
+    final digest = asset.digest;
+    if (asset.size < 1024 * 1024) return _hashFile(path, digest);
+    return Isolate.run(() => _hashFile(path, digest));
+  }
 
   Future<void> _reconstruct(
     Artifact asset,
     Uri url,
     File seed,
-    Future<void> Function(List<int>) append,
+    Future<void> Function(List<int>, {bool local}) append,
   ) async {
     final input = await seed.open();
     try {
@@ -364,7 +395,7 @@ class UpdateKit {
         final start = i * Artifact.blockSize;
         if (reusable.contains(i)) {
           await input.setPosition(start);
-          await append(await input.read(Artifact.blockSize));
+          await append(await input.read(Artifact.blockSize), local: true);
           i++;
         } else {
           while (i < asset.blocks.length && !reusable.contains(i)) {
@@ -392,7 +423,8 @@ class UpdateKit {
     final release = await _verify(update._envelope);
     final state = await _read();
     _require(
-      _select(release, state) == update.kind &&
+      update._directory == feed.resolve(".") &&
+          _select(release, state) == update.kind &&
           update.kind != UpdateKind.sparkle &&
           release.rollout > cohort &&
           _trial == null &&
@@ -405,47 +437,9 @@ class UpdateKit {
     final id = _id(release);
     final destination = _file('$id${p.extension(asset.name)}');
     if (!await _valid(destination, asset)) {
-      final partial = _file('$id.part');
-      try {
-        final output = await partial.open(mode: FileMode.write);
-        try {
-          final url = feed.resolve(asset.name);
-          var count = 0;
-          Future<void> append(List<int> chunk) async {
-            if (_cancelled) throw http.RequestAbortedException(url);
-            await output.writeFrom(chunk);
-            count += chunk.length;
-            _emit(
-              Phase.downloading,
-              version: release.version,
-              received: count,
-              total: asset.size,
-            );
-          }
-
-          if (reuseFrom != null &&
-              asset.blocks.isNotEmpty &&
-              await reuseFrom.exists()) {
-            try {
-              await _reconstruct(asset, url, reuseFrom, append);
-            } on _RangeUnavailable {
-              await output.truncate(0);
-              await output.setPosition(0);
-              count = 0;
-            }
-          }
-          if (count == 0) await _fetch(url, asset.size, append);
-          if (_cancelled) throw http.RequestAbortedException(url);
-          await output.flush();
-        } finally {
-          await output.close();
-        }
-        _require(await _valid(partial, asset), 'Artifact integrity failure');
-        await partial.rename(destination.path);
-      } finally {
-        if (await partial.exists()) await partial.delete();
-      }
+      await _transfer(update, id, destination, reuseFrom);
     }
+    if (_cancelled) throw http.RequestAbortedException(feed);
     await (await _file('$id.tmp').writeAsString(
       update._envelope,
       flush: true,

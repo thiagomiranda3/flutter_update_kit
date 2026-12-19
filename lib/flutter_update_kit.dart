@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -14,3 +15,5 @@ import 'package:pub_semver/pub_semver.dart';
 part 'src/manifest.dart';
 part 'src/updates.dart';
 part 'src/install.dart';
+part 'src/transfer.dart';
+part 'src/lifecycle.dart';

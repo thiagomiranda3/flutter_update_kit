@@ -28,6 +28,20 @@ jobs:
         run: |
           dart pub global run fvm:main dart compile exe tool/installer_probe.dart -o probe.exe
           dart pub global run fvm:main dart run tool/handoff.dart probe.exe
+      - name: Exercise per-user Inno Setup and NSIS relaunch
+        if: runner.os == 'Windows'
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (!(Test-Path $nsis)) { choco install nsis -y --no-progress }
+          & $iscc tool\probe.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dart pub global run fvm:main dart run tool/handoff.dart inno.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $nsis tool\probe.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dart pub global run fvm:main dart run tool/handoff.dart nsis.exe
       - name: Verify Linux AppImage replacement and launch
         if: runner.os == 'Linux'
         run: |

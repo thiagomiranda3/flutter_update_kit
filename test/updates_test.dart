@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/logic.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -24,6 +25,7 @@ void main() {
     String target = 'macos-arm64',
     String channel = 'stable',
     int cohort = 0,
+    int retries = 2,
     http.Client? client,
   }) {
     final instance = UpdateKit(
@@ -36,6 +38,7 @@ void main() {
       storage: dir,
       publicKey: public,
       cohort: cohort,
+      retries: retries,
       client:
           client ??
           MockClient((r) async {
@@ -345,4 +348,155 @@ void main() {
       },
     );
   }
+
+  test(
+    'retry transient errors, coalesce checks, and flush only on consent',
+    () async {
+      await publish('1.2.0', target: 'windows-x64', installer: 'app.exe');
+      var checks = 0;
+      final events = <UpdateEvent>[];
+      final updater = host(
+        target: 'windows-x64',
+        abi: 'B',
+        client: MockClient((request) async {
+          final name = request.url.pathSegments.last;
+          if (name == 'update.json' && checks++ == 0) {
+            return http.Response('', 503);
+          }
+          return http.Response.bytes(server[name]!, 200);
+        }),
+      );
+      updater.events.listen(events.add);
+      var flushes = 0;
+      final lifecycle = AutoUpdater(
+        updater,
+        autoInstallOnAppQuit: true,
+        prepareToQuit: () async {
+          flushes++;
+          return false;
+        },
+        quit: () async => fail('Vetoed quit'),
+      );
+      final first = lifecycle.checkForUpdates();
+      expect(lifecycle.checkForUpdates(), same(first));
+      expect((await first)!.kind, UpdateKind.installer);
+      expect(checks, 2);
+      expect((await updater.pendingInstaller())!.version, '1.2.0');
+      expect(await lifecycle.onExitRequested(), isFalse);
+      expect(await lifecycle.quitAndInstall(), isFalse);
+      expect(flushes, 2);
+      expect(events.map((e) => e.phase), contains(Phase.retrying));
+    },
+  );
+
+  for (final changed in [true, false]) {
+    test(
+      'resumable download across restart, validator changed = $changed',
+      () async {
+        await publish('2.0.0');
+        final headers = <Map<String, String>>[];
+        final bytes = server['main.evc']!;
+        final client = MockClient((request) async {
+          if (request.url.path.endsWith('.json')) {
+            return http.Response.bytes(server['update.json']!, 200);
+          }
+          headers.add(request.headers);
+          if (headers.length == 1) {
+            return http.Response.bytes(
+              bytes.take(2).toList(),
+              200,
+              headers: {'etag': '"one"'},
+            );
+          }
+          if (headers.length == 2) {
+            return http.Response.bytes(
+              bytes.sublist(2),
+              206,
+              headers: {
+                'etag': changed ? '"two"' : '"one"',
+                'content-range': 'bytes 2-4/5',
+              },
+            );
+          }
+          return http.Response.bytes(bytes, 200);
+        });
+        await expectLater(
+          stage(host(client: client, retries: 0)),
+          throwsA(isA<http.ClientException>()),
+        );
+        final next = host(client: client);
+        final progress = <UpdateEvent>[];
+        next.events.listen(progress.add);
+        await stage(next);
+        expect(await boot(next), '2.0.0');
+        expect(headers[1]['Range'], 'bytes=2-4');
+        expect(headers[1]['If-Range'], '"one"');
+        expect(headers.length, changed ? 3 : 2);
+        final last = progress.lastWhere((e) => e.phase == Phase.downloading);
+        expect(last.received, 5);
+        expect(last.transferred, changed ? 5 : 3);
+        expect(last.bytesPerSecond, greaterThan(0));
+        expect(
+          dir
+              .listSync(recursive: true)
+              .where(
+                (e) =>
+                    e.path.endsWith('.validator') || e.path.endsWith('.part'),
+              ),
+          isEmpty,
+        );
+      },
+    );
+  }
+
+  test('no retries for rejected bytes and cancelled retry timers', () async {
+    await publish('2.1.0');
+    server['main.evc'] = [0, 1, 2, 3, 4];
+    await expectLater(stage(kit), throwsFormatException);
+    expect(hits.where((name) => name.endsWith('.evc')), hasLength(1));
+    int calls = 0;
+    final interrupted = host(
+      client: MockClient((request) async {
+        calls++;
+        return http.Response('', 503);
+      }),
+    );
+    interrupted.events.listen((event) {
+      if (event.phase == Phase.retrying) interrupted.cancel();
+    });
+    await expectLater(
+      interrupted.check(),
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    expect(calls, 1);
+  });
+
+  test('a hung EVC worker times out, recovers last good logic and unblocks the caller', () async {
+    Future<void> patch(String version, String source) async {
+      final bytes = compileLogic({
+        'patch': {'main.dart': source},
+      });
+      await publish(version, bytes: bytes);
+      await stage(kit);
+    }
+
+    Future<LoadedModule<int>?> run() => kit.bootLogic(
+      arguments: {'number': 7},
+      validate: (value) => value as int,
+      timeout: const Duration(seconds: 1),
+    );
+    await patch('1.1.0', 'int main(int number) => number * 3;');
+    expect((await run())?.value, 21);
+    await kit.confirm();
+    await patch(
+      '1.2.0',
+      'int main(int number) { while (number > 0) { number++; } return number; }',
+    );
+    final rollback = kit.events.firstWhere((e) => e.phase == Phase.rollback);
+    final result = await run();
+    expect(result?.version, '1.1.0');
+    expect(result?.trial, isFalse);
+    expect((await rollback).error, isA<TimeoutException>());
+    expect(await kit.check(), isNull);
+  });
 }

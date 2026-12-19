@@ -70,8 +70,27 @@ Future<void> main(List<String> args) async {
     client: client,
   );
   try {
-    await kit.download((await kit.check())!);
-    await kit.launchInstaller();
+    final order = <String>[];
+    final updater = AutoUpdater(
+      kit,
+      windowsInstaller: switch (p.basename(file.path)) {
+        'inno.exe' => WindowsInstaller.inno,
+        'nsis.exe' => WindowsInstaller.nsis,
+        _ => WindowsInstaller.interactive,
+      },
+      prepareToQuit: () async {
+        order.add('flush');
+        return true;
+      },
+      quit: () async {
+        order.add('quit');
+      },
+    );
+    await updater.checkForUpdates();
+    await Future.wait([updater.quitAndInstall(), updater.quitAndInstall()]);
+    if (order.join(',') != 'flush,quit') {
+      throw StateError('Incorrect exit order');
+    }
     final signal = File(p.join(root.path, 'started'));
     for (int i = 0; i < 150 && !await signal.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -79,7 +98,7 @@ Future<void> main(List<String> args) async {
     if (await signal.readAsString() != 'ok') {
       throw StateError('No launch signal');
     }
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     stdout.writeln('Verified native handoff on $target');
   } finally {
     kit.dispose();

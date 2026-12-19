@@ -1,28 +1,87 @@
-// macOS full app updater. Sparkle owns download, UI, validation and relaunch.
+// macOS native update cycle. Only Sparkle may install or restart the bundle.
 import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+class MacUpdateStatus {
+  MacUpdateStatus._(Map<String, Object?> fields)
+    : channel = fields['channel'] as String,
+      busy = fields['busy'] as bool,
+      canCheck = fields['canCheck'] as bool,
+      automaticChecks = fields['automaticChecks'] as bool,
+      automaticDownloads = fields['automaticDownloads'] as bool,
+      allowsAutomaticUpdates = fields['allowsAutomaticUpdates'] as bool,
+      readyBuild = fields['readyBuild'] as String?;
+
+  final String channel;
+  final bool busy,
+      canCheck,
+      automaticChecks,
+      automaticDownloads,
+      allowsAutomaticUpdates;
+  final String? readyBuild;
+}
+
 abstract final class MacUpdates {
   static const _channel = MethodChannel('flutter_update_kit/macos');
-
   static final _events = StreamController<Map<String, String>>.broadcast();
-
+  static bool _installing = false;
   static Stream<Map<String, String>> get events => _events.stream;
 
-  /// Initialize Sparkle using the host application's Info.plist.
-  static Future<void> start() async {
+  /// Call at launch. With manageRelaunch the host can install immediately
+  /// on readyOnQuit. Sparkle still installs on normal application termination.
+  static Future<void> start({String? channel, bool? manageRelaunch}) async {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'event') {
         _events.add(Map<String, String>.from(call.arguments));
       }
     });
-    await _channel.invokeMethod<void>('start');
+    await _channel.invokeMethod<void>('start', {
+      'channel': ?channel,
+      'manageRelaunch': ?manageRelaunch,
+    });
   }
 
-  /// Starts a check. Completion means the check started, not installation.
+  static Future<MacUpdateStatus> status() async {
+    await start();
+    final state = await _channel.invokeMapMethod<String, Object?>('status');
+    return MacUpdateStatus._(state!);
+  }
+
+  /// Only change these persistent preferences in response to user choices.
+  static Future<void> configure({bool? checks, bool? downloads}) async {
+    await start();
+    await _channel.invokeMethod<void>('configure', {
+      'checks': ?checks,
+      'downloads': ?downloads,
+    });
+  }
+
+  /// Check metadata only, without presenting the standard install UI.
+  static Future<void> probe() async {
+    await start();
+    await _channel.invokeMethod<void>('probe');
+  }
+
   static Future<void> check({bool background = false}) async {
     await start();
     await _channel.invokeMethod<void>(background ? 'background' : 'check');
+  }
+
+  static Future<void> quitAndInstall({
+    required String build,
+    required Future<void> Function() flush,
+  }) async {
+    if (_installing) throw StateError('Installation already requested');
+    _installing = true;
+    try {
+      if ((await status()).readyBuild != build) {
+        throw StateError('Update is not ready');
+      }
+      await flush();
+      await _channel.invokeMethod<void>('install', {'build': build});
+    } finally {
+      _installing = false;
+    }
   }
 }

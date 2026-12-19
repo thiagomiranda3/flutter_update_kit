@@ -5,11 +5,58 @@ import Sparkle
 
 public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDelegate {
     private var channel: FlutterMethodChannel?
+    private var releaseChannel: String?
+    private var manageRelaunch = false
+    private var installNow: (() -> Void)?
+    private var readyBuild: String?
+
+    public func allowedChannels(for updater: SPUUpdater) -> Set<String> {
+        guard let name = releaseChannel else { return [] }
+        return [name]
+    }
+
+    public func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                        immediateInstallationBlock install: @escaping () -> Void) -> Bool {
+        if manageRelaunch {
+            installNow = install
+            readyBuild = item.versionString
+        }
+        notify("readyOnQuit", item)
+        return manageRelaunch
+    }
+
+    public func updater(_ updater: SPUUpdater, willDownloadUpdate item: SUAppcastItem,
+                        with request: NSMutableURLRequest) {
+        notify("downloading", item)
+    }
+
+    public func userDidCancelDownload(_ updater: SPUUpdater) {
+        notify("cancelled")
+    }
+
+    // Never accept an HTTP distribution feed. A loopback fixture must be
+    // explicitly declared by the host and require a signed, app-bound feed.
+    private func accepts(_ url: URL) -> Bool {
+        guard url.host != nil, url.user == nil, url.password == nil else { return false }
+        if url.scheme == "https" { return true }
+        let info = Bundle.main.infoDictionary ?? [:]
+        return url.scheme == "http" && url.host == "127.0.0.1" && url.port != nil
+            && info["FlutterUpdateKitLocalTesting"] as? Bool == true
+            && info["SURequireSignedFeed"] as? Bool == true
+            && info["SUVerifyUpdateBeforeExtraction"] as? Bool == true
+            && info["SURequireFeedBundleIdentifier"] as? Bool == true
+            && info["SUSignedFeedFailureExpirationInterval"] as? Int == 0
+    }
 
     private func notify(_ phase: String, _ item: SUAppcastItem? = nil, error: Error? = nil) {
         var payload = ["phase": phase]
         payload["version"] = item?.displayVersionString
+        payload["build"] = item?.versionString
         payload["error"] = error?.localizedDescription
+        if let error = error as NSError? {
+            payload["domain"] = error.domain
+            payload["code"] = String(error.code)
+        }
         channel?.invokeMethod("event", arguments: payload)
     }
 
@@ -30,6 +77,8 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     }
 
     public func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        installNow = nil
+        readyBuild = nil
         notify("aborted", error: error)
     }
 
@@ -47,18 +96,34 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
-        guard ["check", "background", "start"].contains(call.method) else {
+        guard ["check", "background", "probe", "start", "status", "configure", "install"].contains(call.method) else {
             result(FlutterMethodNotImplemented)
             return
         }
         guard let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
-              let url = URL(string: feed), url.scheme == "https", url.host != nil,
+              let url = URL(string: feed), accepts(url),
               let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
               Data(base64Encoded: key)?.count == 32 else {
             result(FlutterError(code: "invalid_config", message: "Set an HTTPS SUFeedURL and a valid SUPublicEDKey.", details: nil))
             return
         }
         do {
+            let options = call.arguments as? [String: Any] ?? [:]
+            if call.method == "start" {
+                if let name = options["channel"] as? String {
+                    guard name.range(of: "^[A-Za-z0-9_.-]{1,64}$", options: .regularExpression) != nil else {
+                        result(FlutterError(code: "invalid_channel", message: "Invalid release channel.", details: nil))
+                        return
+                    }
+                    let selected = name == "stable" ? nil : name
+                    if let updater = controller?.updater, updater.sessionInProgress, selected != releaseChannel {
+                        result(FlutterError(code: "busy", message: "Cannot change channel during an update.", details: nil))
+                        return
+                    }
+                    releaseChannel = selected
+                }
+                if let manage = options["manageRelaunch"] as? Bool { manageRelaunch = manage }
+            }
             if controller == nil {
                 let driver = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: nil)
                 try driver.updater.start()
@@ -68,13 +133,45 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
                 result(FlutterError(code: "unavailable", message: "Sparkle did not start.", details: nil))
                 return
             }
-            if call.method != "start" {
+            switch call.method {
+            case "status":
+                var status: [String: Any] = [
+                    "channel": releaseChannel ?? "stable",
+                    "busy": updater.sessionInProgress,
+                    "canCheck": updater.canCheckForUpdates,
+                    "automaticChecks": updater.automaticallyChecksForUpdates,
+                    "automaticDownloads": updater.automaticallyDownloadsUpdates,
+                    "allowsAutomaticUpdates": updater.allowsAutomaticUpdates
+                ]
+                status["readyBuild"] = readyBuild
+                result(status)
+                return
+            case "configure":
+                if let downloads = options["downloads"] as? Bool {
+                    if downloads && !updater.allowsAutomaticUpdates {
+                        result(FlutterError(code: "disabled", message: "Automatic updates disabled by host.", details: nil))
+                        return
+                    }
+                    updater.automaticallyDownloadsUpdates = downloads
+                }
+                if let checks = options["checks"] as? Bool { updater.automaticallyChecksForUpdates = checks }
+            case "install":
+                guard let install = installNow, let build = options["build"] as? String, build == readyBuild else {
+                    result(FlutterError(code: "not_ready", message: "No matching update is ready.", details: nil))
+                    return
+                }
+                result(nil)
+                install()
+                return
+            case "check", "background", "probe":
                 guard updater.canCheckForUpdates else {
                     result(FlutterError(code: "busy", message: "Sparkle is busy.", details: nil))
                     return
                 }
                 if call.method == "background" { updater.checkForUpdatesInBackground() }
+                else if call.method == "probe" { updater.checkForUpdateInformation() }
                 else { updater.checkForUpdates() }
+            default: break
             }
             result(nil)
         } catch {

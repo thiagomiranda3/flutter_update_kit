@@ -24,16 +24,31 @@ extension DesktopInstallation on UpdateKit {
 
   /// Call only after consent. Save the session and exit after this returns.
   /// For Linux, the host must have been launched from a writable AppImage.
-  Future<void> launchInstaller({bool restart = true}) => _run(() async {
+  Future<void> launchInstaller({
+    bool restart = true,
+    WindowsInstaller windowsInstaller = WindowsInstaller.interactive,
+    Release? expected,
+  }) => _run(() async {
     final staged = await _installer();
     if (staged == null) throw StateError('No staged installer');
+    if (expected != null && _id(expected) != _id(staged.release)) {
+      throw StateError('Installer changed while preparing to quit');
+    }
     _emit(Phase.installing, version: staged.release.version);
     if (Platform.isWindows && target.startsWith('windows-')) {
-      await Process.start(
-        staged.file.absolute.path,
-        const [],
-        mode: ProcessStartMode.detached,
-      );
+      await Process.start(staged.file.absolute.path, switch (windowsInstaller) {
+        WindowsInstaller.interactive => const <String>[],
+        WindowsInstaller.inno => [
+          '/SILENT',
+          '/NORESTART',
+          if (restart) '/RELAUNCH',
+        ],
+        WindowsInstaller.nsis => [
+          '/S',
+          '--updated',
+          if (restart) '--force-run',
+        ],
+      }, mode: ProcessStartMode.detached);
     } else if (Platform.isLinux && target.startsWith('linux-')) {
       final path = Platform.environment['APPIMAGE'];
       if (path == null ||

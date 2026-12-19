@@ -200,7 +200,8 @@ class Update {
   final Release release;
   final UpdateKind kind;
   final String _envelope;
-  Update._(this.release, this.kind, this._envelope);
+  final Uri _directory;
+  Update._(this.release, this.kind, this._envelope, this._directory);
   Artifact? get artifact =>
       kind == UpdateKind.module ? release.module : release.installer;
 }
