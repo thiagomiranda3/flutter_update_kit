@@ -43,6 +43,51 @@ void main() {
       await expectLater(supervisor.verifySlot(slot), throwsFormatException);
     },
   );
+  test(
+    'a failed trial journal write discards only the unused profile copy',
+    () async {
+      final root = await Directory.systemTemp.createTemp('unstarted-');
+      addTearDown(() => root.delete(recursive: true));
+      final key = await Ed25519().newKeyPair();
+      Future<BundleSlot> slot(String version) async {
+        final app = await root.createTemp();
+        await File(p.join(app.path, 'app')).writeAsString('fixture');
+        return BundleSlot(
+          app,
+          version,
+          await signBundle(app, 'demo', version, 'app', key),
+        );
+      }
+
+      final base = await slot('1.0.0');
+      final next = await slot('1.1.0');
+      final store = MigrationProfiles(Directory(p.join(root.path, 'profiles')));
+      await store.original.create(recursive: true);
+      final data = await File(p.join(store.original.path, 'draft'))
+          .writeAsString('work');
+      final retained = await store.root.createTemp('trial-');
+      final journal = File(p.join(root.path, 'state'));
+      await Directory('${journal.path}.next').create();
+      final supervisor = BundleSupervisor(
+        app: 'demo',
+        entry: 'app',
+        journal: journal,
+        key: await key.extractPublicKey(),
+        profiles: store,
+      );
+      await expectLater(
+        supervisor.run(base, next),
+        throwsA(isA<RecoveryRequired>()),
+      );
+      expect(await data.readAsString(), 'work');
+      expect(await store.root.list().map((e) => e.path).toSet(), {
+        store.original.path,
+        retained.path,
+      });
+      expect(await journal.exists(), isFalse);
+    },
+  );
+
   test('manual rollback requires the recorded predecessor, profile and exclusive ownership', () async {
     final root = await Directory.systemTemp.createTemp('manual-recovery-');
     addTearDown(() => root.delete(recursive: true));

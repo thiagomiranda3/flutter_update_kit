@@ -148,13 +148,14 @@ class MigrationProfiles {
       throw ArgumentError('A profile reserve needs a valid space check');
     }
     if (capacity != null) {
-      var remaining = await capacity(root) - reserveBytes;
+      final available = await capacity(root);
+      var remaining = available < reserveBytes ? -1 : available - reserveBytes;
       await for (final node in source.list(
         recursive: true,
         followLinks: false,
       )) {
-        if (node is File) remaining -= await node.length();
         if (remaining < 0) break;
+        if (node is File) remaining -= await node.length();
       }
       if (remaining < 0) {
         throw const FileSystemException('Not enough room to copy the profile');
@@ -183,13 +184,17 @@ class MigrationProfiles {
       }
       return copy;
     } catch (_) {
-      // Only remove a private scratch tree that no child has ever opened.
-      try {
-        await copy.delete(recursive: true);
-      } on FileSystemException {
-        // Keep the original failure and the last confirmed profile.
-      }
+      await _discardUnused(copy);
       rethrow;
+    }
+  }
+
+  // Only for a fresh scratch tree that no child has ever opened.
+  Future<void> _discardUnused(Directory copy) async {
+    try {
+      await copy.delete(recursive: true);
+    } on FileSystemException {
+      // Keep the original failure and the last confirmed profile.
     }
   }
 }
@@ -405,16 +410,24 @@ class BundleSupervisor {
               }
             }
             state['active'] = base.signature;
-            state['trial'] = candidate.signature;
-            await _save(state);
           }
-          // Snapshotting a large profile can take time. Check the sealed
-          // files again after copying and before starting the child.
-          if (approved ||
-              store == null ||
-              await _usable(candidate, inventoryOnly: true)) {
-            child = await _launch(candidate, withData(data));
+          // A failed read or journal write before launch must not consume a
+          // trial or accumulate copies of the user's private profile.
+          var ready = approved;
+          if (!approved) {
+            try {
+              // A slow snapshot can outlive the initial inventory check.
+              if (store == null ||
+                  await _usable(candidate, inventoryOnly: true)) {
+                state['trial'] = candidate.signature;
+                await _save(state);
+                ready = true;
+              }
+            } finally {
+              if (!ready && store != null) await store._discardUnused(data!);
+            }
           }
+          if (ready) child = await _launch(candidate, withData(data));
         }
         if (child != null) {
           final early = await child.exitCode
@@ -556,8 +569,12 @@ class BundleSupervisor {
       return true;
     } on FormatException {
       return false;
-    } on FileSystemException {
+    } on PathNotFoundException {
       return false;
+    } on FileSystemException {
+      // A locked file or unavailable drive says nothing about the health of
+      // the release. Keep its exact selection and profile for a later retry.
+      throw const RecoveryRequired('Could not read installation. Retry later');
     }
   }
 

@@ -331,7 +331,13 @@ Set `profileReserveBytes` to leave extra space for schema changes. Hosts
 using `MigrationProfiles` directly can pass `freeBytes: availableBytes`
 and `reserveBytes`. If the filesystem cannot supply a copy, the launcher
 reopens the verified base without recording a failed trial and retries
-the copy on a later launch.
+the copy on a later launch. A transient filesystem exception while
+checking an installation raises `RecoveryRequired` without marking that
+build unhealthy. Close conflicting file handles and retry. A missing file
+or an invalid signed inventory still triggers normal recovery. If the
+trial journal cannot be committed, the launcher tries to remove only the
+new copy that no child has opened.
+
 Create its original subdirectory with the quiescent pre-upgrade data. The
 child must use UPDATE_PROFILE for every migrated store and call reportHealthy()
 after restoring state. The launcher copies files into a fresh profile and

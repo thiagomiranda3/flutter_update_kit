@@ -119,6 +119,32 @@ Future<void> main(List<String> args) async {
     throw StateError('Missing first migration');
   }
   await saved.writeAsString('saved-v2', flush: true);
+  final beforeFailure = await journal.readAsString();
+  final unavailable = BundleSupervisor(
+    app: 'probe',
+    entry: entry,
+    journal: journal,
+    key: await key.extractPublicKey(),
+    profiles: profiles,
+    platformCheck: (slot) async {
+      if (slot.signature == candidate.signature) {
+        throw const FileSystemException('Temporarily locked');
+      }
+      return true;
+    },
+  );
+  try {
+    await unavailable.run(base, candidate);
+    throw StateError('Read failure replaced a confirmed profile');
+  } on RecoveryRequired {
+    if (await journal.readAsString() != beforeFailure ||
+        await saved.readAsString() != 'saved-v2') {
+      throw StateError('Read failure changed the selection');
+    }
+  }
+  stdout.writeln(
+    'Preserved the confirmed installation across a transient read failure',
+  );
   final third = await seal(first, '1.0.2');
   final newest = await manager.run(
     candidate,
