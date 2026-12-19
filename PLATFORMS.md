@@ -311,9 +311,11 @@ product metadata fails the check, even when the version looks current. The nativ
 [StoreKit sheet](https://developer.apple.com/documentation/storekit/skstoreproductviewcontroller)
 for up to 30 seconds. An explicit load failure can open the App Store URL
 while the original controller, window and scene are still active. Timing out reports an error.
-Scene deactivation or disposal cancels a pending presentation and returns
-false. A late reply cannot present the sheet or open an external link.
-Once presented, the sheet remains under user control.
+Scene deactivation or disposal during loading cancels the request and
+returns false. A late load callback cannot present the sheet or open a link.
+After handoff, UIKit has a separate 30 seconds to acknowledge presentation
+or opening the URL. A timeout means the outcome is uncertain. Recheck on
+the next user action. A visible sheet remains under user control.
 
 Verify with a listed app in the intended storefront on an iPhone. Test
 the current release, an older release, dismissing the sheet, offline
@@ -330,8 +332,9 @@ or an empty result. It never requests an installation or opens a store.
 
 Both devices render a signed translation, confirm it, then render another
 trial and reopen the client offline without confirming. The original
-translation must return. This tests a client restart inside one app
-process. Test real installation and device interruptions separately with
+translation must return. The app then renders a third revision, rejects
+it during a health check, and restores the confirmed text on screen while
+offline. This tests a client restart inside one app process. Test real installation and device interruptions separately with
 eligible store accounts and physical devices.
 
 ## Data overlays on mobile

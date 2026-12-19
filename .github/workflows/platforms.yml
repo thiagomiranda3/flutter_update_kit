@@ -83,7 +83,7 @@ jobs:
       - name: Verify StoreKit presentation ownership
         if: matrix.platform == 'ios'
         run: |
-          xcrun swiftc ios/flutter_update_kit/Sources/flutter_update_kit/StorePresentationOrigin.swift test/store_origin.swift -o "$RUNNER_TEMP/store-origin"
+          xcrun swiftc ios/flutter_update_kit/Sources/flutter_update_kit/StorePresentation*.swift test/store_origin.swift -o "$RUNNER_TEMP/store-origin"
           "$RUNNER_TEMP/store-origin"
       - name: Verify Play request ownership across activity changes
         if: matrix.platform == 'apk'

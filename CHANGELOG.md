@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Bound both StoreKit loading and UIKit presentation, resolve the pending
+  request on engine detach and ignore duplicate or late completions.
+
 * Present and confirm a verified module or data overlay under one lock
   with `activateModule` and `activateAssets`. Restore host state if a live
   presentation or confirmation fails.
