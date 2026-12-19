@@ -1,0 +1,205 @@
+// Signed payload, planner, key migration and private distribution contracts.
+import 'dart:convert';
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/overlay.dart';
+import 'package:flutter_update_kit/pack.dart';
+import 'package:flutter_update_kit/screens.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  late Directory root, base, next;
+  late SimpleKeyPair signer;
+  late String public;
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp();
+    addTearDown(() => root.delete(recursive: true));
+    base = await root.createTemp();
+    next = await root.createTemp();
+    signer = await Ed25519().newKeyPair();
+    public = base64Encode((await signer.extractPublicKey()).bytes);
+  });
+
+  UpdateKit host({
+    bool overlay = false,
+    String version = '1.0.0',
+    String? primary,
+    required http.Client client,
+    bool github = false,
+  }) {
+    final kit = UpdateKit(
+      app: 'test',
+      channel: 'stable',
+      target: 'linux-x64',
+      current: version,
+      abi: 'v1',
+      storage: root,
+      publicKey: primary ?? public,
+      additionalPublicKeys: primary == null ? [] : [public],
+      overlays: overlay,
+      client: client,
+      github: github
+          ? GitHubReleases(
+              owner: 'org',
+              repository: 'test',
+              manifest: 'update.json',
+            )
+          : null,
+      feed: github ? null : Uri.https('example.org', '/update.json'),
+      accessToken: () async => 'short-lived',
+    );
+    addTearDown(kit.dispose);
+    return kit;
+  }
+
+  Future<String> sign(File module) async => Release(
+    app: 'test',
+    channel: 'stable',
+    target: 'linux-x64',
+    version: '2.0.0',
+    baseline: '1.0.0',
+    mandatory: true,
+    abi: 'v1',
+    module: await Artifact.fromFile(module),
+  ).sign(signer);
+
+  test('asset update respects baseline, key overlap, host allowlist and mandatory flag', () async {
+    const asset = 'assets/theme.json';
+    const allowed = {asset};
+    await Directory('${next.path}/assets').create();
+    await File('${next.path}/$asset').writeAsString('{"mode":"green"}');
+    final result = await plan(base, next, assets: allowed);
+    expect(result.delivery, Delivery.overlay);
+    final file = (await pack(result, next, await root.createTemp()))!;
+    final manifest = await sign(file);
+    final client = MockClient((r) async {
+      expect(r.followRedirects, isFalse);
+      expect(r.headers['Authorization'], 'Bearer short-lived');
+      return r.url.path.endsWith('json')
+          ? http.Response(manifest, 200)
+          : http.Response.bytes(await file.readAsBytes(), 200);
+    });
+    final old = await Ed25519().newKeyPair();
+    final kit = host(
+      client: client,
+      overlay: true,
+      primary: base64Encode((await old.extractPublicKey()).bytes),
+    );
+    expect(
+      await host(client: client, overlay: true, version: '1.0.1').check(),
+      isNull,
+    );
+    expect(await host(client: client).check(), isNull);
+    await kit.skip('2.0.0');
+    final update = (await kit.check())!;
+    expect(update.release.mandatory, isTrue);
+    await kit.download(update);
+    final assets = (await kit.bootAssets(allowed: allowed))!;
+    expect(await assets.value.loadString(asset), '{"mode":"green"}');
+    await kit.confirm();
+    expect(await kit.bootAssets(allowed: {}), isNull);
+    await File('${next.path}/unknown').writeAsString('native');
+    expect((await plan(base, next, assets: allowed)).delivery, Delivery.native);
+    expect((await plan(next, base, assets: allowed)).delivery, Delivery.native);
+    expect((await plan(next, next)).delivery, Delivery.unchanged);
+  });
+
+  test(
+    'private GitHub assets use numeric IDs and drop auth on CDN redirect',
+    () async {
+      await File('${next.path}/screen.dart').writeAsString(
+        'String main() => \'{"title":"News","items":[{"type":"button","action":"ok","text":"OK"}]}\';',
+      );
+      final result = await plan(base, next, entry: 'screen.dart');
+      expect(result.delivery, Delivery.logic);
+      final file = (await pack(result, next, await root.createTemp()))!;
+      final manifest = await sign(file);
+      final client = MockClient((r) async {
+        if (r.url.host == 'release-assets.githubusercontent.com') {
+          expect(r.headers['Authorization'], isNull);
+          return http.Response.bytes(await file.readAsBytes(), 200);
+        }
+        expect(r.url.host, 'api.github.com');
+        expect(r.headers['Authorization'], 'Bearer short-lived');
+        if (r.url.path.endsWith('/releases')) {
+          return http.Response(
+            jsonEncode([
+              {
+                'draft': false,
+                'prerelease': false,
+                'tag_name': 'v2.0.0',
+                'assets': [
+                  {'name': 'update.json', 'id': 9, 'state': 'uploaded'},
+                  {'name': 'main.evc', 'id': 10, 'state': 'uploaded'},
+                ],
+              },
+            ]),
+            200,
+          );
+        }
+        if (r.url.path.endsWith('/9')) return http.Response(manifest, 200);
+        expect(r.url.path, endsWith('/10'));
+        return http.Response(
+          '',
+          302,
+          headers: {
+            'location': 'https://release-assets.githubusercontent.com/release',
+          },
+        );
+      });
+      final kit = host(client: client, github: true);
+      await kit.download((await kit.check())!);
+      final screen = await kit.bootScreen(actions: {'ok': () {}});
+      expect(screen?.value.title, 'News');
+      await kit.confirm();
+      expect(await kit.bootScreen(actions: {}), isNull);
+    },
+  );
+
+  testWidgets('screen actions use only callbacks provided by the host', (
+    tester,
+  ) async {
+    var count = 0;
+    final screen = ModuleScreen.parse(
+      {
+        'title': 'News',
+        'items': [
+          {'type': 'button', 'text': 'OK', 'action': 'ok'},
+        ],
+      },
+      {'ok': () => count++},
+    );
+    await tester.pumpWidget(MaterialApp(home: screen));
+    await tester.tap(find.text('OK'));
+    expect(count, 1);
+  });
+
+  test('installer extensions match the target system', () {
+    for (final ext in ['deb', 'rpm', 'msix']) {
+      final artifact = Artifact('app.$ext', 8, '0' * 64);
+      Release(
+        app: 'app',
+        channel: 'stable',
+        target: ext == 'msix' ? 'windows-x64' : 'linux-x64',
+        version: '1.0.0',
+        installer: artifact,
+      );
+      expect(
+        () => Release(
+          app: 'app',
+          channel: 'stable',
+          target: 'macos-arm64',
+          version: '1.0.0',
+          installer: artifact,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
+}

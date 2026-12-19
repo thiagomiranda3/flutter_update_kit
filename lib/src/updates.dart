@@ -35,6 +35,9 @@ class UpdateKit {
   final GitHubReleases? github;
   final Directory _root;
   final SimplePublicKey _key;
+  final List<SimplePublicKey> _additional;
+  final bool overlays;
+  final Future<String> Function()? accessToken;
   final http.Client _client;
   final bool _ownsClient;
   final int? cohort;
@@ -58,6 +61,9 @@ class UpdateKit {
     this.github,
     required Directory storage,
     required String publicKey,
+    List<String> additionalPublicKeys = const [],
+    this.overlays = false,
+    this.accessToken,
     this.cohort,
     this.retries = 2,
     this.timeout = const Duration(seconds: 30),
@@ -70,13 +76,25 @@ class UpdateKit {
          base64Decode(publicKey),
          type: KeyPairType.ed25519,
        ),
+       _additional = [
+         for (final k in additionalPublicKeys)
+           SimplePublicKey(base64Decode(k), type: KeyPairType.ed25519),
+       ],
        _root = Directory(
          p.join(
            storage.path,
            sha256
                .convert(
                  utf8.encode(
-                   jsonEncode([app, channel, target, current, abi, publicKey]),
+                   jsonEncode([
+                     app,
+                     channel,
+                     target,
+                     current,
+                     abi,
+                     publicKey,
+                     if (overlays) "overlay",
+                   ]),
                  ),
                )
                .toString(),
@@ -87,6 +105,8 @@ class UpdateKit {
     _version(current);
     _require(
       _key.bytes.length == 32 &&
+          _additional.length <= 4 &&
+          _additional.every((k) => k.bytes.length == 32) &&
           retries >= 0 &&
           retries <= 5 &&
           (cohort == null || (cohort! >= 0 && cohort! < 100)) &&
@@ -255,8 +275,24 @@ class UpdateKit {
     );
   });
 
+  Future<Release> _authenticate(String envelope) async {
+    for (final key in _additional) {
+      try {
+        return await Release.verify(envelope, key);
+      } on FormatException {
+        continue;
+      }
+    }
+    return Release.verify(envelope, _key);
+  }
+
+  bool _compatible(Release r) =>
+      r.abi == abi &&
+      (r.baseline == null || r.baseline == current) &&
+      r.module!.name.endsWith(overlays ? '.overlay' : '.evc');
+
   Future<Release> _verify(String envelope) async {
-    final release = await Release.verify(envelope, _key);
+    final release = await _authenticate(envelope);
     _require(
       release.app == app &&
           release.channel == channel &&
@@ -290,7 +326,7 @@ class UpdateKit {
 
   UpdateKind? _select(Release release, Map<String, String> state) {
     if (release.module != null &&
-        release.abi == abi &&
+        _compatible(release) &&
         _id(release) != state['rejected']) {
       return UpdateKind.module;
     }
@@ -306,8 +342,11 @@ class UpdateKit {
       _emit(Phase.current);
       return null;
     }
-    final envelope = await _readRemote(source.url, _manifestLimit);
-    final release = await Release.verify(envelope, _key);
+    final envelope = await _readRemote(
+      source.assets[github?.manifest] ?? source.url,
+      _manifestLimit,
+    );
+    final release = await _authenticate(envelope);
     _require(
       (source.version == null || release.version == source.version) &&
           release.app == app &&
@@ -320,12 +359,18 @@ class UpdateKit {
     if (_version(release.version) <= _version(state['floor'] ?? current) ||
         _version(release.version) < _version(state['staged'] ?? current) ||
         await installationCohort() >= release.rollout ||
-        (!manual && state['skip'] == release.version) ||
+        (!release.mandatory && !manual && state['skip'] == release.version) ||
         kind == null) {
       _emit(Phase.current);
       return null;
     }
-    final update = Update._(release, kind, envelope, source.url.resolve("."));
+    final update = Update._(
+      release,
+      kind,
+      envelope,
+      source.url.resolve("."),
+      source.assets,
+    );
     _emit(Phase.available, version: release.version, update: update);
     return update;
   });
@@ -350,7 +395,39 @@ class UpdateKit {
       final range = offset == null ? null : '$offset-${offset + limit - 1}';
       if (offset != null) request.headers['Range'] = 'bytes=$range';
       if (ifRange != null) request.headers['If-Range'] = ifRange;
-      final response = await _client.send(request).timeout(timeout);
+      final token = accessToken;
+      if (token != null) {
+        _require(url.origin == feed.origin, 'Invalid authentication scope');
+        request.followRedirects = false;
+        final value = await token().timeout(timeout);
+        _require(
+          value.isNotEmpty && !value.contains(RegExp(r'\s')),
+          'Invalid access token',
+        );
+        request.headers['Authorization'] = 'Bearer $value';
+        if (github != null && url != feed) {
+          request.headers['Accept'] = 'application/octet-stream';
+        }
+      }
+      var response = await _client.send(request).timeout(timeout);
+      if (token != null && github != null && response.statusCode == 302) {
+        await response.stream.listen(null).cancel();
+        final location = Uri.parse(response.headers['location'] ?? '');
+        _require(
+          location.scheme == 'https' &&
+              location.userInfo.isEmpty &&
+              location.host.endsWith('.githubusercontent.com'),
+          'Invalid GitHub redirect',
+        );
+        final asset = http.AbortableRequest(
+          'GET',
+          location,
+          abortTrigger: abort.future,
+        )..followRedirects = false;
+        if (offset != null) asset.headers['Range'] = 'bytes=$range';
+        if (ifRange != null) asset.headers['If-Range'] = ifRange;
+        response = await _client.send(asset).timeout(timeout);
+      }
       final code = response.statusCode;
       if (code == 408 ||
           code == 502 ||
@@ -498,13 +575,13 @@ class UpdateKit {
         release = await _cached(id);
         final asset = release.module!;
         _require(
-          release.abi == abi &&
+          _compatible(release) &&
               (!trial ||
                   _version(release.version) >
                       _version(state['floor'] ?? current)),
           'Invalid cached module',
         );
-        final file = _file('$id.evc');
+        final file = _file('$id${p.extension(asset.name)}');
         _require(await file.length() == asset.size, 'Invalid module length');
         final bytes = await file.readAsBytes();
         _require(
@@ -541,7 +618,7 @@ class UpdateKit {
     }
     final release = accept ? await _cached(id) : null;
     if (release != null) {
-      _require(release.module != null && release.abi == abi, 'Changed trial');
+      _require(release.module != null && _compatible(release), 'Changed trial');
       if (state.containsKey('active')) state['previous'] = state['active']!;
       state['active'] = id;
       state['floor'] = release.version;

@@ -1,0 +1,6 @@
+{
+  "app": "example", "target": "linux-x64", "channel": "beta",
+  "version": "1.0.1-beta.1", "baseline": "1.0.0", "abi": "view-1",
+  "base": "example/base", "next": "example/next",
+  "entry": "view.dart", "out": "build/delivery"
+}

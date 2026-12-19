@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/pack.dart';
+import 'package:flutter_update_kit/supervisor.dart';
+import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
   if (args.length == 1 && args.first == 'keygen') {
@@ -17,15 +20,106 @@ Future<void> main(List<String> args) async {
     stdout.writeln(base64Encode(await pair.extractPrivateKeyBytes()));
     return;
   }
-  if (args.length != 2 || args.first != 'sign') {
+  if (args.length == 4 && args.first == 'publish') {
+    final manifest = File(args[1]).absolute;
+    final key = SimplePublicKey(
+      base64Decode(args[2]),
+      type: KeyPairType.ed25519,
+    );
+    final release = await Release.verify(await manifest.readAsString(), key);
+    final repository = args[3];
+    if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$')
+        .hasMatch(repository)) {
+      throw ArgumentError('Expected owner/repository');
+    }
+    final assets = [manifest.path];
+    for (final artifact in [release.module, release.installer].nonNulls) {
+      final file = File(p.join(manifest.parent.path, artifact.name));
+      if (await FileSystemEntity.type(file.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          (await Artifact.fromFile(file)).digest != artifact.digest) {
+        throw const FormatException('Cannot publish damaged asset');
+      }
+      assets.add(file.path);
+    }
+    final version = 'v${release.version}';
+    final result = await Process.run('gh', [
+      'release',
+      'create',
+      version,
+      '--verify-tag',
+      '--draft',
+      '--repo',
+      repository,
+      '--title',
+      version,
+      '--notes',
+      release.notes,
+      ...assets,
+    ]);
+    if (result.exitCode != 0) {
+      throw StateError('GitHub draft failed: ${result.stderr}');
+    }
+    stdout.write(result.stdout);
+    return;
+  }
+  if (args.length == 5 && args.first == 'seal') {
+    final seed = await stdin.transform(utf8.decoder).join();
+    final key = await Ed25519().newKeyPairFromSeed(base64Decode(seed.trim()));
+    stdout.writeln(
+      await signBundle(Directory(args[1]), args[2], args[3], args[4], key),
+    );
+    return;
+  }
+  if (args.length != 2 || !['sign', 'plan', 'pack'].contains(args.first)) {
     stderr.writeln(
-      'update_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit publish out/update.json publicKey owner/repo\nupdate_kit plan|pack config.json\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;
   }
   final config =
       jsonDecode(await File(args.last).readAsString()) as Map<String, dynamic>;
+  Directory? output;
+  if (args.first != 'sign') {
+    final next = Directory(config['next']);
+    final result = await plan(
+      Directory(config['base']),
+      next,
+      entry: config['entry'],
+      assets: Set<String>.from(config['assets'] ?? const []),
+    );
+    final report = jsonEncode({
+      'delivery': result.delivery.name,
+      'changes': result.changes,
+    });
+    if (args.first == 'plan') {
+      stdout.writeln(report);
+      return;
+    }
+    stderr.writeln(report);
+    if (result.delivery == Delivery.unchanged) return;
+    if (config['module'] != null) {
+      throw ArgumentError('pack selects the module');
+    }
+    output = Directory(config['out']);
+    if (await output.exists()) {
+      throw ArgumentError('Use a fresh output directory');
+    }
+    final file = await pack(result, next, output);
+    if (file != null) {
+      if (config['baseline'] == null) {
+        throw ArgumentError('Expected bundled baseline version');
+      }
+      config['module'] = file.path;
+    }
+    if (config['installer'] case final String path) {
+      config['installer'] = (await File(
+        path,
+      ).copy(p.join(output.path, p.basename(path)))).path;
+      config['differential'] = true;
+    }
+  }
   Future<Artifact?> asset(String field) async {
     final path = config[field] as String?;
     return path == null
@@ -45,11 +139,19 @@ Future<void> main(List<String> args) async {
     rollout: config['rollout'] ?? 100,
     notes: config['notes'] ?? '',
     abi: config['abi'],
+    mandatory: config['mandatory'] ?? false,
+    baseline: config['baseline'],
     module: await asset('module'),
     installer: await asset('installer'),
     sparkle: config['sparkle'] ?? false,
   );
   final secret = await stdin.transform(utf8.decoder).join();
   final key = await Ed25519().newKeyPairFromSeed(base64Decode(secret.trim()));
-  stdout.writeln(await release.sign(key));
+  final envelope = await release.sign(key);
+  if (output == null) {
+    stdout.writeln(envelope);
+  } else {
+    await File(p.join(output.path, 'update.json'))
+        .writeAsString(envelope, flush: true);
+  }
 }

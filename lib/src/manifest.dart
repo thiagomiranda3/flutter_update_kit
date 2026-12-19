@@ -91,7 +91,8 @@ class Artifact {
 class Release {
   final String app, channel, target, version, notes;
   final int rollout;
-  final String? abi;
+  final String? abi, baseline;
+  final bool mandatory;
   final Artifact? module, installer;
   final bool sparkle;
 
@@ -103,10 +104,19 @@ class Release {
     this.notes = '',
     this.rollout = 100,
     this.abi,
+    this.baseline,
+    this.mandatory = false,
     this.module,
     this.installer,
     this.sparkle = false,
   }) {
+    if (baseline != null) {
+      _require(_version(baseline!) < _version(version), "Invalid baseline");
+    }
+    _require(
+      !mandatory || rollout == 100,
+      "Mandatory updates require full rollout",
+    );
     final parsed = _version(version);
     _require(
       app.isNotEmpty &&
@@ -123,15 +133,21 @@ class Release {
         module!.size <= _moduleLimit &&
             abi != null &&
             abi!.isNotEmpty &&
-            module!.name.endsWith('.evc'),
+            (module!.name.endsWith('.evc') ||
+                (baseline != null && module!.name.endsWith('.overlay'))),
         'Invalid module',
       );
     }
     if (installer != null) {
       _require(
-        (target.startsWith('windows-') && installer!.name.endsWith('.exe')) ||
+        (target.startsWith('windows-') &&
+                ['.exe', '.msix'].contains(p.extension(installer!.name))) ||
             (target.startsWith('linux-') &&
-                installer!.name.endsWith('.AppImage')),
+                [
+                  '.AppImage',
+                  '.deb',
+                  '.rpm',
+                ].contains(p.extension(installer!.name))),
         'Unsupported installer',
       );
     }
@@ -148,6 +164,8 @@ class Release {
         'notes': notes,
         'rollout': rollout,
         'abi': abi,
+        'baseline': baseline,
+        'mandatory': mandatory,
         'module': module,
         'installer': installer,
         'sparkle': sparkle,
@@ -189,6 +207,8 @@ class Release {
       notes: fields['notes'],
       rollout: fields['rollout'],
       abi: fields['abi'],
+      baseline: fields['baseline'],
+      mandatory: fields['mandatory'] ?? false,
       module: read('module'),
       installer: read('installer'),
       sparkle: fields['sparkle'],
@@ -201,7 +221,14 @@ class Update {
   final UpdateKind kind;
   final String _envelope;
   final Uri _directory;
-  Update._(this.release, this.kind, this._envelope, this._directory);
+  final Map<String, Uri> _assets;
+  Update._(
+    this.release,
+    this.kind,
+    this._envelope,
+    this._directory,
+    this._assets,
+  );
   Artifact? get artifact =>
       kind == UpdateKind.module ? release.module : release.installer;
 }

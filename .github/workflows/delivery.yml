@@ -1,0 +1,41 @@
+name: Package example update
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a GitHub draft for the existing example tag
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: update-publisher
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        with:
+          sdk: '3.14.0'
+      - run: dart pub global activate fvm 4.3.2
+      - run: dart pub global run fvm:main install
+      - run: dart pub global run fvm:main flutter pub get
+      - run: dart pub global run fvm:main dart run bin/update_kit.dart plan example/pack.json
+      - name: Sign the selected package
+        env:
+          SIGNING_SEED: ${{ secrets.UPDATE_SIGNING_SEED }}
+        run: |
+          set -eo pipefail
+          test -n "$SIGNING_SEED"
+          printf '%s' "$SIGNING_SEED" | env -u SIGNING_SEED dart pub global run fvm:main dart run bin/update_kit.dart pack example/pack.json
+      - name: Verify and create draft
+        if: inputs.draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: dart pub global run fvm:main dart run bin/update_kit.dart publish build/delivery/update.json "$PUBLIC_KEY" "$GITHUB_REPOSITORY"

@@ -35,7 +35,22 @@ extension DesktopInstallation on UpdateKit {
       throw StateError('Installer changed while preparing to quit');
     }
     _emit(Phase.installing, version: staged.release.version);
-    if (Platform.isWindows && target.startsWith('windows-')) {
+    final extension = p.extension(staged.file.path);
+    if (Platform.isWindows &&
+        target.startsWith('windows-') &&
+        extension == '.msix') {
+      final windows = Platform.environment['SystemRoot'];
+      if (windows == null) throw UnsupportedError('Missing Windows desktop');
+      await Process.start(p.join(windows, 'explorer.exe'), [
+        staged.file.absolute.path,
+      ], mode: ProcessStartMode.detached);
+    } else if (Platform.isLinux &&
+        target.startsWith('linux-') &&
+        ['.deb', '.rpm'].contains(extension)) {
+      await Process.start('/usr/bin/xdg-open', [
+        staged.file.absolute.path,
+      ], mode: ProcessStartMode.detached);
+    } else if (Platform.isWindows && target.startsWith('windows-')) {
       await Process.start(staged.file.absolute.path, switch (windowsInstaller) {
         WindowsInstaller.interactive => const <String>[],
         WindowsInstaller.inno => [

@@ -138,3 +138,92 @@ Use Developer ID and notarization for distribution. Follow [Sparkle publishing](
 ## Verification
 
 Run `fvm flutter analyze`, `fvm dart format --output=none --set-exit-if-changed lib bin test` and `fvm flutter test`. Tests use ephemeral keys, isolated storage and a mock HTTPS client. They never replace the running installation. Windows CI builds and runs small per-user Inno Setup and NSIS fixtures. Linux CI replaces a disposable executable at the AppImage path. These tests do not install the real host application. Verify platform signing and installer permissions on distribution builds before rollout.
+
+## Baseline packaging
+
+Export two clean immutable source trees. The first must be the sources bundled
+with the installed native version. Include every build input, including native
+sources and the dependency lockfile. Use a separate feed per ABI. The planner
+compares content hashes and executable bits. It rejects symlinks. New or
+modified allowlisted assets become a cumulative overlay. Only an explicitly
+declared self-contained Dart entry can become logic bytecode. Deletions, mixed
+changes, other Dart files, engine and plugin changes require a native build.
+Changing the release version in these inputs also selects native delivery.
+
+```sh
+fvm dart run bin/update_kit.dart plan example/pack.json
+fvm dart run bin/update_kit.dart pack example/pack.json < ../private.key
+fvm dart run bin/update_kit.dart publish build/delivery/update.json "$PUBLIC_KEY" OWNER/REPO
+```
+
+Use a fresh output directory per run. The last command verifies the signed
+manifest and assets and creates a **draft** using gh and an existing vVERSION
+tag. The example workflow is manually dispatched on main. Configure a protected
+update-publisher environment with UPDATE_SIGNING_SEED and UPDATE_PUBLIC_KEY.
+Adapt the example paths, repository and tag in the host project. Never give a
+pull request signing credentials. For installers supply an installer path.
+Pack copies the file and signs its differential block map. For Sparkle set
+sparkle to true and distribute the appcast separately. On a distribution Mac
+run the following against two notarized bundles. The command requires a
+generated delta and checks the reconstructed files and signatures.
+
+```sh
+python3 tool/pack_macos.py SDK_BIN KEY OLD.app NEW.app NEW_DIRECTORY https://host/releases/
+```
+
+## Data and screens
+
+* Set `assets` to an explicit list such as ["assets/theme.json"] in the pack
+  configuration. Enable `overlays: true` on a **separate** UpdateKit instance.
+  Call `bootAssets(allowed: keys, validate: ...)` from overlay.dart, validate
+  theme data before confirmation and wrap the feature in DefaultAssetBundle.
+  Use its bundle for images and loadString. Use registerFont to obtain a new
+  family for a signed font. Fonts registered in the engine live until exit.
+  Rebuild the host theme from the validated fields. Root bundle lookups and
+  existing font families remain unchanged.
+* Use `bootScreen(actions: ...)` from screens.dart with a logic module that
+  returns JSON like example/next/view.dart. The interpreter runs in a worker
+  with a timeout. The host constructs up to 64 text and button controls, with
+  callbacks supplied by the host. Swap the returned widget below the existing
+  state providers and confirm only after the new screen passes health checks.
+  Flutter State inside a replaced subtree can be lost. An isolate shares
+  process memory limits. Arbitrary Flutter widgets in bootDart still run on
+  the UI isolate. Keep ABI strings tied to actual locked compiler versions.
+* To run the demo in a fresh copy of example, use
+  `fvm flutter create --platforms=macos,linux,windows .` and
+  `fvm flutter run -d macos` with the path dependency pointing to the kit.
+
+## Whole application recovery
+
+Use supervisor.dart in a separate per-user launcher. Provision two immutable
+directories and put the journal outside them. Sign each tree on its target OS
+after native signing with
+`update_kit seal ROOT APP VERSION RELATIVE_EXECUTABLE < ../private.key`.
+Distribute the resulting signatures separately. Pin the public key, app,
+entry point and baseline inside the trusted launcher. Call
+`BundleSupervisor.run(base, candidate)` on every launch and call
+`reportHealthy()` from the app after state restoration and the first healthy
+frame. The parent must own the direct child and its stdout. A missing health
+signal, invalid candidate, premature exit or interrupted trial selects the
+verified previous install. The journal records rejected signatures. Retain
+the active slot as the base for the next upgrade. See tool/rollback_probe.dart
+for a disposable harness. This is a separate deployment topology from in-place
+Sparkle, EXE and package-manager installs. It restores binaries and assets.
+Design data migrations for backward compatibility or take separate snapshots.
+
+## Deployment policy
+
+* A signed mandatory release requires 100% rollout and overrides version skips.
+  The host decides how to restrict its UI until installation. OS consent and
+  exit vetoes still apply. MSIX, DEB and RPM open the system handler. Their
+  installation, privileges and restart behavior are controlled by the OS.
+* Supply a short-lived read-only credential callback via accessToken for a
+  private GitHub release or same-origin HTTPS feed. Private custom feeds must
+  serve files directly. GitHub CDN redirects are followed without credentials.
+  Never ship a permanent repository token in a client.
+* For rotation ship an additionalPublicKeys list in a trusted host, then switch
+  the offline signer, then retire the old key in a subsequent host build.
+  Changing the primary key starts a fresh cache. Never accept keys from a feed.
+* Attach UpdateDiagnostics from diagnostics.dart to collect a bounded local
+  history of phases, byte counters, versions and error types via snapshot().
+  Call close() at shutdown. No raw error strings, URLs or tokens are retained.

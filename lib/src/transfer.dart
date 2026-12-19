@@ -84,7 +84,10 @@ extension _Transfer on UpdateKit {
     File? seed,
   ) async {
     final asset = update.artifact!;
-    final url = update._directory.resolve(asset.name);
+    final url = update._assets.isEmpty
+        ? update._directory.resolve(asset.name)
+        : (update._assets[asset.name] ??
+              (throw const FormatException('Missing private asset')));
     final partial = _file('$id.part');
     final marker = _file('$id.validator');
     final clock = Stopwatch()..start();
