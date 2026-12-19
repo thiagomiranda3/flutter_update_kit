@@ -271,6 +271,39 @@ class Release {
     );
   }
 
+  /// Adds versions to the permanent withdrawal list for this policy.
+  /// Withdrawing the offered version stops rollout and clears deadlines.
+  /// Existing withdrawals are retained even when only one version is added.
+  Release withRevocations({
+    required Set<String> versions,
+    required int nextSequence,
+  }) {
+    _require(
+      nextSequence > sequence && versions.difference(revoked).isNotEmpty,
+      'Expected a newer sequence and at least one new withdrawal',
+    );
+    final blocked = {...revoked, ...versions};
+    final paused = blocked.contains(version);
+    return Release(
+      app: app,
+      channel: channel,
+      target: target,
+      version: version,
+      notes: notes,
+      abi: abi,
+      baseline: baseline,
+      module: module,
+      installer: installer,
+      aot: aot,
+      sparkle: sparkle,
+      sequence: nextSequence,
+      rollout: paused ? 0 : rollout,
+      mandatory: !paused && mandatory,
+      mandatoryAfter: paused ? null : mandatoryAfter,
+      revoked: blocked,
+    );
+  }
+
   /// Retains the artifacts while publishing to a different release channel.
   Release promote({
     required String toChannel,

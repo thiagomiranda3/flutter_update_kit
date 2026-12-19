@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Sign cumulative withdrawals with `withdraw` and inspect local policy
+  with `revokedVersions()`. Preserve healthy modules and policy copies
+  across transient storage errors before decoder entry.
+
 * Add an offline `publish --dry-run` report. Verify the manifest and all
   staged files even when the example workflow has draft creation disabled.
 

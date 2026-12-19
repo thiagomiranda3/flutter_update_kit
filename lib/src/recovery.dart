@@ -16,6 +16,12 @@ typedef RecoveryStatus = ({
 
 /// Explicit offline recovery for data overlays, Dart modules and installers.
 extension UpdateRecovery on UpdateKit {
+  /// Versions blocked by the latest authenticated policy on this device.
+  /// Reads only local state. Refresh with [UpdateKit.check] first to learn
+  /// remote withdrawals. External launchers own their separate journals.
+  Future<Set<String>> revokedVersions() =>
+      _run(() async => (await _policy())?.revoked ?? const <String>{});
+
   /// Reads signed local selections. Does not consume a trial or access the network.
   Future<RecoveryStatus> recoveryStatus() => _run(() async {
     final state = await _read();

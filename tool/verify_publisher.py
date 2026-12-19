@@ -1,4 +1,5 @@
 """Run the offline release CLI with temporary, independent signing identities."""
+import base64
 import json
 from pathlib import Path
 import subprocess
@@ -84,6 +85,26 @@ def verify(root):
             run("publish", link, public, "example/fixture", "--dry-run", success=False)
             (output / "code.aot").write_bytes(b"changed")
             run(*preview, success=False)
+            policy = root / "withdrawal.json"
+            request = dict(app="demo", channel="stable", target="linux-x64", version="1.1.0",
+                           sequence=8, versions=["1.1.0"])
+            withdraw = ["withdraw", manifest, public, policy]
+            for change in [dict(sequence=7), dict(versions=[]), dict(channel="beta"),
+                           dict(target="windows-x64"), dict(app="other"), dict(version="1.0.0")]:
+                policy.write_text(json.dumps({**request, **change}))
+                run(*withdraw, data=feed, success=False)
+            policy.write_text(json.dumps(request))
+            run(*withdraw, data=runner, success=False)
+            signed = run(*withdraw, data=feed).stdout
+            decoded = json.loads(base64.b64decode(json.loads(signed)["data"]))
+            check(decoded["revoked"] == ["1.1.0"] and decoded["rollout"] == 0,
+                  "Withdrawal did not pause the affected offer")
+            withdrawn = root / "withdrawn.json"
+            withdrawn.write_bytes(signed)
+            policy.write_text(json.dumps({**request, "sequence": 9, "versions": ["1.0.1"]}))
+            revised = run("withdraw", withdrawn, public, policy, data=feed).stdout
+            cumulative = json.loads(base64.b64decode(json.loads(revised)["data"]))
+            check(cumulative["revoked"] == ["1.0.1", "1.1.0"], "Lost previous withdrawal")
             run("verify", manifest, public, success=False)
         check(set(files) == expected, f"Unexpected {case} artifacts")
         output.rename(root / case)

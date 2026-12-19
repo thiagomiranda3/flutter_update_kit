@@ -175,6 +175,43 @@ controls mandatory UI and exit vetoes. Ship a new primary key and local
 revokedPublicKeys in a trusted app update when retiring a key. Changing the
 primary key changes the cache identity. Plan rotation before retiring signers.
 
+### Withdraw a release using a signed policy
+
+Start with the latest authenticated manifest for the app, target and
+channel. Save a request such as this one in `withdraw.json`.
+
+```json
+{
+  "app": "demo", "channel": "stable", "target": "linux-x64",
+  "version": "1.2.0", "sequence": 43, "versions": ["1.1.0", "1.2.0"]
+}
+```
+
+```sh
+fvm dart run bin/update_kit.dart withdraw update.json "$PUBLIC_KEY" withdraw.json < ../private.key > withdrawn.json
+```
+
+The `version` field identifies the source manifest. Use a strictly higher
+`sequence` and include at least one new version in `versions`. The command
+requires the current feed signer and retains every earlier withdrawal.
+Withdrawing the offered version also pauses rollout and removes mandatory
+deadlines. The command writes a new signed manifest locally. It works even
+if a payload is unavailable. Protect the input file and use a separate
+output path. Publish the replacement policy through the normal trusted
+feed. The draft publisher still requires intact files.
+
+After a successful `kit.check()`, including one that returns no offer,
+`await kit.revokedVersions()` reports the locally authenticated withdrawal
+set. Clients must receive the new policy before it takes effect. Boot
+revalidates saved modules. For code already staged in a separate AOT or
+launcher journal, coordinate recovery through the host's native rollback
+controls. The policy cannot uninstall a system package or close a running app.
+
+A transient storage error while verifying a module or reading a policy
+copy fails the operation without marking the code unhealthy. Keep the
+embedded host available and retry when storage recovers. Once execution
+enters the module decoder, exceptions trigger ordinary trial rollback.
+
 ## Transfer settings
 
 Enable fastCdc in the installer config for a versioned map inspired by

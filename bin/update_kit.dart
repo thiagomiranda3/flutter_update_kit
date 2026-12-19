@@ -130,7 +130,7 @@ Future<void> main(List<String> args) async {
   if (preview ||
       (args.length == 3 && args.first == 'verify') ||
       (args.length == 4 &&
-          ['publish', 'promote', 'gate'].contains(args.first))) {
+          ['publish', 'promote', 'gate', 'withdraw'].contains(args.first))) {
     final manifest = File(args[1]).absolute;
     if (await FileSystemEntity.type(manifest.path, followLinks: false) !=
             FileSystemEntityType.file ||
@@ -142,6 +142,31 @@ Future<void> main(List<String> args) async {
       type: KeyPairType.ed25519,
     );
     final release = await Release.verify(await manifest.readAsString(), key);
+    if (args.first == 'withdraw') {
+      // A missing or damaged release asset must not prevent withdrawal.
+      // This path signs a policy only. Normal publishing still checks all assets.
+      final config = jsonDecode(await File(args[3]).readAsString());
+      if (config is! Map<String, dynamic> ||
+          config['app'] != release.app ||
+          config['channel'] != release.channel ||
+          config['target'] != release.target ||
+          config['version'] != release.version ||
+          config['sequence'] is! int ||
+          config['versions'] is! List ||
+          (config['versions'] as List).any((item) => item is! String)) {
+        throw const FormatException('Withdrawal must match the signed feed');
+      }
+      final next = release.withRevocations(
+        nextSequence: config['sequence'],
+        versions: Set<String>.from(config['versions']),
+      );
+      final signer = await _singleSigner();
+      if ((await signer.extractPublicKey()) != key) {
+        throw const FormatException('Withdrawal requires the current feed key');
+      }
+      stdout.writeln(await next.sign(signer));
+      return;
+    }
     final assets = [manifest.path];
     for (final artifact in [
       release.module,
@@ -254,7 +279,7 @@ Future<void> main(List<String> args) async {
   if (args.length != 2 ||
       !['sign', 'plan', 'pack', 'build'].contains(args.first)) {
     stderr.writeln(
-      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;

@@ -159,6 +159,44 @@ void main() {
     expect((await restored.check())!.release.version, '1.3.0');
   });
 
+  test('cumulative withdrawals reach an offline client without an artifact download', () async {
+    await publish('1.1.0');
+    await stage(kit);
+    await boot(kit);
+    await kit.confirm();
+    expect(await kit.revokedVersions(), isEmpty);
+    await publish('1.2.0');
+    final release = await Release.verify(
+      utf8.decode(server['update.json']!),
+      await key.extractPublicKey(),
+    );
+    final old = release.withRevocations(versions: {'1.1.0'}, nextSequence: 1);
+    server['update.json'] = utf8.encode(await old.sign(key));
+    expect((await kit.check())!.release.rollout, 100);
+    expect(await kit.revokedVersions(), {'1.1.0'});
+    expect(await boot(kit), isNull);
+    final paused = old.withRevocations(versions: {'1.2.0'}, nextSequence: 2);
+    expect(paused.rollout, 0);
+    expect(paused.revoked, {'1.1.0', '1.2.0'});
+    server['update.json'] = utf8.encode(await paused.sign(key));
+    expect(await kit.check(), isNull);
+    final count = hits.length;
+    server.clear();
+    final cached = await host().revokedVersions();
+    expect(cached, paused.revoked);
+    expect(() => cached.clear(), throwsUnsupportedError);
+    expect(hits.length, count);
+    expect(hits.where((name) => name == 'main.evc'), hasLength(1));
+    expect(
+      () => old.withRevocations(versions: {'1.2.0'}, nextSequence: 1),
+      throwsFormatException,
+    );
+    expect(
+      () => old.withRevocations(versions: {'1.1.0'}, nextSequence: 2),
+      throwsFormatException,
+    );
+  });
+
   test('withdrawn or modified trials cannot be confirmed', () async {
     await publish('1.2.0');
     await stage(kit);
