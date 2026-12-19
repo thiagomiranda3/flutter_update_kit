@@ -111,8 +111,11 @@ running. An accepted pause keeps the partial bytes and validator. The
 current download future reports `DownloadPaused` and the cancellation
 event carries that error and the saved byte count. Once it settles, call
 `updater.downloadUpdate()` again, or check the feed after a restart.
-A later scheduled download can resume too. Disable periodic checks if
-the app should wait for explicit approval. The server may require a full
+A later scheduled download can resume too. With `FlutterUpdateKit.initialize`
+from `desktop.dart`, use `session.pauseChecks()` to suspend polling until
+`session.resumeChecks()`. Active operations finish normally. Each interval
+starts after the previous automatic check and download settle. User pauses
+and cancellations remain visible in diagnostics and skip `onError`. The server may require a full
 download. An ordinary cancel discards the partial file.
 
 For Windows and Linux, check `await kit.pendingInstaller()` on launch or after download. Save the returned release as `approved`, obtain consent for that release, persist app state and call `await kit.launchInstaller(expected: approved)`. Exit the old app only after successful handoff. Windows relies on the EXE's own signing, user interaction, process coordination and relaunch policy. For AppImage updates, Linux requires an APPIMAGE environment path to a writable regular .AppImage file. The Linux adapter restores the old file if spawning fails. It cannot detect a crash after successful spawning. DEB and RPM updates open the desktop package handler, which manages approval and installation. The library does not elevate privileges.

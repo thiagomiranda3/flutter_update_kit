@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:http/http.dart' as http;
 
 export 'src/installer_driver.dart' show InstallerDriver;
 
@@ -17,11 +18,20 @@ class FlutterUpdateKit {
 
   /// Recent progress and failures for this session.
   final UpdateDiagnostics diagnostics;
+  final Duration? _interval;
+  final File? _reuseFrom;
+  final void Function(Object)? _onError;
   Timer? _timer;
+  bool _checking = false;
+  bool _paused = false;
   bool _closed = false;
 
-  FlutterUpdateKit._(this.updater)
-    : diagnostics = UpdateDiagnostics(updater.kit);
+  FlutterUpdateKit._(
+    this.updater,
+    this._interval,
+    this._reuseFrom,
+    this._onError,
+  ) : diagnostics = UpdateDiagnostics(updater.kit);
 
   /// Starts the session. Pass a null checkInterval to disable recurring checks.
   static Future<FlutterUpdateKit> initialize({
@@ -50,21 +60,52 @@ class FlutterUpdateKit {
         windowsInstaller: windowsInstaller,
         onSparkle: onSparkle,
       ),
+      checkInterval,
+      reuseFrom,
+      onError,
     );
-    Future<void> check() async {
-      if (session._closed) return;
-      try {
-        await session.updater.checkForUpdates(reuseFrom: reuseFrom);
-      } on Object catch (error) {
-        if (!session._closed) onError?.call(error);
-      }
-    }
-
-    if (immediately) await check();
-    if (checkInterval != null) {
-      session._timer = Timer.periodic(checkInterval, (_) => unawaited(check()));
+    if (immediately) {
+      await session._check();
+    } else {
+      session._schedule();
     }
     return session;
+  }
+
+  /// Whether a new automatic check is enabled after the current one.
+  bool get checksEnabled => !_closed && !_paused && _interval != null;
+
+  /// Suspend automatic checks. Any active operation may still complete.
+  void pauseChecks() {
+    _paused = true;
+    _timer?.cancel();
+  }
+
+  /// Resume a configured schedule after a fresh interval.
+  void resumeChecks() {
+    if (!_paused || _closed) return;
+    _paused = false;
+    _schedule();
+  }
+
+  void _schedule() {
+    if (!checksEnabled || _checking) return;
+    _timer = Timer(_interval!, () => unawaited(_check()));
+  }
+
+  Future<void> _check() async {
+    if (_closed || _paused || _checking) return;
+    _checking = true;
+    try {
+      await updater.checkForUpdates(reuseFrom: _reuseFrom);
+    } on http.RequestAbortedException {
+      // User pauses and cancellations are already recorded in diagnostics.
+    } on Object catch (error) {
+      if (!_closed) _onError?.call(error);
+    } finally {
+      _checking = false;
+    }
+    _schedule();
   }
 
   /// Ask after other exit vetoes and honor a false result.

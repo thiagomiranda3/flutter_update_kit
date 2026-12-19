@@ -1,4 +1,5 @@
 // Verify the host navigator and user input survive screen updates.
+import 'dart:async';
 import 'dart:io';
 
 // ignore: deprecated_member_use
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/desktop.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/widgets.dart';
+import 'package:http/http.dart' as http;
 
 void main() {
   testWidgets('screen swap keeps the route, form text and selection', (
@@ -54,6 +56,71 @@ void main() {
     module.dispose();
   });
 
+  test(
+    'session waits for settlement, suspends polling and reports errors once',
+    () async {
+      const delay = Duration(seconds: 5);
+      final kit = _DelayedKit();
+      final errors = <Object>[];
+      final ticks = <void Function()>[];
+      await runZoned(
+        () async {
+          final session = await FlutterUpdateKit.initialize(
+            kit: kit,
+            prepareToQuit: () async => true,
+            quit: () async {},
+            checkInterval: delay,
+            immediately: false,
+            onError: errors.add,
+          );
+          addTearDown(session.close);
+          expect(session.checksEnabled, isTrue);
+          ticks.removeAt(0)();
+          await Future<void>.delayed(Duration.zero);
+          expect(kit.requests.length, 1);
+          expect(ticks, isEmpty);
+          kit.requests.single.completeError(StateError('offline'));
+          await Future<void>.delayed(Duration.zero);
+          expect(errors, [isA<StateError>()]);
+          ticks.removeAt(0)();
+          await Future<void>.delayed(Duration.zero);
+          expect(kit.requests.length, 2);
+          session.pauseChecks();
+          kit.requests.last.completeError(http.RequestAbortedException(null));
+          await Future<void>.delayed(Duration.zero);
+          expect(errors.length, 1);
+          expect(ticks, isEmpty);
+          expect(session.checksEnabled, isFalse);
+          session.resumeChecks();
+          session.resumeChecks();
+          expect(ticks, hasLength(1));
+          ticks.removeAt(0)();
+          await Future<void>.delayed(Duration.zero);
+          expect(kit.requests.length, 3);
+          await session.close();
+          kit.requests.last.complete(null);
+          await Future<void>.delayed(Duration.zero);
+          session.resumeChecks();
+          expect(session.checksEnabled, isFalse);
+          expect(ticks, isEmpty);
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            final timer = parent.createTimer(zone, duration, callback);
+            if (duration == delay) {
+              ticks.add(() {
+                expect(timer.isActive, isTrue);
+                timer.cancel();
+                zone.run(callback);
+              });
+            }
+            return timer;
+          },
+        ),
+      );
+    },
+  );
+
   testWidgets('manual session binds the panel and honours an ordinary exit', (
     tester,
   ) async {
@@ -84,4 +151,20 @@ void main() {
     expect(await session.onExitRequested(), isTrue);
     addTearDown(session.close);
   });
+}
+
+class _DelayedKit extends Fake implements UpdateKit {
+  final requests = <Completer<Update?>>[];
+
+  @override
+  Future<Update?> check({bool manual = false}) {
+    requests.add(Completer<Update?>());
+    return requests.last.future;
+  }
+
+  @override
+  Stream<UpdateEvent> get events => const Stream.empty();
+
+  @override
+  void dispose() {}
 }
