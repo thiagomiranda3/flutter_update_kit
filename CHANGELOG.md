@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Verify large cached modules and decode large resource overlays off the
+  UI isolate. Preserve pending trials on cancellation and keep malformed
+  resource content out of error messages.
+
 * Pause eligible desktop downloads from `UpdatePanel` and `UpdatePrompt`
   and resume verified partial files after a restart. Expose the same
   capability on `PlatformUpdates`, `AutoUpdater` and `UpdateKit`.

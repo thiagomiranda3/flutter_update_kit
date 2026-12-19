@@ -1,9 +1,11 @@
 // Signed payload, planner, key migration and private distribution contracts.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
@@ -344,6 +346,53 @@ void main() {
       );
     },
   );
+  test(
+    'large overlays preserve revision, resource validation and host fallback',
+    () async {
+      const name = 'assets/theme.json';
+      final data = utf8.encode(jsonEncode({'title': 'é' * 540000}));
+      final encoded = utf8.encode(jsonEncode({name: base64Encode(data)}));
+      final resource = await File('${next.path}/assets.overlay')
+          .writeAsBytes(encoded);
+      final envelope = await sign(resource);
+      final kit = host(
+        overlay: true,
+        client: MockClient(
+          (r) async => r.url.path.endsWith('json')
+              ? http.Response(envelope, 200)
+              : http.Response.bytes(encoded, 200),
+        ),
+      );
+      await kit.download((await kit.check())!);
+      final keys = {name};
+      final parent = _LocalBundle();
+      addTearDown(parent.close);
+      final loading = kit.bootAssets(
+        allowed: keys,
+        parent: parent,
+        validate: (bundle) async {
+          expect(
+            await bundle.theme(name, (map) => (map['title'] as String).length),
+            540000,
+          );
+        },
+      );
+      keys.clear();
+      final loaded = (await loading)!;
+      expect(
+        loaded.value.revision,
+        OverlayAssets.decode(encoded, allowed: {name}).revision,
+      );
+      expect(loaded.value.parent, same(parent));
+      expect(await loaded.value.loadString('local'), 'local');
+      await kit.confirm();
+      await expectLater(
+        OverlayAssets.decodeAsync(encoded, allowed: {}),
+        throwsFormatException,
+      );
+    },
+  );
+
   test('malformed resources fail without echoing private content', () async {
     const keys = {'flags.json', 'pt.arb'};
     final failure = throwsA(
@@ -427,4 +476,14 @@ void main() {
       );
     }
   });
+}
+
+// A fallback bundle with an unsendable field must stay on the host isolate.
+class _LocalBundle extends CachingAssetBundle {
+  final _port = ReceivePort();
+  void close() => _port.close();
+
+  @override
+  Future<ByteData> load(String key) async =>
+      ByteData.sublistView(utf8.encode(key));
 }

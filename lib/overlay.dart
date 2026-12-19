@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
@@ -19,6 +20,9 @@ Map<String, dynamic> _document(Uint8List bytes) {
   }
   throw const FormatException('Expected an overlay object');
 }
+
+const _workerThreshold = 50 * 1024;
+typedef _Decoded = ({Map<String, Uint8List> data, String revision});
 
 /// A decoded overlay that falls back to the original bundle for missing keys.
 class OverlayAssets extends CachingAssetBundle {
@@ -36,6 +40,28 @@ class OverlayAssets extends CachingAssetBundle {
     required Set<String> allowed,
     AssetBundle? parent,
   }) {
+    final result = _parse((bytes, allowed));
+    return OverlayAssets._(parent ?? rootBundle, result.data, result.revision);
+  }
+
+  /// Parses large payloads on a worker, keeping the fallback bundle local.
+  static Future<OverlayAssets> decodeAsync(
+    Uint8List bytes, {
+    required Set<String> allowed,
+    AssetBundle? parent,
+  }) async {
+    if (bytes.length < _workerThreshold) {
+      return decode(bytes, allowed: allowed, parent: parent);
+    }
+    final result = await compute(_parse, (
+      bytes,
+      Set<String>.of(allowed),
+    ), debugLabel: 'Decode update overlay');
+    return OverlayAssets._(parent ?? rootBundle, result.data, result.revision);
+  }
+
+  static _Decoded _parse((Uint8List, Set<String>) input) {
+    final (bytes, allowed) = input;
     final map = _document(bytes);
     if (!allowed.containsAll(map.keys)) {
       throw const FormatException('Unexpected asset keys');
@@ -51,11 +77,7 @@ class OverlayAssets extends CachingAssetBundle {
     } on FormatException {
       throw const FormatException('Invalid overlay encoding');
     }
-    return OverlayAssets._(
-      parent ?? rootBundle,
-      data,
-      sha256.convert(bytes).toString(),
-    );
+    return (data: data, revision: sha256.convert(bytes).toString());
   }
 
   /// Whether this key is overridden by the current payload.
@@ -63,7 +85,9 @@ class OverlayAssets extends CachingAssetBundle {
 
   Future<Map<String, dynamic>> _resource(String key) async {
     final data = await load(key);
-    return _document(Uint8List.sublistView(data));
+    final bytes = Uint8List.sublistView(data);
+    if (bytes.length < _workerThreshold) return _document(bytes);
+    return compute(_document, bytes, debugLabel: 'Decode update resource');
   }
 
   /// Read plain ARB strings. Keep message interpolation and plurals in the host.
@@ -128,10 +152,11 @@ extension AssetUpdates on UpdateKit {
     Future<void> Function(OverlayAssets bundle)? validate,
   }) {
     if (!overlays) throw StateError('Enable overlays for this update contract');
+    final keys = Set<String>.of(allowed);
     return boot((bytes) async {
-      final bundle = OverlayAssets.decode(
+      final bundle = await OverlayAssets.decodeAsync(
         bytes,
-        allowed: allowed,
+        allowed: keys,
         parent: parent,
       );
       await validate?.call(bundle);

@@ -206,6 +206,13 @@ final loaded = await kit.bootAssets(
 if (loaded?.trial == true) await kit.confirm();
 ```
 
+On native targets, `bootAssets` verifies cached modules of at least 1 MiB
+on a worker. Overlay decoding and individual JSON resource parsing use
+workers from 50 KiB. The host keeps its fallback bundle and validation
+callbacks on the calling isolate. For a previously verified payload,
+`OverlayAssets.decodeAsync` offers the same decoding behavior. Malformed
+documents raise a format error without including their content.
+
 Use the same pattern with translations, images and theme tokens. Keep
 settings within the existing reviewed feature set. Do not deliver new
 executable functionality through this channel. See the
