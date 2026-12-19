@@ -4,6 +4,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sys
+import tempfile
 from urllib.parse import urlparse
 
 
@@ -13,10 +14,23 @@ def command(*args):
 
 def prepare(args):
     url = urlparse(args.prefix)
-    if (url.scheme != "https" or not url.hostname or url.username or url.password
-            or url.query or url.fragment or not args.prefix.endswith("/")):
+    if (url.scheme != "https" or not url.hostname or url.username is not None
+            or url.port == 0 or any(c.isspace() or c in "?#\\" for c in args.prefix)
+            or not args.prefix.endswith("/")):
         raise ValueError("Expected an HTTPS release directory")
-    args.out.mkdir()
+    if args.out.exists() or args.out.is_symlink():
+        raise FileExistsError(args.out)
+    # Keep the public destination absent until all verification has passed.
+    with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=".sparkle-") as tmp:
+        archives = Path(tmp) / "archives"
+        archives.mkdir()
+        build(args, archives)
+        if args.out.exists() or args.out.is_symlink():
+            raise FileExistsError(args.out)
+        archives.rename(args.out)
+
+
+def build(args, archives):
     last = None
     for bundle in [args.before, args.after]:
         settings = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
@@ -27,10 +41,10 @@ def prepare(args):
         last = version, identity
         command("codesign", "--verify", "--deep", "--strict", bundle)
         command("spctl", "--assess", "--type", "execute", bundle)
-        command("ditto", "-c", "-k", "--keepParent", bundle, args.out / f"app-{version}.zip")
+        command("ditto", "-c", "-k", "--keepParent", bundle, archives / f"app-{version}.zip")
     command(args.sdk / "generate_appcast", "--ed-key-file", args.key,
-            "--download-url-prefix", args.prefix, args.out)
-    command(sys.executable, Path(__file__).with_name("verify_sparkle.py"), args.sdk, args.key, args.out,
+            "--download-url-prefix", args.prefix, archives)
+    command(sys.executable, Path(__file__).with_name("verify_sparkle.py"), args.sdk, args.key, archives,
             '--require-signed-feed')
 
 

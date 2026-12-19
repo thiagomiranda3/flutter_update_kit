@@ -272,6 +272,9 @@ Pack copies the file and signs its differential block map. For Sparkle set
 sparkle to true and distribute the appcast separately. On a distribution Mac
 run the following against two notarized bundles. The command requires a
 generated delta and checks the reconstructed files and signatures.
+Choose a new output directory under an existing parent. The publisher
+stages files next to that destination and moves them into place only
+after verification succeeds. A failed check can be retried with the same path.
 
 ```sh
 python3 tool/pack_macos.py SDK_BIN KEY OLD.app NEW.app NEW_DIRECTORY https://host/releases/
