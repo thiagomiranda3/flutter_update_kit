@@ -97,8 +97,12 @@ void main() {
           ticks.removeAt(0)();
           await Future<void>.delayed(Duration.zero);
           expect(kit.requests.length, 3);
-          await session.close();
+          final closing = session.close();
+          expect(session.close(), same(closing));
+          expect(session.checksEnabled, isFalse);
+          expect(kit.shutdowns, 1);
           kit.requests.last.complete(null);
+          await closing;
           await Future<void>.delayed(Duration.zero);
           session.resumeChecks();
           expect(session.checksEnabled, isFalse);
@@ -193,8 +197,18 @@ class _DelayedKit extends Fake implements UpdateKit {
   @override
   Stream<UpdateEvent> get events => const Stream.empty();
 
+  int shutdowns = 0;
+
   @override
-  void dispose() {}
+  Future<void> close() async {
+    dispose();
+    if (requests.isNotEmpty && !requests.last.isCompleted) {
+      await requests.last.future;
+    }
+  }
+
+  @override
+  void dispose() => shutdowns++;
 }
 
 class _CoolingKit extends _DelayedKit {
