@@ -64,6 +64,17 @@ The Getman reference app lives on its dev branch.
 - [ ] Integrate the Windows and Linux signed feeds and ship an external launcher.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
 
+## Desktop AOT code push — stock SDK experiment
+
+- [ ] Sign macOS code-only deltas bound to a specific installed release.
+- [ ] Choose an authenticated App.framework before starting the stock engine.
+- [ ] Test a failed trial, retry with a higher sequence, health confirmation,
+  offline restart and corruption recovery in a sandboxed Getman dev build.
+- [ ] Validate Developer ID, notarization and library validation on clean Macs.
+- [ ] Implement and test Windows and Linux runner adapters on their native hosts.
+- [ ] Integrate compatible patches into the release planner and verified feed.
+  Use a whole-app update for native changes or incompatible builds.
+
 ## 1.0 — Stable release
 
 - [ ] Pass desktop CI, recovery drills, compatibility and performance tests.
