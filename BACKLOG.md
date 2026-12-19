@@ -50,7 +50,11 @@ The Getman reference app lives on its dev branch.
 - [ ] Public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted mirrors.
 - [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
-- [ ] Verify MSIX, DEB and RPM handoff with the OS on real desktop systems.
+- [x] Verify DEB and RPM handoff through the Linux desktop association.
+  The [Ubuntu job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50532080867/job/155920638880)
+  delivered both packages to an isolated handler and matched their bytes.
+- [ ] Exercise a trusted MSIX with App Installer and confirm the installed version.
+- [ ] Verify DEB and RPM installation and subsequent launch with real package managers.
 
 ## 0.8 — Developer experience
 

@@ -1,5 +1,11 @@
 ## Unreleased
 
+* Distinguish Sparkle builds with the same version, display bounded plain
+  text notes and expose the critical flag to host policy.
+* Require a new foreground action if the app pauses during a save.
+* Exercise real Linux package associations in an isolated virtual desktop
+  and add a Windows SDK probe for publisher trust and unsigned MSIX refusal.
+
 * Test upgrade, interrupted trial, rollback and withdrawal across fresh
   processes using the hosted preview and the local checkout.
 * Bind installer and recovery approval to the signed release fields, including
