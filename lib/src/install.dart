@@ -43,7 +43,7 @@ extension DesktopInstallation on UpdateKit {
     }
     final free = freeBytes;
     if (free != null &&
-        await free(staged.file.parent) < staged.release.installer!.size) {
+        await _budget(staged.file.parent) < staged.release.installer!.size) {
       throw const FileSystemException('Insufficient install space');
     }
     // Preflight may wait for native policy UI or application callbacks.
@@ -101,8 +101,8 @@ extension DesktopInstallation on UpdateKit {
       }
       final current = File(path);
       if (free != null &&
-          await free(current.parent) <
-              await current.length() + staged.release.installer!.size) {
+          await _budget(current.parent) - staged.release.installer!.size <
+              await current.length()) {
         throw const FileSystemException(
           'Insufficient space for AppImage backup',
         );

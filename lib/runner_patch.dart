@@ -144,7 +144,8 @@ class _Bounded implements Sink<List<int>> {
 /// filesystem. Supply the exact expected version from trusted release policy.
 /// Both complete bundle signatures are verified. No code is launched here.
 /// Supply [freeBytes] to check the staging volume against the full copy size
-/// before decoding. The copied AOT file may temporarily be larger than its replacement.
+/// before decoding. [reserveBytes] leaves additional space on this volume
+/// and requires [freeBytes] when nonzero. The copied AOT file may temporarily be larger than its replacement.
 Future<BundleSlot> stageRunnerPatch({
   required BundleSupervisor supervisor,
   required BundleSlot base,
@@ -153,6 +154,7 @@ Future<BundleSlot> stageRunnerPatch({
   required String version,
   required Uint8List patch,
   Future<int> Function(Directory directory)? freeBytes,
+  int reserveBytes = 0,
 }) async {
   if (Platform.isIOS || Platform.isAndroid) {
     throw UnsupportedError('Desktop only');
@@ -202,8 +204,12 @@ Future<BundleSlot> stageRunnerPatch({
     throw ArgumentError('Stage outside the application bundle');
   }
   await supervisor.verifySlot(base);
+  if (reserveBytes < 0 || (reserveBytes > 0 && freeBytes == null)) {
+    throw ArgumentError('Invalid runner space reserve or missing probe');
+  }
   if (freeBytes != null) {
-    var budget = await freeBytes(staging);
+    final available = await freeBytes(staging);
+    var budget = available < reserveBytes ? 0 : available - reserveBytes;
     await for (final file in base.root.list(
       recursive: true,
       followLinks: false,

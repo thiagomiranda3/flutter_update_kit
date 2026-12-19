@@ -65,6 +65,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         cacheBytes: config.cacheBytes,
         mirrors: config.mirrors,
         freeBytes: availableBytes,
+        reserveBytes: config.reserveBytes,
         recheckInstallers: config.recheckInstallers,
         installerTrust: (file) async {
           final thumbprint = config.windowsThumbprint;

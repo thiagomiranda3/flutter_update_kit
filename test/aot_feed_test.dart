@@ -56,7 +56,7 @@ void main() {
     root = await Directory.systemTemp.createTemp();
     hits = [];
     payload = bytes;
-    free = bytes.length;
+    free = bytes.length + 4096;
     during = null;
     wire = await release().sign(signer);
     client = UpdateKit(
@@ -69,6 +69,7 @@ void main() {
       publicKey: base64Encode((await signer.extractPublicKey()).bytes),
       feed: Uri.https('example.org', '/update.json'),
       cohort: 0,
+      reserveBytes: 4096,
       freeBytes: (_) async => free,
       client: MockClient((req) async {
         hits.add(req.url.path);
@@ -143,10 +144,10 @@ void main() {
       runningVersion: '1.0.0',
       stage: (_) async => fail('Unexpected staging'),
     );
-    free = 1;
+    free--;
     await expectLater(stage(), throwsA(isA<FileSystemException>()));
     expect(hits, ['/update.json']);
-    free = bytes.length;
+    free = bytes.length + 4096;
     payload = [...bytes, 0];
     await expectLater(stage(), throwsA(isA<HttpException>()));
     payload = bytes.reversed.toList();

@@ -83,6 +83,10 @@ class UpdateKit {
   /// Optional host probe for available space in bytes.
   final Future<int> Function(Directory)? freeBytes;
 
+  /// Free space to leave available in addition to the estimated operation
+  /// size. A nonzero reserve requires [freeBytes]. Defaults to zero.
+  final int reserveBytes;
+
   /// Require the exact installer offer to remain eligible online before
   /// download and after handoff preflight. Leave off for offline installs.
   final bool recheckInstallers;
@@ -130,6 +134,7 @@ class UpdateKit {
     this.overlays = false,
     this.zstdPath,
     this.freeBytes,
+    this.reserveBytes = 0,
     this.installerTrust,
     this.recheckInstallers = false,
     this.accessToken,
@@ -183,6 +188,10 @@ class UpdateKit {
         'Use PlatformUpdates for store releases or enable data overlays',
       );
     }
+    _require(
+      reserveBytes >= 0 && (reserveBytes == 0 || freeBytes != null),
+      'A nonnegative reserve requires a space probe when enabled',
+    );
     _require(
       mirrors.isEmpty ||
           (github == null &&
@@ -923,6 +932,12 @@ class UpdateKit {
     }
   }
 
+  // Compare using subtraction to avoid overflowing with a large reserve.
+  Future<int> _budget(Directory volume) async {
+    final available = await freeBytes!(volume);
+    return available < reserveBytes ? 0 : available - reserveBytes;
+  }
+
   /// Supply the previous installer or current AppImage to reuse signed blocks.
   Future<void> download(Update update, {File? reuseFrom}) => _run(() async {
     final offer = recheckInstallers && update.kind == UpdateKind.installer
@@ -962,8 +977,7 @@ class UpdateKit {
     final id = _id(release);
     final destination = _file('$id${p.extension(asset.name)}');
     if (!await _valid(destination, asset)) {
-      final free = freeBytes;
-      if (free != null && await free(_root) < asset.size) {
+      if (freeBytes != null && await _budget(_root) < asset.size) {
         throw const FileSystemException('Insufficient download space');
       }
       await _transfer(update, id, destination, reuseFrom);

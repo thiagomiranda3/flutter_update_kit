@@ -94,9 +94,10 @@ void main() {
           target: target,
           version: '1.0.1',
           patch: bytes,
+          reserveBytes: 4096,
           freeBytes: (dir) async {
             expect(dir.path, root.path);
-            return available;
+            return available + 4096;
           },
         );
         final oldCount = await root.list().length;

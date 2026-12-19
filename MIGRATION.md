@@ -227,6 +227,15 @@ If ranges are unavailable or the estimated cost
 is too high, the client uses the complete artifact. Large maps fall back to
 the fixed 2 MiB format. Old clients ignore the new map and use the full file.
 
+Set `reserveBytes` to leave extra space for user data. The default is zero.
+`DesktopFeed` uses the system probe. For low-level `UpdateKit` and
+`stageRunnerPatch`, supply `freeBytes` when setting a positive reserve.
+Each preflight estimates space on its own volume. Configure both download
+and runner staging if the two use separate volumes. Cache writes also
+budget for the pending signed descriptor and journal. These are estimates,
+so handle filesystem errors if another process consumes space or the
+platform installer needs additional working space.
+
 Use the same client for cache maintenance while transfers are idle.
 
 ```dart

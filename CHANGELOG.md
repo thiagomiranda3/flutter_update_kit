@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Preserve a configurable disk reserve for downloads, AOT staging and
+  installer handoff. Limit optional chunk writes when space runs low.
+  Use the correct resume validator after switching mirrors.
+
 * Measure and clear interrupted transfers with `downloadCacheUsage()` and
   `clearDownloadCache()`. Shared chunks are opt-in.
 

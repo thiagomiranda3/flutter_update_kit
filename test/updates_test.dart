@@ -1585,7 +1585,7 @@ void main() {
     () async {
       expect(await availableBytes(dir), greaterThan(0));
       await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');
-      var space = 0;
+      var space = 1002;
       var checks = 0;
       final updater = UpdateKit(
         app: 'demo',
@@ -1597,9 +1597,10 @@ void main() {
         publicKey: public,
         feed: Uri.https('primary.example', '/updates/update.json'),
         freeBytes: (_) async => space,
+        reserveBytes: 1000,
         installerTrust: (_) async {
           checks++;
-          return false;
+          return checks > 1;
         },
         client: MockClient(
           (r) async =>
@@ -1609,10 +1610,15 @@ void main() {
       addTearDown(updater.dispose);
       await expectLater(stage(updater), throwsA(isA<FileSystemException>()));
       expect(await updater.pendingInstaller(), isNull);
-      space = 1000;
+      space = 1003;
       await stage(updater);
       await expectLater(updater.launchInstaller(), throwsFormatException);
-      expect(checks, 1);
+      space = 1002;
+      await expectLater(
+        updater.launchInstaller(),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(checks, 2);
     },
   );
 

@@ -133,6 +133,9 @@ class DesktopFeed {
   /// Disk budget for verified FastCDC chunks across upgrades. Zero disables it.
   final int cacheBytes;
 
+  /// Additional free space in bytes to preserve during download and handoff.
+  final int reserveBytes;
+
   /// Public HTTPS fallback directories. The signed feed remains authoritative.
   final List<Uri> mirrors;
 
@@ -160,6 +163,7 @@ class DesktopFeed {
     this.channel = 'stable',
     this.previousInstaller,
     this.cacheBytes = 0,
+    this.reserveBytes = 0,
     this.mirrors = const [],
     this.windowsThumbprint,
     this.recheckInstallers = true,

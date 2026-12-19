@@ -62,6 +62,8 @@ void main() {
     final public = base64Encode((await key.extractPublicKey()).bytes);
     const size = ContentChunk.minimum;
     int inFlight = 0, peak = 0;
+    const reserve = 1024 * 1024;
+    var available = 100 * reserve;
     final ranges = <String?>[];
     late Uint8List data;
     late String wire;
@@ -93,6 +95,8 @@ void main() {
       client: client,
       feed: Uri.https('example.org', '/feed.json'),
       cacheBytes: 4 * size,
+      reserveBytes: reserve,
+      freeBytes: (_) async => available,
       parallelism: 2,
     );
     addTearDown(host.dispose);
@@ -170,6 +174,20 @@ void main() {
       0,
     );
     expect((await host.pendingInstaller())!.version, '1.9.0');
+    // The payload fits. Storing even one chunk would consume the space
+    // reserved for the host and the journal.
+    available = reserve + size;
+    await stage('1.10.0', [77]);
+    expect(
+      (await host.downloadCacheUsage(includeSharedChunks: true)).chunkFiles,
+      0,
+    );
+    available = reserve + 5 * Release.maxManifestBytes + size;
+    await stage('1.11.0', [77, 78]);
+    expect(
+      (await host.downloadCacheUsage(includeSharedChunks: true)).chunkFiles,
+      1,
+    );
   });
   final zstd = Platform.environment['KIT_TEST_ZSTD'];
   test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {

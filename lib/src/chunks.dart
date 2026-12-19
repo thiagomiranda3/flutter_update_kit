@@ -145,6 +145,15 @@ extension _ChunkTransfer on UpdateKit {
   }
 
   Future<void> _remember(Artifact asset, File file) async {
+    // One probe per transfer, even on platforms where it starts a process.
+    // Leave room for the descriptor and journal still to be committed.
+    var writable = cacheBytes;
+    if (freeBytes != null) {
+      final remaining =
+          await _budget(_root) - _manifestLimit - UpdateKit._journalLimit;
+      if (remaining <= 0) return;
+      writable = remaining;
+    }
     final dir = await _cache.create(recursive: true);
     final files = await _entries();
     final lengths = <String, int>{};
@@ -170,7 +179,7 @@ extension _ChunkTransfer on UpdateKit {
         if (_cancelled) return;
         final start = position;
         position += c.size;
-        if (c.size > cacheBytes) continue;
+        if (c.size > cacheBytes || c.size > writable) continue;
         final existing = files[c.digest];
         if (existing != null) {
           if (lengths[c.digest] == c.size &&
@@ -198,6 +207,7 @@ extension _ChunkTransfer on UpdateKit {
           bytes,
         );
         lengths[c.digest] = c.size;
+        if (freeBytes != null) writable -= c.size;
         used += c.size;
         order.add(c.digest);
       }
