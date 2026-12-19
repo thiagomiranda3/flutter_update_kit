@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/src/macos_build.dart';
 import 'package:path/path.dart' as p;
 
 const _app = 'Frameworks/App.framework/Versions/A/App';
@@ -52,8 +53,42 @@ Future<Uint8List> buildMacAotPatch({
   final next = Directory(p.join(updated.path, 'Contents'));
   final before = _inventory(base);
   final after = _inventory(next);
+  var verified = false;
   for (final name in {...before.keys, ...after.keys}) {
     if (before[name] != after[name]) {
+      final runner = p.dirname(name) == 'MacOS';
+      final leaf = p.basename(name);
+      final binary =
+          runner ||
+          (name != _engine &&
+              name == 'Frameworks/$leaf.framework/Versions/A/$leaf');
+      if (Platform.isMacOS &&
+          binary &&
+          before.containsKey(name) &&
+          after.containsKey(name) &&
+          before[name]!.length == 64 &&
+          after[name]!.length == 64) {
+        if (!verified) {
+          for (final app in [installed, updated]) {
+            final result = await Process.run('/usr/bin/codesign', [
+              '--verify',
+              '--strict',
+              '--deep',
+              app.absolute.path,
+            ]);
+            if (result.exitCode != 0) {
+              throw const FormatException('Host signature verification failed');
+            }
+          }
+          verified = true;
+        }
+        if (sameMacBuild(
+          File(p.join(base.path, name)),
+          File(p.join(next.path, name)),
+          runner: runner,
+        ))
+          continue;
+      }
       throw FormatException('Use a native update. Changed host file: $name');
     }
   }
