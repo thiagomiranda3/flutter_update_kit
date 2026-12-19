@@ -1,4 +1,5 @@
 // Verify both runner layouts with real file trees and detached slot signatures.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -88,6 +89,59 @@ void main() {
           await expectLater(stage(data), throwsFormatException);
         }
         final bytes = await build();
+        final body = bytes.indexOf(10, 64);
+        final fields = jsonDecode(
+          utf8.decode(bytes.sublist(64, body)),
+        ) as Map<String, dynamic>;
+        final originalCount = await root.list().length;
+        for (final header in [
+          [255],
+          utf8.encode('{"private":"unterminated'),
+          utf8.encode('[]'),
+          for (final update in [
+            {'size': 12.5},
+            {'offset': null},
+            {
+              'signature': ['invalid'],
+            },
+            {'signature': '!' * 88},
+            {'signature': base64Encode(List.filled(65, 0))},
+            {'digest': 'X' * 64},
+            {'codec': 'full', 'offset': 1},
+            {'codec': 'xor', 'offset': 0},
+          ])
+            utf8.encode(jsonEncode({...fields, ...update})),
+        ]) {
+          final seal = await Ed25519().sign(header, keyPair: key);
+          final invalid = Uint8List.fromList([
+            ...seal.bytes,
+            ...header,
+            ...bytes.skip(body),
+          ]);
+          await expectLater(
+            stageRunnerPatch(
+              supervisor: supervisor,
+              base: slot,
+              staging: root,
+              target: target,
+              version: '1.0.1',
+              patch: invalid,
+              freeBytes: (_) async => fail('Should not start staging'),
+            ),
+            throwsA(
+              isA<FormatException>().having((e) => e.source, 'source', isNull),
+            ),
+          );
+        }
+        await expectLater(
+          stage(Uint8List(8192)..[4161] = 10),
+          throwsFormatException,
+        );
+        await expectLater(
+          stage(bytes.sublist(0, body + 1)),
+          throwsFormatException,
+        );
+        expect(await root.list().length, originalCount);
         final requiredSpace = source.length + 'identical native runner'.length;
         Future<BundleSlot> limited(int available) => stageRunnerPatch(
           supervisor: supervisor,

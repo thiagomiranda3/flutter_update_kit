@@ -17,6 +17,8 @@ import 'supervisor.dart';
 
 const _limit = 128 * 1024 * 1024;
 const _signature = 64;
+const _metadataLimit = 4096;
+const _headerLimit = _signature + _metadataLimit + 1;
 const _prefix = 'flutter_update_kit/runner/1';
 
 String _location(String target) => switch (target) {
@@ -71,6 +73,7 @@ Future<Uint8List> buildRunnerPatch({
   final name = _location(target);
   final before = await _files(installed), after = await _files(updated);
   if (!before.containsKey(entry) ||
+      before[entry] == 'dir' ||
       entry == name ||
       before[name] == null ||
       after[name] == null ||
@@ -109,7 +112,9 @@ Future<Uint8List> buildRunnerPatch({
       'digest': sha256.convert(delta.bytes).toString(),
     }),
   );
-  if (header.length > 4096) throw const FormatException('Oversized metadata');
+  if (header.length > _metadataLimit) {
+    throw const FormatException('Oversized metadata');
+  }
   final seal = await Ed25519().sign(header, keyPair: signer);
   return (BytesBuilder(copy: false)
         ..add(seal.bytes)
@@ -139,11 +144,17 @@ Future<BundleSlot> stageRunnerPatch({
     throw UnsupportedError('Desktop only');
   }
   final name = _location(target);
-  if (patch.length <= _signature || patch.length > _limit + 4161) {
+  if (patch.length <= _signature || patch.length > _limit + _headerLimit) {
     throw const FormatException('Invalid patch size');
   }
-  final end = patch.indexOf(10, _signature);
-  if (end <= _signature || end > 4160) {
+  final end = Uint8List.sublistView(
+    patch,
+    0,
+    patch.length.clamp(0, _headerLimit),
+  ).indexOf(10, _signature);
+  if (end <= _signature ||
+      end + 1 == patch.length ||
+      patch.length - end - 1 > _limit) {
     throw const FormatException('Invalid header');
   }
   final header = patch.sublist(_signature, end);
@@ -156,10 +167,37 @@ Future<BundleSlot> stageRunnerPatch({
   )) {
     throw const FormatException('Invalid publisher signature');
   }
-  final info = jsonDecode(utf8.decode(header)) as Map<String, dynamic>;
-
-  final size = info['size'] as int;
-  final offset = info['offset'] as int;
+  final Map<String, dynamic> info;
+  final int size, offset;
+  final String signature, digest, codec;
+  try {
+    final decoded = jsonDecode(utf8.decode(header));
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException();
+    }
+    info = decoded;
+    if (info
+        case {
+          'size': int length,
+          'offset': int start,
+          'digest': String hash,
+          'signature': String seal,
+          'codec': String method,
+        }
+        when seal.length == 88 &&
+            base64Decode(seal).length == 64 &&
+            RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
+      size = length;
+      offset = start;
+      digest = hash;
+      signature = seal;
+      codec = method;
+    } else {
+      throw const FormatException();
+    }
+  } on FormatException {
+    throw const FormatException('Invalid runner metadata');
+  }
   if (info['format'] != _prefix ||
       info['target'] != target ||
       info['entry'] != supervisor.entry ||
@@ -172,9 +210,9 @@ Future<BundleSlot> stageRunnerPatch({
       size > _limit ||
       offset < 0 ||
       offset > size ||
-      !['xor', 'shift', 'full', 'blocks'].contains(info['codec']) ||
-      (info['codec'] == 'blocks' && offset != 0) ||
-      info['digest'] is! String) {
+      !['xor', 'shift', 'full', 'blocks'].contains(codec) ||
+      ((codec == 'blocks' || codec == 'full') && offset != 0) ||
+      (codec == 'xor' && offset != size)) {
     throw const FormatException('Mismatched or corrupt patch');
   }
   final source = await base.root.resolveSymbolicLinks();
@@ -209,11 +247,11 @@ Future<BundleSlot> stageRunnerPatch({
     await File(p.join(base.root.path, name)).copy(image.path);
     await _decodeRunner(
       TransferableTypedData.fromList([Uint8List.sublistView(patch, end + 1)]),
-      info['digest'],
+      digest,
       base.root.absolute.path,
       name,
       image.absolute.path,
-      info['codec'],
+      codec,
       size,
       offset,
     );
@@ -232,7 +270,7 @@ Future<BundleSlot> stageRunnerPatch({
         throw const FormatException('Unsupported link in base');
       }
     }
-    final result = BundleSlot(root, version, info['signature'] as String);
+    final result = BundleSlot(root, version, signature);
     await supervisor.verifySlot(result);
     return result;
   } catch (_) {
