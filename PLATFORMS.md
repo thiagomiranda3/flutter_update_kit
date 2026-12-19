@@ -18,7 +18,13 @@ the user as `expected` when saving or asking for confirmation asynchronously.
 If a newer check supersedes that object, present the current offer again.
 The built-in prompt handles this automatically. Browser and App Store
 metadata requests have a 15-second total deadline and a 1 MiB size limit.
-Disposing the session aborts an outstanding lookup.
+Disposing the session aborts an outstanding lookup. For HTTP 429 and 503,
+the web and iOS adapters honor valid `Retry-After` headers for up to a day.
+They use the server's `Date` when available to handle clock differences.
+The delay applies to the origin, including new cache-busting queries. Check
+`updates.nextCheckDelay()` before scheduling your own request. A second
+check during the delay returns an error without contacting the server.
+A late reply from a cancelled lookup cannot impose a delay.
 
 ## Foreground checks
 

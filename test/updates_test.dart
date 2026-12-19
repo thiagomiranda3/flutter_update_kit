@@ -1832,6 +1832,26 @@ void main() {
   });
 
   test(
+    'absolute Retry-After uses the origin clock for desktop checks',
+    () async {
+      final limited = host(
+        client: MockClient(
+          (_) async => http.Response(
+            '',
+            503,
+            headers: {
+              'Date': 'Wed, 21 Oct 2015 07:28:00 GMT',
+              'Retry-After': 'Wed, 21 Oct 2015 07:33:00 GMT',
+            },
+          ),
+        ),
+      );
+      await expectLater(limited.check(), throwsA(isA<UpdateHttpException>()));
+      expect(limited.nextCheckDelay().inSeconds, inInclusiveRange(295, 300));
+    },
+  );
+
+  test(
     'long Retry-After fails fast and suppresses checks for that origin',
     () async {
       for (final value in [

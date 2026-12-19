@@ -1051,7 +1051,7 @@ class UpdateKit {
       };
       final code = response.statusCode;
       final now = DateTime.now().toUtc();
-      var resume = _retryAfter(headers['retry-after'], now);
+      var resume = retryDeadline(headers, now);
       if (github != null &&
           !redirected &&
           url.origin == feed.origin &&

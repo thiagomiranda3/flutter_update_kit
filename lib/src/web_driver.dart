@@ -48,7 +48,7 @@ int? _numericBuild(Version version) {
 }
 
 /// Reads Flutter version metadata relative to the HTML base element.
-class BrowserUpdatePlugin extends PlatformDriver {
+class BrowserUpdatePlugin extends PlatformDriver implements CheckCooldown {
   /// Installed semantic version, optionally with a numeric build.
   final String version;
   final http.Client _client;
@@ -69,6 +69,9 @@ class BrowserUpdatePlugin extends PlatformDriver {
 
   /// Creates an adapter with an injectable reload action and HTTP client.
   BrowserUpdatePlugin(this.version, this.base, this.reload, this._client);
+  @override
+  Duration get checkCooldown => _metadata.checkCooldown;
+
   @override
   Future<PlatformOffer?> check() async {
     if (base.origin != Uri.base.origin) {

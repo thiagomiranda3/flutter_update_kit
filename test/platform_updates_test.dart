@@ -506,6 +506,73 @@ void main() {
     },
   );
 
+  test('iOS observes response time when the local clock differs', () async {
+    var requested = 0;
+    final session = PlatformUpdates.withDriver(
+      StoreDriver(
+        false,
+        'BR',
+        httpClient: MockClient((_) async {
+          requested++;
+          return http.Response(
+            '',
+            503,
+            headers: {
+              'Date': 'Wed, 21 Oct 2015 07:28:00 GMT',
+              'Retry-After': 'Wed, 21 Oct 2015 07:33:00 GMT',
+            },
+          );
+        }),
+      ),
+    );
+    addTearDown(session.dispose);
+    for (var i = 0; i < 2; i++) {
+      await expectLater(session.check(), throwsA(isA<http.ClientException>()));
+      expect(session.nextCheckDelay().inSeconds, inInclusiveRange(295, 300));
+    }
+    expect(requested, 1);
+    expect(session.available, isNull);
+    expect(calls.where((call) => call.method == 'open'), isEmpty);
+  });
+
+  test(
+    'metadata honours only applicable deadlines from the same origin',
+    () async {
+      var calls = 0;
+      final reader = MetadataReader(
+        MockClient((r) async {
+          calls++;
+          return switch (calls) {
+            1 => http.Response('', 404, headers: {'retry-after': '600'}),
+            2 => http.Response('', 503, headers: {'retry-after': 'invalid'}),
+            3 => http.Response(
+              '',
+              429,
+              headers: {'retry-after': '999999999999999999999999999'},
+            ),
+            _ => http.Response('{}', 200),
+          };
+        }),
+      );
+      addTearDown(reader.dispose);
+      final url = Uri.https('one.example', '/version.json');
+      for (var i = 0; i < 3; i++) {
+        expect(reader.checkCooldown, Duration.zero);
+        await expectLater(
+          reader.read(url),
+          throwsA(isA<http.ClientException>()),
+        );
+      }
+      expect(reader.checkCooldown.inSeconds, inInclusiveRange(86395, 86400));
+      expect(
+        await reader.read(Uri.https('two.example', '/version.json')),
+        isEmpty,
+      );
+      await expectLater(reader.read(url), throwsA(isA<http.ClientException>()));
+      expect(calls, 4);
+    },
+  );
+
   test('metadata has one total deadline and ignores a late response', () async {
     final slow = Completer<http.Response>();
     var requests = 0;
@@ -521,7 +588,7 @@ void main() {
     );
     final pending = reader.read(url);
     await expectLater(pending, throwsA(isA<TimeoutException>()));
-    slow.complete(http.Response('{}', 200));
+    slow.complete(http.Response('', 503, headers: {'retry-after': '600'}));
     await expectLater(reader.read(url), throwsFormatException);
     expect(await reader.read(url), isEmpty);
     reader.dispose();

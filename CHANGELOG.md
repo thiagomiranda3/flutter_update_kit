@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Honor HTTP retry deadlines for App Store and browser metadata and
+  account for server clock differences on all HTTP update clients.
+
 * Configure retry, concurrency and timeout limits on both desktop feed
   adapters. UpdatePrompt respects server cooldowns when scheduling checks.
 

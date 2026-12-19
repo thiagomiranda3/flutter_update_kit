@@ -7,7 +7,7 @@ import 'package:http/http.dart' as http;
 import 'platform_contract.dart';
 
 /// Store adapter for Android Play or iOS App Store distribution.
-class StoreDriver extends PlatformDriver {
+class StoreDriver extends PlatformDriver implements CheckCooldown {
   /// Channel implemented by the Android and iOS plugins.
   static const channel = MethodChannel('flutter_update_kit/store');
 
@@ -56,6 +56,10 @@ class StoreDriver extends PlatformDriver {
   }
   @override
   Stream<StoreProgress> get progress => _events.stream;
+
+  @override
+  Duration get checkCooldown =>
+      android ? Duration.zero : _metadata.checkCooldown;
 
   @override
   Future<PlatformOffer?> check() async {

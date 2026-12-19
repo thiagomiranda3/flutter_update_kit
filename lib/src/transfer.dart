@@ -35,24 +35,6 @@ Future<({String tag, int count})?> _resumeRecord(
   }
 }
 
-// Keep server cooldowns independent of exponential backoff. A long wait
-// ends the operation instead of blocking the host or retrying too early.
-DateTime? _retryAfter(String? raw, DateTime now) {
-  if (raw == null || raw.length > 64) return null;
-  final value = raw.trim();
-  const horizon = Duration(days: 1);
-  if (RegExp(r'^[0-9]+$').hasMatch(value)) {
-    final seconds = int.tryParse(value) ?? horizon.inSeconds;
-    return now.add(Duration(seconds: min(seconds, horizon.inSeconds)));
-  }
-  try {
-    final parsed = HttpDate.parse(value);
-    return parsed.isAfter(now.add(horizon)) ? now.add(horizon) : parsed;
-  } on Object {
-    return null;
-  }
-}
-
 /// A response rejected by the native feed or artifact client.
 /// [uri] refers to the requested object, never its temporary signed URL.
 /// Prefer the numeric fields for diagnostics. Object paths may be private.

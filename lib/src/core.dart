@@ -19,6 +19,7 @@ import 'package:pub_semver/pub_semver.dart';
 import 'file_read.dart';
 import 'github_releases.dart';
 import 'response_body.dart';
+import 'retry_after.dart';
 import 'space.dart';
 import 'windows_installer.dart';
 

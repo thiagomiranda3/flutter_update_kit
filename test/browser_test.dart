@@ -12,6 +12,31 @@ import 'package:http/testing.dart';
 
 void main() {
   test(
+    'a deployment rate limit covers cache-busted URLs and blocks reload',
+    () async {
+      var requests = 0;
+      final driver = BrowserUpdatePlugin(
+        '1.0.0',
+        Uri.base.resolve('/release/'),
+        () => fail('No approval after rate limiting'),
+        MockClient((_) async {
+          if (++requests == 1) return http.Response('{"version":"2.0.0"}', 200);
+          return http.Response('', 429, headers: {'retry-after': '120'});
+        }),
+      );
+      addTearDown(driver.dispose);
+      final offer = (await driver.check())!;
+      await expectLater(
+        driver.apply(offer, immediate: false),
+        throwsA(isA<http.ClientException>()),
+      );
+      await expectLater(driver.check(), throwsA(isA<http.ClientException>()));
+      expect(requests, 2);
+      expect(driver.checkCooldown.inSeconds, inInclusiveRange(115, 120));
+    },
+  );
+
+  test(
     'same-origin check compares numeric build numbers and reloads on consent',
     () async {
       var build = '9';

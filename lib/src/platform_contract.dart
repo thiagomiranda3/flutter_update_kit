@@ -8,6 +8,7 @@ import 'package:pub_semver/pub_semver.dart';
 
 import 'github_releases.dart';
 import 'response_body.dart';
+import 'retry_after.dart';
 import 'windows_installer.dart';
 
 /// A release that the current installation can act on.
@@ -301,6 +302,14 @@ class MetadataReader {
   final Duration timeout;
   Completer<void>? _pending;
   bool _closed = false;
+  DateTime? _retryAt;
+  String? _limitedOrigin;
+
+  /// Remaining wait for the session's last rate-limited origin.
+  Duration get checkCooldown {
+    final wait = _retryAt?.difference(DateTime.now());
+    return wait != null && wait > Duration.zero ? wait : Duration.zero;
+  }
 
   /// Borrows the adapter's client. The deadline covers headers and body.
   MetadataReader(this._client, {this.timeout = const Duration(seconds: 15)});
@@ -309,6 +318,12 @@ class MetadataReader {
   Future<Map<String, dynamic>> read(Uri url) async {
     if (_closed || _pending != null) {
       throw StateError('Metadata reader closed or busy');
+    }
+    if (_limitedOrigin == url.origin && checkCooldown > Duration.zero) {
+      throw http.ClientException(
+        'Update metadata temporarily unavailable',
+        url,
+      );
     }
     final abort = _pending = Completer<void>();
     final request = http.AbortableRequest(
@@ -332,6 +347,18 @@ class MetadataReader {
     Completer<void> abort,
   ) async {
     final response = await _client.send(request);
+    if (!abort.isCompleted &&
+        (response.statusCode == 429 || response.statusCode == 503)) {
+      final headers = {
+        for (final e in response.headers.entries) e.key.toLowerCase(): e.value,
+      };
+      final now = DateTime.now().toUtc();
+      final deadline = retryDeadline(headers, now);
+      if (deadline != null && deadline.isAfter(now)) {
+        _limitedOrigin = request.url.origin;
+        _retryAt = deadline;
+      }
+    }
     const limit = 1024 * 1024;
     if (abort.isCompleted ||
         response.statusCode != 200 ||
