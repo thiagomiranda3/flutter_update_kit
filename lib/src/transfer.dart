@@ -133,6 +133,7 @@ extension _Transfer on UpdateKit {
     final marker = _file('$id.validator');
     final clock = Stopwatch()..start();
     int transferred = 0;
+    var fullOnly = false;
 
     Future<void> erase() async {
       if (await marker.exists()) await marker.delete();
@@ -140,11 +141,13 @@ extension _Transfer on UpdateKit {
     }
 
     Future<void> attempt() async {
+      if (_cancelled || _closed) throw http.RequestAbortedException(url);
+      var assembled = false;
       String? tag;
       var count = 0;
       final resumable = await _regularOrAbsent(partial);
       final hasMarker = await _regularOrAbsent(marker);
-      if (resumable && hasMarker && await marker.length() <= 520) {
+      if (!fullOnly && resumable && hasMarker && await marker.length() <= 520) {
         try {
           final raw = utf8.decode(await marker.readAsBytes());
           tag = _validator({'etag': raw, 'last-modified': raw});
@@ -194,9 +197,10 @@ extension _Transfer on UpdateKit {
               size: asset.size,
               ifRange: tag,
             );
-          } else if (asset.chunks.isNotEmpty) {
+          } else if (!fullOnly && asset.chunks.isNotEmpty) {
             await _rebuildChunks(asset, url, seed, compressed, append);
-          } else if (seed != null &&
+          } else if (!fullOnly &&
+              seed != null &&
               asset.blocks.isNotEmpty &&
               await seed.exists()) {
             await _reconstruct(asset, url, seed, append);
@@ -207,7 +211,8 @@ extension _Transfer on UpdateKit {
           await output.setPosition(0);
           count = 0;
         }
-        if (count == 0) {
+        assembled = count != 0;
+        if (!assembled) {
           await _fetch(
             url,
             asset.size,
@@ -229,7 +234,15 @@ extension _Transfer on UpdateKit {
       if (count < asset.size) {
         throw http.ClientException('Incomplete download', url);
       }
-      _require(await _valid(partial, asset), 'Artifact integrity failure');
+      final valid = count == asset.size && await _valid(partial, asset);
+      // An intact validator cannot prove a partial file survived a crash.
+      // Restart a bad reconstruction once, bypassing all local ingredients.
+      if (!valid && assembled && !fullOnly) {
+        fullOnly = true;
+        await erase();
+        return attempt();
+      }
+      _require(valid, 'Artifact integrity failure');
       if (_cancelled) throw http.RequestAbortedException(url);
       await partial.rename(destination.path);
       if (asset.chunks.isNotEmpty && cacheBytes > 0) {

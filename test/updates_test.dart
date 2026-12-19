@@ -710,49 +710,45 @@ void main() {
     );
   });
 
-  for (final ranges in [true, false]) {
-    test(
-      'rebuild signed installer with HTTP range support = $ranges',
-      () async {
-        const size = Artifact.blockSize;
-        final bytes = List.filled(size + 3, 7);
-        final seed = await File('${dir.path}/old.AppImage')
-            .writeAsBytes([...bytes.take(size), 0, 0, 0]);
-        final latest = await File('${dir.path}/app.AppImage')
-            .writeAsBytes(bytes);
-        final asset = await Artifact.fromFile(latest, differential: true);
-        final envelope = await Release(
-          app: 'demo',
-          channel: 'stable',
-          target: 'linux-x64',
-          version: '2.0.0',
-          installer: asset,
-        ).sign(key);
-        final requests = <String?>[];
-        final client = MockClient((request) async {
-          if (request.url.path.endsWith('.json')) {
-            return http.Response(envelope, 200);
-          }
-          final range = request.headers['range'];
-          requests.add(range);
-          if (ranges && range != null) {
-            return http.Response.bytes(
-              bytes.sublist(size),
-              206,
-              headers: {
-                'content-range': 'bytes $size-${size + 2}/${bytes.length}',
-              },
-            );
-          }
-          return http.Response.bytes(bytes, 200);
-        });
-        final updater = host(target: 'linux-x64', client: client);
-        await updater.download((await updater.check())!, reuseFrom: seed);
-        expect(requests, ['bytes=$size-${size + 2}', if (!ranges) null]);
-        expect((await updater.pendingInstaller())!.version, '2.0.0');
-        expect((await seed.readAsBytes()).last, 0);
-      },
-    );
+  for (final mode in ['valid', 'ignored', 'corrupt']) {
+    test('rebuild signed installer with HTTP range response = $mode', () async {
+      const size = Artifact.blockSize;
+      final bytes = List.filled(size + 3, 7);
+      final seed = await File('${dir.path}/old.AppImage')
+          .writeAsBytes([...bytes.take(size), 0, 0, 0]);
+      final latest = await File('${dir.path}/app.AppImage').writeAsBytes(bytes);
+      final asset = await Artifact.fromFile(latest, differential: true);
+      final envelope = await Release(
+        app: 'demo',
+        channel: 'stable',
+        target: 'linux-x64',
+        version: '2.0.0',
+        installer: asset,
+      ).sign(key);
+      final requests = <String?>[];
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('.json')) {
+          return http.Response(envelope, 200);
+        }
+        final range = request.headers['range'];
+        requests.add(range);
+        if (mode != 'ignored' && range != null) {
+          return http.Response.bytes(
+            mode == 'corrupt' ? [0, 1, 2] : bytes.sublist(size),
+            206,
+            headers: {
+              'content-range': 'bytes $size-${size + 2}/${bytes.length}',
+            },
+          );
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+      final updater = host(target: 'linux-x64', client: client);
+      await updater.download((await updater.check())!, reuseFrom: seed);
+      expect(requests, ['bytes=$size-${size + 2}', if (mode != 'valid') null]);
+      expect((await updater.pendingInstaller())!.version, '2.0.0');
+      expect((await seed.readAsBytes()).last, 0);
+    });
   }
 
   test(
@@ -829,6 +825,65 @@ void main() {
     expect(await marker.exists(), isFalse);
     expect(await boot(next), '2.0.0');
   });
+
+  for (final validFull in [true, false]) {
+    test(
+      'corrupted prefix with unchanged ETag retries one full file, valid = $validFull',
+      () async {
+        await publish('2.0.0');
+        final data = server['main.evc']!;
+        final ranges = <String?>[];
+        final desktop = host(
+          retries: 0,
+          client: MockClient((r) async {
+            if (r.url.path.endsWith('.json')) {
+              return http.Response.bytes(server['update.json']!, 200);
+            }
+            ranges.add(r.headers['range']);
+            switch (ranges.length) {
+              case 1:
+                return http.Response.bytes(
+                  data.take(2).toList(),
+                  200,
+                  headers: {'etag': '"same"'},
+                );
+              case 2:
+                return http.Response.bytes(
+                  data.sublist(2),
+                  206,
+                  headers: {'etag': '"same"', 'content-range': 'bytes 2-4/5'},
+                );
+              case 3:
+                return http.Response.bytes(
+                  validFull ? data : List.filled(data.length, 0),
+                  200,
+                );
+              default:
+                fail('Unbounded fallback');
+            }
+          }),
+        );
+        final offer = (await desktop.check())!;
+        await expectLater(
+          desktop.download(offer),
+          throwsA(isA<http.ClientException>()),
+        );
+        final part = await dir
+            .list(recursive: true)
+            .firstWhere((e) => e.path.endsWith('.part'));
+        await (part as File).writeAsBytes([0, 0]);
+        if (validFull) {
+          await desktop.download(offer);
+          expect(await boot(desktop), '2.0.0');
+        } else {
+          await expectLater(desktop.download(offer), throwsFormatException);
+          expect(await boot(desktop), isNull);
+        }
+        expect(ranges, [null, 'bytes=2-4', null]);
+        expect(await part.exists(), isFalse);
+      },
+    );
+  }
 
   test('a linked storage namespace cannot redirect app writes', () async {
     await kit.skip('1.1.0');

@@ -876,16 +876,31 @@ class UpdateKit {
     File seed,
     Future<void> Function(List<int>, {bool local}) append,
   ) async {
-    final reusable = await _seedOffsets(seed.path, asset.blocks);
-    if (_cancelled) throw http.RequestAbortedException(url);
-    if (reusable.isEmpty) return;
-    final input = await seed.open();
+    final Map<int, int> reusable;
+    final RandomAccessFile input;
+    try {
+      reusable = await _seedOffsets(seed.path, asset.blocks);
+      if (_cancelled) throw http.RequestAbortedException(url);
+      if (reusable.isEmpty) return;
+      input = await seed.open();
+    } on FileSystemException {
+      // The optional local seed disappeared or is no longer readable.
+      return;
+    }
     try {
       for (int i = 0; i < asset.blocks.length;) {
         final start = i * Artifact.blockSize;
         if (reusable.containsKey(i)) {
-          await input.setPosition(reusable[i]!);
-          await append(await input.read(Artifact.blockSize), local: true);
+          final length = min(Artifact.blockSize, asset.size - start);
+          final Uint8List bytes;
+          try {
+            await input.setPosition(reusable[i]!);
+            bytes = await input.read(length);
+          } on FileSystemException {
+            throw const _RangeUnavailable();
+          }
+          if (bytes.length != length) throw const _RangeUnavailable();
+          await append(bytes, local: true);
           i++;
         } else {
           while (i < asset.blocks.length && !reusable.containsKey(i)) {
