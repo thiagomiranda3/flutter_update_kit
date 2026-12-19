@@ -6,7 +6,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/platform_updates.dart';
 import 'package:flutter_update_kit/src/native_driver.dart'
     show createInstallerDriver;
@@ -29,6 +31,14 @@ void main() {
       final bytes = utf8.encode('fixture $target');
       final previous = await File('${temp.path}/previous')
           .writeAsBytes(Uint8List(size)..fillRange(0, size, 103));
+      final release = await Release.verify(
+        utf8.decode(wire),
+        SimplePublicKey(base64Decode(public), type: KeyPairType.ed25519),
+      );
+      final estimate = await release.installer!.estimateTransfer(
+        reuseFrom: previous,
+      );
+      expect(estimate.differential, isTrue);
       final source = GitHubReleases(
         owner: 'thiagomiranda3',
         repository: 'Getman',
@@ -105,6 +115,8 @@ void main() {
       expect(checks, 3);
       expect(saves, 2);
       expect(reads, 1);
+      expect(estimate.requests, reads);
+      expect(estimate.bytes, bytes.length);
     });
   }
 }

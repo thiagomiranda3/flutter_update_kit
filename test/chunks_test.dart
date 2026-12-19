@@ -483,6 +483,7 @@ void main() {
     await asset.verifySidecar(sidecar);
     final payload = await sidecar.readAsBytes();
     expect(payload.length, lessThan(10000));
+    final estimate = await asset.estimateTransfer(useZstd: true);
     final envelope = await Release(
       app: 'demo',
       channel: 'stable',
@@ -524,6 +525,10 @@ void main() {
       addTearDown(kit.dispose);
       await kit.download((await kit.check())!);
       expect(compressed, 1);
+      if (!damage) {
+        expect(estimate.requests, compressed + full);
+        expect(estimate.bytes, kit.lastEvent!.transferred);
+      }
       expect(full, damage ? 1 : 0);
       expect(kit.lastEvent!.received, asset.size);
       expect(kit.lastEvent!.total, asset.size);
