@@ -18,7 +18,10 @@ struct AOTPatch {
     static func hash(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
 
     static func read(_ file: URL, limit: Int = limit) throws -> Data {
-        let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        // Foundation can cache metadata on a URL between verifications.
+        var current = file
+        current.removeAllCachedResourceValues()
+        let values = try current.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard values.isRegularFile == true, values.isSymbolicLink != true,
               let size = values.fileSize, size > 0, size <= limit else { throw AOTError.corrupt }
         let data = try Data(contentsOf: file)

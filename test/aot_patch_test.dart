@@ -38,6 +38,31 @@ void main() {
     signer: key,
   );
 
+  if (Platform.isMacOS) {
+    test('Swift validates the Dart patch, base and offline receipt', () async {
+      file(next, binary).writeAsStringSync('longer replacement');
+      final root = base.parent.path;
+      File('$root/patch').writeAsBytesSync(await build());
+      File('$root/key').writeAsBytesSync(
+        (await key.extractPublicKey() as SimplePublicKey).bytes,
+      );
+      final arch = (await Process.run('/usr/bin/uname', [
+        '-m',
+      ])).stdout.toString().trim();
+      final compiler = await Process.run('/usr/bin/swiftc', [
+        '-target',
+        '$arch-apple-macosx12.0',
+        'macos/flutter_update_kit/Sources/flutter_update_kit/AOTPatch.swift',
+        'test/aot_decoder.swift',
+        '-o',
+        '$root/decoder',
+      ]);
+      expect(compiler.exitCode, 0, reason: compiler.stderr.toString());
+      final result = await Process.run('$root/decoder', [root]);
+      expect(result.exitCode, 0, reason: result.stderr.toString());
+    }, timeout: const Timeout(Duration(minutes: 2)));
+  }
+
   for (final target in ['new', 'longer replacement']) {
     test('authenticated delta reconstructs $target', () async {
       file(next, binary).writeAsStringSync(target);
