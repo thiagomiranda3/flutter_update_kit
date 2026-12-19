@@ -60,6 +60,10 @@ class PlatformOffer {
   /// still require the complete [totalBytes].
   final int? estimatedDownloadBytes;
 
+  /// A previous attempt could not stay within its smaller estimate. Show
+  /// the full installer size and obtain fresh approval before retrying.
+  final bool requiresFullDownload;
+
   /// Initial Play download progress, or null if there is no usable snapshot.
   double? get downloadFraction => phase == 'downloading' && totalBytes > 0
       ? (downloadedBytes / totalBytes).clamp(0.0, 1.0)
@@ -82,7 +86,14 @@ class PlatformOffer {
     this.downloadedBytes = 0,
     this.totalBytes = 0,
     this.estimatedDownloadBytes,
+    this.requiresFullDownload = false,
   });
+}
+
+/// Internal signal to invalidate an offer when its estimated size changes.
+class RecheckDownload implements Exception {
+  /// Ask the platform session to return false and clear its current offer.
+  const RecheckDownload();
 }
 
 /// Progress from Play or a signed desktop installer download.
@@ -182,6 +193,11 @@ class DesktopFeed {
   /// previous installer on a worker isolate before showing the offer.
   final bool previewDownload;
 
+  /// Include a preview and stop if an attempt needs more payload bytes
+  /// than shown. Recheck for a new offer before requesting more bytes.
+  /// This excludes headers, metadata and unsolicited server traffic.
+  final bool confirmLargerDownload;
+
   /// Optional trusted, absolute local Zstandard executable for signed frames.
   final String? zstdPath;
 
@@ -244,6 +260,7 @@ class DesktopFeed {
     this.previousInstaller,
     this.reusePreviousInstaller = false,
     this.previewDownload = false,
+    this.confirmLargerDownload = false,
     this.zstdPath,
     this.retries = 2,
     this.parallelism = 3,
@@ -284,6 +301,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     super.previousInstaller,
     super.reusePreviousInstaller,
     super.previewDownload,
+    super.confirmLargerDownload,
     super.zstdPath,
     super.retries,
     super.parallelism,

@@ -112,6 +112,8 @@ class PlatformUpdates {
 
   /// Requests the current offer. True reports handoff, not successful installation.
   ///
+  /// With [DesktopFeed.confirmLargerDownload], a larger transfer returns
+  /// false and clears [available]. Call [check] and present the new size.
   /// On Google Play set [immediate] for a supported full-screen flow.
   /// Other stores handle their own presentation and restart policy.
   /// Pass the exact [expected] offer shown to the user if consent or saving
@@ -131,6 +133,10 @@ class PlatformUpdates {
             .then((accepted) {
               if (accepted) _offer = null;
               return accepted;
+            })
+            .onError<RecheckDownload>((_, _) {
+              _offer = null;
+              return false;
             })
             .whenComplete(() => _applying = null);
   }

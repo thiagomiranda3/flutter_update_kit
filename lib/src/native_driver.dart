@@ -104,5 +104,6 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
     ),
     reuseFrom: path == null ? null : File(path),
     previewDownload: config.previewDownload,
+    confirmLargerDownload: config.confirmLargerDownload,
   );
 }

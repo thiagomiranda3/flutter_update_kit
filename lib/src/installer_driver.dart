@@ -18,6 +18,10 @@ class InstallerDriver extends PlatformDriver
   /// Read local transfer state when checking for an available installer.
   final bool previewDownload;
 
+  /// Require fresh consent before a transfer can exceed a smaller estimate.
+  final bool confirmLargerDownload;
+  (String, String)? _fallback;
+
   bool _downloading = false;
   bool _cancelled = false;
   PlatformOffer? _checked;
@@ -29,6 +33,7 @@ class InstallerDriver extends PlatformDriver
     this._updater, {
     this.reuseFrom,
     this.previewDownload = false,
+    this.confirmLargerDownload = false,
   }) {
     if (_updater.autoDownload || _updater.autoInstallOnAppQuit) {
       throw ArgumentError(
@@ -88,19 +93,28 @@ class InstallerDriver extends PlatformDriver
     if (value.kind != UpdateKind.installer) {
       throw StateError('Expected an installer feed');
     }
-    final estimate = previewDownload && !value.installerReady
+    final r = value.release;
+    final asset = r.installer!;
+    if (value.installerReady || _fallback != (r.version, asset.digest)) {
+      _fallback = null;
+    }
+    final full = _fallback != null && _updater.resumableBytes == 0;
+    final estimate =
+        !full &&
+            (previewDownload || confirmLargerDownload) &&
+            !value.installerReady
         ? await _updater.kit.estimateDownload(value, reuseFrom: reuseFrom)
         : null;
     _approved = value;
-    final r = value.release;
     return _checked = PlatformOffer(
       r.version,
       notes: r.notes,
-      totalBytes: r.installer!.size,
+      totalBytes: asset.size,
       downloadedBytes: value.installerReady
-          ? r.installer!.size
+          ? asset.size
           : _updater.resumableBytes,
-      estimatedDownloadBytes: estimate?.bytes,
+      estimatedDownloadBytes: full ? asset.size : estimate?.bytes,
+      requiresFullDownload: full,
       phase: value.installerReady ? 'ready' : 'idle',
       mandatory: r.requiredAt(DateTime.now()),
       mandatoryAfter: r.mandatoryAfter,
@@ -121,7 +135,22 @@ class InstallerDriver extends PlatformDriver
     _downloading = true;
     _cancelled = false;
     try {
-      await _updater.downloadUpdate(reuseFrom: reuseFrom);
+      await _updater.downloadUpdate(
+        reuseFrom: reuseFrom,
+        maxTransferBytes: confirmLargerDownload
+            ? offer.estimatedDownloadBytes
+            : null,
+        useDifferential: !offer.requiresFullDownload,
+      );
+    } on TransferLimitException {
+      if (!confirmLargerDownload ||
+          offer.estimatedDownloadBytes == offer.totalBytes) {
+        rethrow;
+      }
+      _fallback = (offer.version, approved.artifact!.digest);
+      _approved = null;
+      _checked = null;
+      throw const RecheckDownload();
     } on http.RequestAbortedException {
       if (!_cancelled) rethrow;
       return false;
