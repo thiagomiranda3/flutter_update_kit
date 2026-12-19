@@ -202,6 +202,14 @@ class MigrationProfiles {
 /// Selected version, whether recovery was needed and child exit code.
 typedef LaunchResult = ({String version, bool rolledBack, int exitCode});
 
+/// A validated manual rollback target. A later rollback rechecks both the
+/// launcher journal and the previous installation before selecting it.
+typedef RollbackPreview = ({
+  String currentVersion,
+  String rollbackVersion,
+  bool restoresProfile,
+});
+
 /// Controls one verified application process and its recovery journal.
 class BundleSupervisor {
   /// Expected app identifier and executable path relative to each slot.
@@ -309,23 +317,57 @@ class BundleSupervisor {
     }
   }
 
+  /// Checks whether the exact confirmed upgrade can be reverted without
+  /// changing the selection or launching either app. Use with the app closed.
+  Future<RollbackPreview> previewRollback(
+    BundleSlot base,
+    BundleSlot expected,
+  ) => _exclusive(() async {
+    final state = await _manualSelection(base, expected);
+    final restoresProfile = state['profile'] != null;
+    await _selectPrevious(state, base, expected);
+    return (
+      currentVersion: expected.version,
+      rollbackVersion: base.version,
+      restoresProfile: restoresProfile,
+    );
+  });
+
+  Future<Map<String, dynamic>> _manualSelection(
+    BundleSlot base,
+    BundleSlot expected,
+  ) async {
+    final state = await _readJournal();
+    if (state['active'] != expected.signature ||
+        state['previous'] != base.signature ||
+        state.containsKey('trial') ||
+        Version.parse(expected.version) <= Version.parse(base.version)) {
+      throw const RecoveryRequired('No matching confirmed upgrade');
+    }
+    return state;
+  }
+
   /// Selects the verified predecessor and its saved profile for the next
   /// launch. Call from the external launcher with the app stopped. No
   /// data is deleted or merged. Legacy journals lack the predecessor
   /// attestation and need a new confirmed upgrade before manual rollback.
   Future<void> rollbackConfirmed(BundleSlot base, BundleSlot expected) =>
       _exclusive(() async {
-        final state = await _readJournal();
-        if (state['active'] != expected.signature ||
-            state['previous'] != base.signature ||
-            state.containsKey('trial') ||
-            Version.parse(expected.version) <= Version.parse(base.version)) {
-          throw const RecoveryRequired('No matching confirmed upgrade');
-        }
+        final state = await _manualSelection(base, expected);
         await _restore(state, base, expected);
       });
 
   Future<void> _restore(
+    Map<String, dynamic> state,
+    BundleSlot base,
+    BundleSlot candidate,
+  ) async {
+    await _selectPrevious(state, base, candidate);
+    await _save(state);
+  }
+
+  // Mutates only the private in-memory snapshot supplied by the caller.
+  Future<void> _selectPrevious(
     Map<String, dynamic> state,
     BundleSlot base,
     BundleSlot candidate,
@@ -353,7 +395,6 @@ class BundleSupervisor {
     state.remove('failures');
     state['active'] = base.signature;
     state['rejected'] = candidate.signature;
-    await _save(state);
   }
 
   /// The caller supplies a previously trusted base and a candidate. Keep the

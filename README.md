@@ -341,9 +341,21 @@ Use MigrationProfiles for compatible host-managed data, or design backward-compa
 
 ### Manually restoring a confirmed installation
 
-Use this with the external two-slot launcher only. Close the app first and
-obtain explicit approval for the rollback. Run the following command with
-the same trusted local configuration used to confirm the upgrade.
+Use the external two-slot launcher with the app closed and the trusted
+local configuration used for the confirmed upgrade. First inspect the
+recorded pair and verify the previous installation and profile.
+
+```sh
+fvm dart run bin/launch.dart --check-rollback trusted-local-config.json
+```
+
+The equivalent API is `await supervisor.previewRollback(base, candidate)`.
+The CLI returns JSON with `currentVersion`, `rollbackVersion` and
+`restoresProfile`. Versions come from the supplied configuration.
+A successful preview leaves the journal unchanged and starts no child.
+A busy launcher or an unavailable rollback returns exit code 78.
+Get explicit approval for the change before running the following command.
+The launcher repeats its checks before saving the selection.
 
 ```sh
 fvm dart run bin/launch.dart --rollback-confirmed trusted-local-config.json

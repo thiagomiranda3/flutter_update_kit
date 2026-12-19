@@ -164,7 +164,25 @@ void main() {
       throwsA(isA<RecoveryRequired>()),
     );
     expect(jsonDecode(await journal.readAsString()), valid);
+    await expectLater(
+      supervisor.previewRollback(base, next),
+      throwsA(isA<RecoveryRequired>()),
+    );
     await relocated.rename(saved.path);
+    final preview = await supervisor.previewRollback(base, next);
+    expect(preview, (
+      currentVersion: '1.2.0',
+      rollbackVersion: '1.1.0',
+      restoresProfile: true,
+    ));
+    expect(jsonDecode(await journal.readAsString()), valid);
+    await entry.writeAsString('invalid after approval');
+    await expectLater(
+      supervisor.rollbackConfirmed(base, next),
+      throwsA(isA<RecoveryRequired>()),
+    );
+    expect(jsonDecode(await journal.readAsString()), valid);
+    await entry.writeAsString('valid');
     await supervisor.rollbackConfirmed(base, next);
     final restored = jsonDecode(await journal.readAsString());
     expect(restored, {

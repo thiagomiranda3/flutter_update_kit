@@ -47,14 +47,19 @@ Future<void> main(List<String> args) async {
       }),
     );
 
-    Future<void> invoke({
+    Future<String> invoke({
+      bool preview = false,
       bool rollback = false,
       int expected = 0,
       String? reason,
     }) async {
       final result = await Process.run(
         launcher,
-        [if (rollback) '--rollback-confirmed', config.path],
+        [
+          if (preview) '--check-rollback',
+          if (rollback) '--rollback-confirmed',
+          config.path,
+        ],
         environment: {'GETMAN_TRIAL': 'healthy'},
       ).timeout(const Duration(seconds: 30));
       if (result.exitCode != expected ||
@@ -63,12 +68,14 @@ Future<void> main(List<String> args) async {
           'Launcher returned ${result.exitCode}: ${result.stderr}',
         );
       }
+      return result.stdout.toString();
     }
 
     final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
       await invoke(rollback: true, expected: 78, reason: 'launcher lock');
+      await invoke(preview: true, expected: 78, reason: 'launcher lock');
       if (await journal.exists()) throw StateError('Contender wrote a journal');
     } finally {
       await lock.close();
@@ -90,6 +97,15 @@ Future<void> main(List<String> args) async {
         await saved.readAsString() != 'migrated') {
       throw StateError('CLI missed the first upgrade');
     }
+    final before = await journal.readAsString();
+    final preview = jsonDecode(await invoke(preview: true));
+    if (preview['currentVersion'] != '1.1.0' ||
+        preview['rollbackVersion'] != '1.0.0' ||
+        preview['restoresProfile'] != true ||
+        await journal.readAsString() != before) {
+      throw StateError('Invalid rollback preview');
+    }
+    stdout.writeln('Verified rollback preview without changing the journal');
     await invoke(rollback: true);
     await invoke();
     await invoke(

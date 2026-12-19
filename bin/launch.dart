@@ -10,8 +10,11 @@ import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
   final rollback = args.length == 2 && args.first == '--rollback-confirmed';
-  if (!rollback && args.length != 1) {
-    stderr.writeln('launch [--rollback-confirmed] trusted-local-config.json');
+  final preview = args.length == 2 && args.first == '--check-rollback';
+  if (!rollback && !preview && args.length != 1) {
+    stderr.writeln(
+      'launch [--check-rollback|--rollback-confirmed] trusted-local-config.json',
+    );
     exitCode = 64;
     return;
   }
@@ -82,6 +85,17 @@ Future<void> main(List<String> args) async {
     },
   );
   try {
+    if (preview) {
+      final result = await supervisor.previewRollback(base, candidate);
+      stdout.writeln(
+        jsonEncode({
+          'currentVersion': result.currentVersion,
+          'rollbackVersion': result.rollbackVersion,
+          'restoresProfile': result.restoresProfile,
+        }),
+      );
+      return;
+    }
     if (rollback) {
       await supervisor.rollbackConfirmed(base, candidate);
       stdout.writeln(

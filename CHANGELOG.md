@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Preview whole-app rollback with `--check-rollback` or `previewRollback`.
+  Retain the selected profile on transient installation reads. Clean up
+  unused migration copies after a failed trial journal write.
+
 * Cancel large seed scans, digest checks and AOT reads between blocks,
   closing files before cleanup. Preserve interrupted downloads across
   unrelated journal updates.
