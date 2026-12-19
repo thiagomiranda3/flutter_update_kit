@@ -42,3 +42,37 @@ internal class PlayRequests<T : Any> {
         return reply
     }
 }
+
+// The deadline covers only appUpdateInfo. A presented Play UI and an accepted
+// installation have independent lifetimes and must not time out as lookups.
+internal class PlayLookups<T : Any>(
+    private val schedule: (Runnable) -> Unit,
+    private val cancel: (Runnable) -> Unit,
+) {
+    private val pending = java.util.IdentityHashMap<T, Runnable>()
+
+    fun begin(reply: T, timeout: () -> Unit) {
+        check(!pending.containsKey(reply))
+        val timer = object : Runnable {
+            override fun run() {
+                if (pending[reply] !== this) return
+                pending.remove(reply)
+                timeout()
+            }
+        }
+        pending[reply] = timer
+        schedule(timer)
+    }
+
+    fun finish(reply: T): Boolean {
+        val timer = pending.remove(reply) ?: return false
+        cancel(timer)
+        return true
+    }
+
+    fun detach(): List<T> {
+        val replies = pending.keys.toList()
+        replies.forEach { finish(it) }
+        return replies
+    }
+}

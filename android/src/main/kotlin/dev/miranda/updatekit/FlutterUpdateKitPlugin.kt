@@ -3,6 +3,8 @@ package dev.miranda.updatekit
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import com.google.android.play.core.appupdate.AppUpdateInfo
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
@@ -24,6 +26,11 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
     private var binding: ActivityPluginBinding? = null
     private var channel: MethodChannel? = null
     private val requests = PlayRequests<MethodChannel.Result>()
+    private val main = Handler(Looper.getMainLooper())
+    private val lookups = PlayLookups<MethodChannel.Result>(
+        schedule = { main.postDelayed(it, 30_000L) },
+        cancel = { main.removeCallbacks(it) },
+    )
     private val requestCode = 0x5521
     private val listener = InstallStateUpdatedListener { state ->
         channel?.invokeMethod("progress", mapOf(
@@ -54,6 +61,9 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
 
     override fun onDetachedFromEngine(engine: FlutterPlugin.FlutterPluginBinding) {
         onDetachedFromActivity()
+        lookups.detach().forEach {
+            it.error("detached", "Engine closed during Play lookup", null)
+        }
         manager?.unregisterListener(listener)
         manager = null
         channel?.setMethodCallHandler(null)
@@ -68,7 +78,10 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
     private fun detach(rotating: Boolean) {
         binding?.removeActivityResultListener(this)
         binding = null
-        requests.detach(rotating)?.error("detached", "Activity closed during update", null)
+        requests.detach(rotating)?.let {
+            lookups.finish(it)
+            it.error("detached", "Activity closed during update", null)
+        }
     }
 
     override fun onDetachedFromActivityForConfigChanges() = detach(true)
@@ -92,7 +105,12 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
     override fun onMethodCall(call: MethodCall, reply: MethodChannel.Result) {
         val play = manager ?: return reply.error("detached", "Engine is detached", null)
         if (call.method == "cancelOpen") {
-            call.argument<Int>("request")?.let { requests.withdraw(it)?.success(false) }
+            call.argument<Int>("request")?.let { token ->
+                requests.withdraw(token)?.let {
+                    lookups.finish(it)
+                    it.success(false)
+                }
+            }
             return reply.success(null)
         }
         if (call.method !in listOf("check", "start", "complete")) return reply.notImplemented()
@@ -105,7 +123,15 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
         }
         // Play requires fresh, single-use information. A closed activity
         // or disposed session cannot open Play from a delayed callback.
-        play.appUpdateInfo.addOnCompleteListener { task ->
+        val lookup = try {
+            play.appUpdateInfo
+        } catch (error: Exception) {
+            fail("play", error.message)
+            return
+        }
+        lookups.begin(reply) { fail("timeout", "Google Play lookup timed out") }
+        lookup.addOnCompleteListener { task ->
+            if (!lookups.finish(reply)) return@addOnCompleteListener
             if (action && !requests.awaiting(reply)) return@addOnCompleteListener
             if (manager !== play) {
                 fail("detached", "Engine changed")

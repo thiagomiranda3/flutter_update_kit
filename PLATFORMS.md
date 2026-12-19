@@ -115,7 +115,10 @@ The flexible flow allows use during download. Listen to `updates.progress`
 and recheck on a ready event or on resume. Apply a ready offer after the
 user approves restart. Interrupted immediate flows have `resume == true`.
 Starting or completing an update reserves one native request while Play
-refreshes its metadata. Disposing the session during that lookup withdraws
+refreshes its metadata. Each native lookup has a 30-second deadline.
+A timeout releases the request for retry. A late result cannot open Play.
+The deadline ends before a Play dialog opens or installation begins.
+Disposing the session during that lookup withdraws
 the request. Rotating before dispatch requires a fresh check. After
 dispatch, rotation retains the pending result and Play controls the flow.
 Observe cancellation, unavailable modes, configuration changes and a

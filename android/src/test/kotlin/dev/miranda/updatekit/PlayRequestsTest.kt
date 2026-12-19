@@ -58,4 +58,49 @@ class PlayRequestsTest {
         assertNull(gate.finish(first))
         assertSame(next, gate.withdraw(8))
     }
+
+    @Test fun timeoutAllowsANewLookupAndRejectsTheLateReply() {
+        val timers = mutableListOf<Runnable>()
+        val lookups = PlayLookups<Any>({ timers.add(it) }, { timers.remove(it) })
+        var timeouts = 0
+        assertTrue(gate.reserve(first, 3))
+        lookups.begin(first) {
+            assertSame(first, gate.finish(first))
+            timeouts++
+        }
+        val timer = timers.single()
+        timer.run()
+        assertFalse(lookups.finish(first))
+        assertTrue(gate.reserve(next, 4))
+        timer.run()
+        assertEquals(1, timeouts)
+        assertTrue(gate.awaiting(next))
+    }
+
+    @Test fun lookupTimerCannotInterruptAnOpenPlayFlow() {
+        val timers = mutableListOf<Runnable>()
+        val lookups = PlayLookups<Any>({ timers.add(it) }, { timers.remove(it) })
+        assertTrue(gate.reserve(first, 1))
+        lookups.begin(first) { fail("Unexpected timeout") }
+        val timer = timers.single()
+        assertTrue(lookups.finish(first))
+        assertTrue(timers.isEmpty())
+        assertTrue(gate.dispatch(first, false))
+        timer.run()
+        assertSame(first, gate.activityResult())
+    }
+
+    @Test fun engineShutdownReleasesEveryLookupExactlyOnce() {
+        val timers = mutableListOf<Runnable>()
+        val lookups = PlayLookups<Any>({ timers.add(it) }, { timers.remove(it) })
+        listOf(first, next).forEach { reply ->
+            lookups.begin(reply) { fail("Unexpected timeout") }
+        }
+        val late = timers.toList()
+        assertEquals(setOf(first, next), lookups.detach().toSet())
+        assertTrue(timers.isEmpty())
+        assertTrue(lookups.detach().isEmpty())
+        assertFalse(lookups.finish(first))
+        late.forEach { it.run() }
+    }
 }
