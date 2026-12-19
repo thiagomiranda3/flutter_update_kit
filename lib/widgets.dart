@@ -7,6 +7,7 @@ import 'dart:async';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:http/http.dart' show RequestAbortedException;
 
 export 'recovery_panel.dart';
 
@@ -116,6 +117,8 @@ class _UpdatePanelState extends State<UpdatePanel> {
     setState(() => _busy = true);
     try {
       await action();
+    } on RequestAbortedException {
+      // User cancellation and pause are already reflected by the event stream.
     } on Object {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)
@@ -134,6 +137,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
         event?.phase == Phase.downloading || event?.phase == Phase.retrying;
     final ready = event?.phase == Phase.ready;
     final offer = event?.update;
+    final paused = event?.error is DownloadPaused && updater.canResumeDownload;
     final stagedAot = ready && offer?.stagedAot == true;
     final available =
         event?.phase == Phase.available &&
@@ -142,7 +146,9 @@ class _UpdatePanelState extends State<UpdatePanel> {
     final notes =
         (offer ?? (downloading ? updater.available : null))?.release.notes ??
         '';
-    final button = ready
+    final button = paused
+        ? 'Resume download'
+        : ready
         ? (offer?.kind == UpdateKind.installer
               ? 'Restart and install'
               : 'Apply update')
@@ -153,7 +159,8 @@ class _UpdatePanelState extends State<UpdatePanel> {
         await updater.quitAndInstall(expected: offer!.release);
       } else if (ready) {
         await widget.activate?.call();
-      } else if (available && identical(offer, updater.available)) {
+      } else if (paused && updater.canResumeDownload ||
+          available && identical(offer, updater.available)) {
         await updater.downloadUpdate();
       } else {
         await updater.checkForUpdates(manual: true);
@@ -169,7 +176,7 @@ class _UpdatePanelState extends State<UpdatePanel> {
           child: Text(
             [
               if (event?.version != null) event!.version!,
-              _label(event?.phase.name ?? 'idle'),
+              _label(paused ? 'Paused' : event?.phase.name ?? 'idle'),
             ].join(' · '),
           ),
         ),
@@ -185,7 +192,19 @@ class _UpdatePanelState extends State<UpdatePanel> {
             semanticsLabel: _label('Download progress'),
             value: event!.total == 0 ? null : event.received / event.total,
           ),
-          TextButton(onPressed: updater.cancel, child: Text(_label('Cancel'))),
+          Wrap(
+            children: [
+              if (updater.canPauseDownload)
+                TextButton(
+                  onPressed: updater.pauseDownload,
+                  child: Text(_label('Pause')),
+                ),
+              TextButton(
+                onPressed: updater.cancel,
+                child: Text(_label('Cancel')),
+              ),
+            ],
+          ),
         ] else
           FilledButton(
             onPressed:

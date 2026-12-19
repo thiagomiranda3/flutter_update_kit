@@ -22,7 +22,7 @@ class _Host {
 
   _Host(this.root, this.key);
 
-  static Future<_Host> create() async {
+  static Future<_Host> create({http.Client? client}) async {
     final host = _Host(
       await Directory.systemTemp.createTemp('panel-'),
       await Ed25519().newKeyPair(),
@@ -37,13 +37,15 @@ class _Host {
       feed: Uri.https('example.invalid', '/index.json'),
       storage: host.root,
       publicKey: base64Encode((await host.key.extractPublicKey()).bytes),
-      client: MockClient((req) async {
-        host.requests++;
-        return http.Response.bytes(
-          host.server[req.url.pathSegments.last]!,
-          200,
-        );
-      }),
+      client:
+          client ??
+          MockClient((req) async {
+            host.requests++;
+            return http.Response.bytes(
+              host.server[req.url.pathSegments.last]!,
+              200,
+            );
+          }),
     );
     addTearDown(() async {
       host.kit.dispose();
@@ -56,6 +58,7 @@ class _Host {
     String version, {
     bool installer = false,
     String notes = '',
+    bool download = true,
   }) async {
     final bytes = utf8.encode(version);
     final name = installer ? 'demo.deb' : 'main.evc';
@@ -76,7 +79,7 @@ class _Host {
       module: installer ? null : asset,
     );
     server['index.json'] = utf8.encode(await release.sign(key));
-    await kit.download((await kit.check())!);
+    if (download) await kit.download((await kit.check())!);
   }
 }
 
@@ -167,6 +170,79 @@ void main() {
       expect(find.byType(FilledButton), findsNothing);
     },
   );
+
+  testWidgets('pause and resume without failure feedback or asking to quit', (
+    tester,
+  ) async {
+    final stream = StreamController<List<int>>();
+    addTearDown(() => unawaited(stream.close()));
+    late _Host host;
+    final ranges = <String?>[];
+    final adapter = MockClient.streaming((request, _) async {
+      final path = request.url.pathSegments.last;
+      final bytes = host.server[path]!;
+      if (path == 'index.json') {
+        return http.StreamedResponse(Stream.value(bytes), 200);
+      }
+      ranges.add(request.headers['range']);
+      if (ranges.length == 1) {
+        stream.add(bytes.sublist(0, 2));
+        return http.StreamedResponse(
+          stream.stream,
+          200,
+          headers: {'etag': '"x"'},
+        );
+      }
+      return http.StreamedResponse(
+        Stream.value(bytes.sublist(2)),
+        206,
+        headers: {'etag': '"x"', 'content-range': 'bytes 2-4/5'},
+      );
+    });
+    host = (await tester.runAsync(() => _Host.create(client: adapter)))!;
+    final updater = AutoUpdater(
+      host.kit,
+      autoDownload: false,
+      prepareToQuit: () async => fail('Unexpected approval'),
+      quit: () async => fail('Unexpected quit'),
+    );
+    await tester.runAsync(() async {
+      await host.stage(
+        '1.1.0',
+        installer: true,
+        notes: 'Fixes',
+        download: false,
+      );
+      await updater.checkForUpdates();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UpdatePanel(updater: updater)),
+      ),
+    );
+    Future<void> waitFor(String text) async {
+      for (var i = 0; i < 500; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.text(text).evaluate().isNotEmpty) return;
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+      fail('Panel did not show $text');
+    }
+
+    await tester.tap(find.text('Download'));
+    await waitFor('Pause');
+    await tester.tap(find.text('Pause'));
+    await waitFor('Resume download');
+    expect(find.text('1.1.0 · Paused'), findsOneWidget);
+    expect(find.text('Fixes'), findsOneWidget);
+    expect(find.text('Update failed'), findsNothing);
+    await tester.tap(find.text('Resume download'));
+    await waitFor('Restart and install');
+    expect(ranges, [null, 'bytes=2-4']);
+    expect(find.text('Update failed'), findsNothing);
+  });
 
   testWidgets('discarding a staged update clears old panel notes and actions', (
     tester,
