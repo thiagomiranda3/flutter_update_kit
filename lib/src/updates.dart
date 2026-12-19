@@ -600,6 +600,12 @@ class UpdateKit {
       if (offset != null) request.headers['Range'] = 'bytes=$range';
       if (ifRange != null) request.headers['If-Range'] = ifRange;
       final token = accessToken;
+      final githubAsset =
+          github != null && url.path.startsWith('${feed.path}/assets/');
+      if (github != null && url.path == feed.path) {
+        request.headers['Accept'] = 'application/vnd.github+json';
+        request.followRedirects = false;
+      }
       if (token != null) {
         _require(url.origin == feed.origin, 'Invalid authentication scope');
         request.followRedirects = false;
@@ -609,12 +615,12 @@ class UpdateKit {
           'Invalid access token',
         );
         request.headers['Authorization'] = 'Bearer $value';
-        if (github != null && url != feed) {
+        if (githubAsset) {
           request.headers['Accept'] = 'application/octet-stream';
         }
       }
       var response = await _client.send(request).timeout(timeout);
-      if (token != null && github != null && response.statusCode == 302) {
+      if (token != null && githubAsset && response.statusCode == 302) {
         await response.stream.listen(null).cancel();
         final location = Uri.parse(response.headers['location'] ?? '');
         _require(

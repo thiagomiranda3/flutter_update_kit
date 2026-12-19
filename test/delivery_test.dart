@@ -32,6 +32,7 @@ void main() {
     String? primary,
     required http.Client client,
     bool github = false,
+    int pages = 1,
   }) {
     final kit = UpdateKit(
       app: 'test',
@@ -47,6 +48,7 @@ void main() {
       github: github
           ? GitHubReleases(
               owner: 'org',
+              maxPages: pages,
               repository: 'test',
               manifest: 'update.json',
             )
@@ -109,6 +111,87 @@ void main() {
     expect((await plan(next, base, assets: allowed)).delivery, Delivery.native);
     expect((await plan(next, next)).delivery, Delivery.unchanged);
   });
+
+  test(
+    'private GitHub selects across pages and pins the matching asset IDs',
+    () async {
+      final file = await File('${next.path}/main.evc').writeAsString('code');
+      final manifest = await sign(file);
+      final seen = <String>[];
+      Map<String, dynamic> entry(String tag, int id) => {
+        'draft': false,
+        'prerelease': false,
+        'tag_name': tag,
+        'assets': [
+          {'name': 'update.json', 'id': id, 'state': 'uploaded'},
+          {'name': 'main.evc', 'id': id + 1, 'state': 'uploaded'},
+        ],
+      };
+      final client = MockClient((r) async {
+        expect(r.url.host, 'api.github.com');
+        expect(r.followRedirects, isFalse);
+        expect(r.headers['Authorization'], 'Bearer short-lived');
+        if (r.url.path.endsWith('/releases')) {
+          expect(r.headers['Accept'], 'application/vnd.github+json');
+          seen.add(r.url.query);
+          final page = r.url.queryParameters['page'];
+          return http.Response(
+            jsonEncode(
+              page == null
+                  ? [
+                      entry('v1.1.0', 1),
+                      ...List.filled(29, entry('v3.0.0-beta.1', 3)),
+                    ]
+                  : [entry('v2.0.0', 5)],
+            ),
+            200,
+            headers: {'link': '<https://example.invalid/next>; rel="next"'},
+          );
+        }
+        expect(r.headers['Accept'], 'application/octet-stream');
+        final id = r.url.pathSegments.last;
+        seen.add(id);
+        return id == '5'
+            ? http.Response(manifest, 200)
+            : http.Response.bytes(await file.readAsBytes(), 200);
+      });
+      final kit = host(client: client, github: true, pages: 4);
+      await kit.download((await kit.check())!);
+      expect(seen, ['', 'page=2&per_page=30', '5', '6']);
+    },
+  );
+
+  test(
+    'GitHub listing stops at the configured bound and rejects redirects',
+    () async {
+      var count = 0;
+      final client = MockClient((r) async {
+        count++;
+        if (count > 2) {
+          return http.Response(
+            '',
+            302,
+            headers: {
+              'location':
+                  'https://release-assets.githubusercontent.com/listing',
+            },
+          );
+        }
+        return http.Response(jsonEncode(List.filled(30, {'draft': true})), 200);
+      });
+      for (final limit in [0, 11]) {
+        expect(
+          () => host(client: client, github: true, pages: limit),
+          throwsFormatException,
+        );
+      }
+      final kit = host(client: client, github: true, pages: 2);
+      expect(await kit.check(), isNull);
+      expect(count, 2);
+      await expectLater(kit.check(), throwsA(isA<HttpException>()));
+      expect(count, 3);
+    },
+  );
 
   test(
     'private GitHub assets use numeric IDs and drop auth on CDN redirect',

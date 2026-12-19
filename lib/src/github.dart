@@ -7,12 +7,17 @@ class GitHubReleases {
   /// Account name, repository name and signed JSON asset basename.
   final String owner, repository, manifest;
 
+  /// Maximum 30-entry pages to scan, from one (the default) to ten.
+  final int maxPages;
+
   /// Validates the repository components and manifest filename.
   GitHubReleases({
     required this.owner,
     required this.repository,
     required this.manifest,
+    this.maxPages = 1,
   }) {
+    _require(maxPages >= 1 && maxPages <= 10, 'Invalid GitHub page limit');
     for (final part in [owner, repository, manifest]) {
       _require(_filename.hasMatch(part), 'Invalid GitHub name');
     }
@@ -101,16 +106,32 @@ extension _ReleaseFeed on UpdateKit {
     return utf8.decode(builder.takeBytes());
   }
 
-  /// The API returns the newest 30 entries. Use distinct manifest names
-  /// across channels to avoid mixing stable and beta release trains.
+  /// Select across bounded pages without following remote pagination URLs.
   Future<({Uri url, String? version, Map<String, Uri> assets})?>
   _locate() async {
     final source = github;
     if (source == null) {
       return (url: feed, version: null, assets: const <String, Uri>{});
     }
-    final entries =
-        jsonDecode(await _readRemote(source._api, 4 * 1024 * 1024)) as List;
-    return source._select(entries, channel, accessToken != null);
+    ({Uri url, String version, Map<String, Uri> assets})? best;
+    for (var page = 1; page <= source.maxPages; page++) {
+      final address = page == 1
+          ? source._api
+          : source._api.replace(
+              queryParameters: {'page': '$page', 'per_page': '30'},
+            );
+      final entries = jsonDecode(await _readRemote(address, 4 * 1024 * 1024));
+      if (entries is! List || entries.length > 30) {
+        throw const FormatException('Invalid GitHub release page');
+      }
+      final candidate = source._select(entries, channel, accessToken != null);
+      if (candidate != null &&
+          (best == null ||
+              _version(candidate.version) > _version(best.version))) {
+        best = candidate;
+      }
+      if (entries.length < 30) break;
+    }
+    return best;
   }
 }
