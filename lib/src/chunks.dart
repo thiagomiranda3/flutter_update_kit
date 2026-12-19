@@ -167,7 +167,11 @@ extension _ChunkTransfer on UpdateKit {
     };
   }
 
-  Future<void> _remember(Artifact asset, File file) async {
+  Future<void> _remember(
+    Artifact asset,
+    File file,
+    Set<String> verified,
+  ) async {
     // One probe per transfer, even on platforms where it starts a process.
     // Leave room for the descriptor and journal still to be committed.
     var writable = cacheBytes;
@@ -205,8 +209,11 @@ extension _ChunkTransfer on UpdateKit {
         if (c.size > cacheBytes || c.size > writable) continue;
         final existing = files[c.digest];
         if (existing != null) {
+          // Only skip the second hash for cache hits verified during this
+          // attempt. Future reads always authenticate their own bytes.
           if (lengths[c.digest] == c.size &&
-              await _hashFile(existing.path, c.digest)) {
+              (verified.contains(c.digest) ||
+                  await _hashFile(existing.path, c.digest))) {
             order.remove(c.digest);
             order.add(c.digest);
             await existing.setLastModified(DateTime.now());
@@ -244,6 +251,7 @@ extension _ChunkTransfer on UpdateKit {
     Uri url,
     File? seed,
     Uri? compressed,
+    Set<String> verified,
     Future<void> Function(List<int>, {bool local, int? wireBytes}) append,
   ) async {
     final positions = <String, int>{};
@@ -297,6 +305,7 @@ extension _ChunkTransfer on UpdateKit {
           final data = await _readInWorker(
             _readPayload(path, c.size, c.digest, offset: offset),
           );
+          if (offset == null) verified.add(c.digest);
           return (bytes: data, transferred: 0);
         } on FileSystemException {
           /* Re-fetch missing data. */

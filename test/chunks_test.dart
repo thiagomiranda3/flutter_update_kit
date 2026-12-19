@@ -149,6 +149,19 @@ void main() {
     expect(ranges.length, 1);
     await stage('1.6.0', [4, 6, 3, 5]);
     expect(ranges, isEmpty);
+    // Even a previously verified hit of the expected length must be
+    // checked again when starting another download.
+    final damaged = files.last;
+    final correct = await damaged.readAsBytes();
+    final altered = Uint8List.fromList(correct);
+    altered.last ^= 1;
+    await damaged.writeAsBytes(altered);
+    await stage('1.6.1', [4, 6, 3, 5]);
+    expect(ranges, hasLength(1));
+    expect(ranges.single, isNotNull);
+    expect(await damaged.readAsBytes(), orderedEquals(correct));
+    await stage('1.6.2', [4, 6, 3, 5]);
+    expect(ranges, isEmpty);
     // Two concurrent references, then repetitions in later batches.
     await stage('1.7.0', [8, 8, 9, 8, 9, 8]);
     expect(ranges, ['bytes=0-262143', 'bytes=524288-786431']);

@@ -167,6 +167,7 @@ extension _Transfer on UpdateKit {
 
     Future<void> attempt() async {
       if (_cancelled || _closed) throw http.RequestAbortedException(url);
+      final verifiedCache = <String>{};
       var assembled = false;
       String? tag;
       var count = 0;
@@ -226,7 +227,14 @@ extension _Transfer on UpdateKit {
               ifRange: tag,
             );
           } else if (!fullOnly && asset.chunks.isNotEmpty) {
-            await _rebuildChunks(asset, url, seed, compressed, append);
+            await _rebuildChunks(
+              asset,
+              url,
+              seed,
+              compressed,
+              verifiedCache,
+              append,
+            );
           } else if (!fullOnly &&
               seed != null &&
               asset.blocks.isNotEmpty &&
@@ -282,7 +290,7 @@ extension _Transfer on UpdateKit {
       await partial.rename(destination.path);
       if (asset.chunks.isNotEmpty && cacheBytes > 0) {
         try {
-          await _remember(asset, destination);
+          await _remember(asset, destination, verifiedCache);
         } on FileSystemException {
           // A cache failure cannot invalidate the verified installer.
         }
