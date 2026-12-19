@@ -121,6 +121,17 @@ The Getman reference app lives on its dev branch.
 
 ## Verification notes
 
+- A Getman dev release pilot with kit `792f532` used separate disposable
+  runner and feed keys. In eight sandboxed macOS launches, the original
+  host ran code revisions 301, 302 and 303. The HTTP test adapter simulated
+  a missing patch. The host declined the native fallback and retried.
+  Three signed feed sequences then delivered 2,298,120, 2,298,120 and
+  2,305,460 byte patches from loopback. The baseline AOT image measured
+  31,061,488 bytes. The pilot recovered the edited tab, fell back to 302
+  after a 303 crash and to 301 after damage to 302. Original executable,
+  engine and embedded image hashes stayed unchanged. This used ad hoc
+  signing and a test transport.
+
 - A local macOS Getman dev test forced a 404 on the signed Sparkle delta
   from build 203 to 204. Sparkle fetched the full ZIP, saved the edited
   tab, relaunched and restored it. The delta reconstructed the target
