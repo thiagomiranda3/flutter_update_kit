@@ -378,3 +378,36 @@ frame fell from 251.3 to 163.5 MiB. Median time from process launch through
 `endOfFrame` rose from 327 to 366 ms. The two builds also used different
 launch paths. Caches were warm. This run cannot attribute the difference
 in frame time to the verifier or predict cold starts.
+
+### Two confirmed revisions and recovery in Getman
+
+A local ad hoc macOS release test used Getman dev at `5fa4000d` and kit
+`7159f42`. This expanded the disposable version-parser pilot with signed
+feed responses over loopback, a collection request and a separate tab draft.
+The test changed both request bodies in each healthy revision. The installed
+runner, Flutter engine and original App image stayed byte-identical.
+
+* The first 302 trial exited before confirmation. The original 301 reopened
+  the saved and draft values and accepted a higher signed sequence.
+* After confirming 302 and then 303, an offline manual rollback selected
+  302. Damaging that receipt forced the original 301 on the following launch.
+  Both recovered processes read the distinct saved and draft values from 303.
+* The run made 18 launches, including one deliberately terminated trial.
+  All 16 healthy reopens checked both persisted values. This exercise used
+  compatible data formats. For schema changes, use profile snapshots.
+
+The patches measured 2,109,575 and 2,108,837 bytes against a 31,094,288-byte
+uncompressed base code image. These figures exclude the signed feed and
+do not measure savings against a compressed full installer.
+
+| Running revision | Launch to first rasterized frame | Peak RSS through frame |
+|---|---:|---:|
+| 301 bundled | 255 ms | 159.8 MiB |
+| 302 confirmed | 339 ms | 176.4 MiB |
+| 303 confirmed | 349 ms | 175.9 MiB |
+
+Each row is the median of three fresh processes on the same warm machine.
+The parent recorded wall time just before starting the process. Dart sampled
+the time and process high-water mark after the first frame rasterized.
+This includes framework preparation, code validation and app initialization.
+The expanded fixture was local. The stock pilot above tests the loader alone.
