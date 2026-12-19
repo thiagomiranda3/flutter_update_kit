@@ -293,6 +293,28 @@ remains the floor for new downloads. The kit does not revert user data or
 mutate an already mounted widget tree. For the separate native AOT journal
 see [macOS code recovery](AOT.md#recovering-a-macos-code-revision).
 
+For a desktop settings page, import `package:flutter_update_kit/widgets.dart`
+and place this widget inside a scrollable Material surface.
+
+```dart
+RecoveryPanel(
+  kit: kit,
+  labels: RecoveryLabels.ptBR, // Omit for English.
+  confirm: (action, release) async {
+    if (!await askForConfirmation(action, release.version)) return false;
+    return action == RecoveryAction.discard || await saveWork();
+  },
+)
+```
+
+Implement the confirmation and save functions in the host. Omit `confirm`
+for a read-only panel. Refresh reads local state only. The panel never
+confirms a running trial or closes the app. After a successful rollback,
+offer a normal restart through the host. If another update replaces the
+displayed release during confirmation, refresh and request approval again.
+Separate code-only staging reports `event.update?.stagedAot == true` at
+`Phase.ready`. The ordinary update panel leaves that restart to the host.
+
 ## Whole application recovery
 
 Use supervisor.dart in a separate per-user launcher. Provision two immutable

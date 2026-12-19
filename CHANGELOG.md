@@ -1,5 +1,10 @@
 ## Unreleased
 
+* Add offline recovery controls in English and Brazilian Portuguese.
+  Show code-only staging separately and hide discarded offers.
+* Restore the previous verified launcher slot and profile with
+  `--rollback-confirmed`. Bound stdout handling even for binary logs.
+
 * Withdraw pending store requests on disposal. Recheck the original iOS
   scene before opening StoreKit and bound the product load. Keep an active
   Play flow through rotation and ignore late results from cancelled lookups.

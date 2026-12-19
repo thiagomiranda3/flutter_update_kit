@@ -53,12 +53,17 @@ The Getman reference app lives on its dev branch.
 - [x] Verify DEB and RPM handoff through the Linux desktop association.
   The [Ubuntu job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50532080867/job/155920638880)
   delivered both packages to an isolated handler and matched their bytes.
+- [x] Verify a signed Windows publisher, reject a mismatched certificate
+  and stop an unsigned MSIX before installer handoff in the
+  [Windows SDK probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50533301961/job/155924467485).
 - [ ] Exercise a trusted MSIX with App Installer and confirm the installed version.
 - [ ] Verify DEB and RPM installation and subsequent launch with real package managers.
 
 ## 0.8 — Developer experience
 
 - [x] Single initialization API for feed, scheduling, download and install on quit.
+- [x] Offer offline module rollback and staged update discard in a localized
+  settings panel. Revalidate signed selections after host approval.
 - [x] Optional accessible progress, release notes and restart widgets.
 - [x] Runnable example and migration guide with platform-specific limitations.
 
@@ -187,7 +192,12 @@ The Getman reference app lives on its dev branch.
   recovered the confirmed module offline. The sandbox emitted a warning
   during the ad hoc Sparkle test. Production signing remains unverified.
 - Interruption tests simulate a partially written state and an interrupted
-  trial. Physical power-loss testing and a full recovery UI remain open.
+  trial. Physical power-loss testing and a repair screen for two unusable
+  external launcher slots remain open.
+- A later Getman dev pilot with the live Sparkle delegate downloaded only
+  the 1,267,962 byte delta for a 45,500,839 byte archive. Build 203 quit
+  normally. On explicit launch, 204 restored the test tab. The ad hoc
+  builds produced a signing identity mismatch warning during packaging.
 - The generated class wraps a primitive Dart function or bound method. Native
   class layout and arbitrary runtime code replacement remain unsupported.
 - S3 and R2 URL resolution, GitHub redirects, mirrors and revoked keys were
