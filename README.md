@@ -311,7 +311,10 @@ RecoveryPanel(
 ```
 
 Implement the confirmation and save functions in the host. Omit `confirm`
-for a read-only panel. Refresh reads local state only. The panel never
+for a read-only panel. Refresh uses `kit.recoverySnapshot()` to read signed
+selections and the latest local withdrawal list together. The panel marks
+withdrawn versions and still allows discard or rollback with approval.
+Check the feed separately to learn about new withdrawals. The panel never
 confirms a running trial or closes the app. After a successful rollback,
 offer a normal restart through the host. If another update replaces the
 displayed release during confirmation, refresh and request approval again.

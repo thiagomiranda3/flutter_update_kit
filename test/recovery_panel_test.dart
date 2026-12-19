@@ -197,6 +197,52 @@ void main() {
     expect(find.text('Check for updates'), findsOneWidget);
   });
 
+  testWidgets('show local withdrawals on refresh and keep discard available', (
+    tester,
+  ) async {
+    final host = (await tester.runAsync(_Host.create))!;
+    final kit = host.kit;
+    await tester.runAsync(() async {
+      await host.stage('1.1.0');
+      await kit.boot(utf8.decode);
+      await kit.confirm();
+      await host.stage('1.2.0', installer: true);
+    });
+    await tester.pumpWidget(_page(host, (_, _) async => true));
+    await settle(tester);
+    expect(find.textContaining(labels.withdrawn), findsNothing);
+    await tester.runAsync(() async {
+      final release = (await kit.recoveryStatus()).installer!;
+      final policy = release.withRevocations(
+        versions: {'1.1.0', '1.2.0', '1.3.0'},
+        nextSequence: 1,
+      );
+      host.server['index.json'] = utf8.encode(await policy.sign(host.key));
+      expect(await kit.check(), isNull);
+    });
+    final count = host.requests;
+    await tester.tap(find.text(labels.refresh));
+    await settle(tester);
+    expect(
+      find.text('Módulo selecionado · 1.1.0 · ${labels.withdrawn}'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Instalador baixado · 1.2.0 · ${labels.withdrawn}'),
+      findsOneWidget,
+    );
+    expect(find.text('Maior versão confirmada · 1.1.0'), findsOneWidget);
+    expect(find.textContaining('1.3.0'), findsNothing);
+    await tester.tap(find.text(labels.discard));
+    await settle(tester);
+    expect(find.textContaining(labels.withdrawn), findsOneWidget);
+    await tester.tap(find.text(labels.rollback));
+    await settle(tester);
+    expect(find.textContaining(labels.withdrawn), findsNothing);
+    expect(find.text('Aplicativo original · 1.0.0'), findsOneWidget);
+    expect(host.requests, count);
+  });
+
   testWidgets('approve an offline rollback after veto and staged discard', (
     tester,
   ) async {

@@ -22,6 +22,9 @@ class RecoveryLabels {
   /// Labels for signed selections, plus the highest confirmed version.
   final String selected, bundled, previous, pending, installer, trial, floor;
 
+  /// Shown only for local selections explicitly withdrawn by the publisher.
+  final String withdrawn;
+
   /// Controls and feedback for an offline operation.
   final String discard, rollback, refresh, discarded, restart, failed, loading;
 
@@ -33,6 +36,7 @@ class RecoveryLabels {
     this.pending = 'Staged module',
     this.installer = 'Staged installer',
     this.trial = 'Trial awaiting confirmation',
+    this.withdrawn = 'Withdrawn by the publisher',
     this.floor = 'Highest confirmed version',
     this.discard = 'Discard staged update',
     this.rollback = 'Roll back on next launch',
@@ -52,6 +56,7 @@ class RecoveryLabels {
     pending: 'Módulo baixado',
     installer: 'Instalador baixado',
     trial: 'Versão em teste aguardando confirmação',
+    withdrawn: 'Retirada pelo publicador',
     floor: 'Maior versão confirmada',
     discard: 'Descartar atualização baixada',
     rollback: 'Reverter na próxima abertura',
@@ -89,7 +94,7 @@ class RecoveryPanel extends StatefulWidget {
 }
 
 class _RecoveryPanelState extends State<RecoveryPanel> {
-  RecoveryStatus? _status;
+  RecoverySnapshot? _snapshot;
   RecoveryAction? _result;
   bool _busy = false;
   bool _failed = false;
@@ -109,7 +114,7 @@ class _RecoveryPanelState extends State<RecoveryPanel> {
 
   void _start() {
     _generation++;
-    _status = null;
+    _snapshot = null;
     _busy = false;
     unawaited(_run());
   }
@@ -138,11 +143,11 @@ class _RecoveryPanelState extends State<RecoveryPanel> {
         if (!current()) return;
         _result = action;
       }
-      final snapshot = await kit.recoveryStatus();
-      if (current()) _status = snapshot;
+      final snapshot = await kit.recoverySnapshot();
+      if (current()) _snapshot = snapshot;
     } on Object {
       if (current()) {
-        _status = null;
+        _snapshot = null;
         _failed = true;
       }
     } finally {
@@ -153,29 +158,40 @@ class _RecoveryPanelState extends State<RecoveryPanel> {
   @override
   Widget build(BuildContext context) {
     final labels = widget.labels;
-    final status = _status;
+    final status = _snapshot?.status;
+    final revoked = _snapshot?.revoked ?? const <String>{};
     final staged = status?.pending ?? status?.installer;
     final target = staged ?? status?.active;
     final action = staged == null
         ? RecoveryAction.rollback
         : RecoveryAction.discard;
     Widget row(String label, String version) => Text('$label · $version');
+    Widget selection(String label, Release release) {
+      if (!revoked.contains(release.version)) {
+        return row(label, release.version);
+      }
+      return Semantics(
+        liveRegion: true,
+        child: Text('$label · ${release.version} · ${labels.withdrawn}'),
+      );
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (status != null) ...[
           if (status.active case final active?)
-            row(labels.selected, active.version)
+            selection(labels.selected, active)
           else
             row(labels.bundled, widget.kit.current),
           if (status.previous case final previous?)
-            row(labels.previous, previous.version),
+            selection(labels.previous, previous),
           if (status.pending case final pending?)
-            row(labels.pending, pending.version),
+            selection(labels.pending, pending),
           if (status.installer case final installer?)
-            row(labels.installer, installer.version),
-          if (status.trial case final trial?) row(labels.trial, trial.version),
+            selection(labels.installer, installer),
+          if (status.trial case final trial?) selection(labels.trial, trial),
           row(labels.floor, status.floor),
         ],
         if (_busy)

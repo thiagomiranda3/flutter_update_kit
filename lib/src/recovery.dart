@@ -14,6 +14,9 @@ typedef RecoveryStatus = ({
   Release? installer,
 });
 
+/// Signed selections and local withdrawals read in one kit operation.
+typedef RecoverySnapshot = ({RecoveryStatus status, Set<String> revoked});
+
 /// Explicit offline recovery for data overlays, Dart modules and installers.
 extension UpdateRecovery on UpdateKit {
   /// Versions blocked by the latest authenticated policy on this device.
@@ -23,7 +26,18 @@ extension UpdateRecovery on UpdateKit {
       _run(() async => (await _policy())?.revoked ?? const <String>{});
 
   /// Reads signed local selections. Does not consume a trial or access the network.
-  Future<RecoveryStatus> recoveryStatus() => _run(() async {
+  Future<RecoveryStatus> recoveryStatus() => _run(_readStatus);
+
+  /// Reads selections and the latest authenticated local policy under the
+  /// same lock. Refresh the policy using [UpdateKit.check] when online.
+  Future<RecoverySnapshot> recoverySnapshot() => _run(
+    () async => (
+      status: await _readStatus(),
+      revoked: (await _policy())?.revoked ?? const <String>{},
+    ),
+  );
+
+  Future<RecoveryStatus> _readStatus() async {
     final state = await _read();
     Future<Release?> read(String name) async {
       final id = state[name];
@@ -38,7 +52,7 @@ extension UpdateRecovery on UpdateKit {
       previous: await read('previous'),
       installer: await read('installer'),
     );
-  });
+  }
 
   Future<String> _selection(
     Map<String, String> state,
