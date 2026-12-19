@@ -239,6 +239,7 @@ extension _Transfer on UpdateKit {
     File destination,
     File? seed, {
     Artifact? alternate,
+    bool useDifferential = true,
     _TransferBudget? budget,
   }) async {
     final asset = alternate ?? update.artifact!;
@@ -316,7 +317,7 @@ extension _Transfer on UpdateKit {
               size: asset.size,
               ifRange: tag,
             );
-          } else if (!fullOnly && asset.chunks.isNotEmpty) {
+          } else if (useDifferential && !fullOnly && asset.chunks.isNotEmpty) {
             await _rebuildChunks(
               asset,
               url,
@@ -326,7 +327,8 @@ extension _Transfer on UpdateKit {
               meter,
               append,
             );
-          } else if (!fullOnly &&
+          } else if (useDifferential &&
+              !fullOnly &&
               seed != null &&
               asset.blocks.isNotEmpty &&
               await seed.exists()) {

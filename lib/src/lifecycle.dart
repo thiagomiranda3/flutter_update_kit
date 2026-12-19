@@ -162,7 +162,12 @@ class AutoUpdater {
   /// Downloads the current offer once, sharing concurrent calls.
   /// The first caller sets [maxTransferBytes] for the shared attempt.
   /// Explicit requests do not inherit [maxAutoDownloadBytes].
-  Future<void> downloadUpdate({File? reuseFrom, int? maxTransferBytes}) {
+  /// Set [useDifferential] to false to bypass chunk and block reuse.
+  Future<void> downloadUpdate({
+    File? reuseFrom,
+    int? maxTransferBytes,
+    bool useDifferential = true,
+  }) {
     final offer = _offer;
     if (offer == null || _install != null || _handedOff) {
       return Future.error(StateError('No available update'));
@@ -201,6 +206,7 @@ class AutoUpdater {
               offer,
               reuseFrom: reuseFrom,
               maxTransferBytes: maxTransferBytes,
+              useDifferential: useDifferential,
             );
           }
         }).whenComplete(() {

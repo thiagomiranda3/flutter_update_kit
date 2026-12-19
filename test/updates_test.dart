@@ -3033,6 +3033,16 @@ void main() {
           }
         }
         expect(ranges, isNot(contains(null)));
+        if (scenario == 'ignored') {
+          ranges.clear();
+          await client.download(
+            offer,
+            useDifferential: false,
+            maxTransferBytes: data.length,
+          );
+          expect(ranges, [null]);
+          expect(await client.pendingInstaller(), isNotNull);
+        }
       },
     );
   }

@@ -1227,10 +1227,13 @@ class UpdateKit {
   /// including retries and full-file fallback. Zero permits local reuse only.
   /// Metadata and protocol overhead are excluded. A refused request throws
   /// [TransferLimitException] without staging the update.
+  /// Set [useDifferential] to false to skip chunk and block reconstruction
+  /// after a failed range attempt. Ordinary HTTP resumption remains enabled.
   Future<void> download(
     Update update, {
     File? reuseFrom,
     int? maxTransferBytes,
+    bool useDifferential = true,
   }) => _run(() async {
     final budget = maxTransferBytes == null
         ? null
@@ -1238,7 +1241,12 @@ class UpdateKit {
     final offer = recheckInstallers && update.kind == UpdateKind.installer
         ? await _recheckInstaller(update.release)
         : update;
-    await _download(offer, reuseFrom: reuseFrom, budget: budget);
+    await _download(
+      offer,
+      reuseFrom: reuseFrom,
+      budget: budget,
+      useDifferential: useDifferential,
+    );
   });
 
   Future<Update> _recheckInstaller(Release expected) async {
@@ -1277,6 +1285,7 @@ class UpdateKit {
     Update update, {
     File? reuseFrom,
     _TransferBudget? budget,
+    bool useDifferential = true,
   }) async {
     final (:release, :state) = await _verifyDownload(update);
     final asset = update.artifact!;
@@ -1288,8 +1297,9 @@ class UpdateKit {
             update,
             id,
             destination,
-            await _installerSeed(update, reuseFrom),
+            useDifferential ? await _installerSeed(update, reuseFrom) : null,
             budget: budget,
+            useDifferential: useDifferential,
           );
     if (_cancelled) throw http.RequestAbortedException(feed);
     await _replaceLocal(
