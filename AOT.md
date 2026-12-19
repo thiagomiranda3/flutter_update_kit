@@ -233,7 +233,14 @@ continuity across releases. It does not assess encryption.
 The workflow also measures transfer between the two Getman builds using
 the repository's Inno Setup script on Windows and disposable DEB and RPM
 fixtures on Linux. It exercises [installer reuse](MIGRATION.md#measure-two-installer-builds-offline)
-and verifies the assembled bytes without launching an installer.
+and checks the assembled bytes. The Windows step stops before launching
+Inno Setup. On Linux the package test also installs 1.0.0 under private
+package roots, seeds a disposable vault, passes 2.0.0 through a private
+desktop handler and installs the received package. It checks the package
+database and installed runner, engine and AOT files at both versions.
+After migration the second process opens the same profile again and checks
+the new passphrase, saved request and draft. Each package format has a
+separate profile. No system package database is modified.
 
 The pilot uses a simulated feed and an instrumented entry point. It
 neither updates an installed Getman nor changes its distribution feed.

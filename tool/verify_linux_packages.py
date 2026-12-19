@@ -79,7 +79,30 @@ cp -a "{payload}/." %{{buildroot}}/opt/kit-fixture/
     return deb, rpm
 
 
-def install_and_launch(root, package, version, bundle=None):
+def launch_getman(root, prefix, suffix, version):
+    """Open only the instrumented Getman installed in this private database."""
+    profile = root / f"getman{suffix}"
+    if version == "1.0.0":
+        profile.mkdir()
+        (profile / "request").write_text("draft")
+        actions = [("seed", 42, "draft")]
+    elif version == "2.0.0":
+        actions = [("migrate", 0, "draft-v2"), ("reopen", 42, "draft-v2")]
+    else:
+        raise ValueError("Unexpected Getman release")
+    for action, status, marker in actions:
+        env = dict(os.environ, UPDATE_PROFILE=str(profile), KIT_PROFILE_ACTION=action)
+        launch = subprocess.run([prefix / "getman"], cwd=prefix, env=env,
+                                stdout=subprocess.PIPE, text=True, timeout=60)
+        if (launch.returncode != status or f"Getman verified {action}," not in launch.stdout
+                or (profile / "request").read_text() != marker
+                or not (profile / "vault_collections.hive").is_file()
+                or (profile / "collections.hive").exists()):
+            raise RuntimeError(f"Getman {suffix} {action} failed ({launch.returncode}): {launch.stdout}")
+        print(f"Verified installed Getman {suffix} {version} {action} with vault and draft")
+
+
+def install_and_launch(root, package, version, bundle=None, *, getman=False):
     """Private package databases, no elevated permissions or host-wide writes."""
     if package.suffix == ".deb":
         tree = root / "debian"
@@ -105,16 +128,20 @@ def install_and_launch(root, package, version, bundle=None):
     if installed != version or not prefix.resolve(strict=True).is_relative_to(root):
         raise RuntimeError(f"Unexpected {package.suffix} installation ({installed})")
     if bundle:
-        for relative in ("update_kit_example", "lib/libapp.so", "lib/libflutter_linux_gtk.so"):
+        executable = "getman" if getman else "update_kit_example"
+        for relative in (executable, "lib/libapp.so", "lib/libflutter_linux_gtk.so"):
             target = prefix / relative
             if (target.is_symlink() or not target.resolve(strict=True).is_relative_to(prefix)
                     or target.read_bytes() != (bundle / relative).read_bytes()):
                 raise RuntimeError(f"Changed Flutter file: {relative}")
-        launch = subprocess.run([prefix / "update_kit_example"], cwd=prefix, text=True,
-                                stdout=subprocess.PIPE, timeout=45)
-        if launch.returncode != 42 or f"Rendered Flutter package {version}" not in launch.stdout.splitlines():
-            raise RuntimeError(f"Expected first frame on {version}: {launch.stdout}")
-        print(f"Verified Flutter frame from installed {package.suffix} at {version}")
+        if getman:
+            launch_getman(root, prefix, package.suffix, version)
+        else:
+            launch = subprocess.run([prefix / "update_kit_example"], cwd=prefix, text=True,
+                                    stdout=subprocess.PIPE, timeout=45)
+            if launch.returncode != 42 or f"Rendered Flutter package {version}" not in launch.stdout.splitlines():
+                raise RuntimeError(f"Expected first frame on {version}: {launch.stdout}")
+            print(f"Verified Flutter frame from installed {package.suffix} at {version}")
     else:
         binary = prefix / "show-version"
         if binary.is_symlink() or binary.read_bytes() != program(version):
@@ -172,14 +199,19 @@ def main():
     fvm = ["dart", "pub", "global", "run", "fvm:main"] if "--global-fvm" in sys.argv else ["fvm"]
     with tempfile.TemporaryDirectory(prefix="kit-formats-", dir="/tmp") as tmp:
         root = Path(tmp)
-        flutter = "--flutter" in sys.argv
-        before = Path("example/build/linux/x64/release/bundle") if flutter else None
+        getman = "--getman" in sys.argv
+        flutter = getman or "--flutter" in sys.argv
+        base = "build/probe-base" if getman else "example/build/linux/x64/release/bundle"
+        before = Path(base) if flutter else None
         after = Path("build/probe-next") if flutter else None
         originals = packages(root / "old", "1.0.0", before)
         fixtures = packages(root / "new", "2.0.0", after)
         profile = desktop(root, fixtures)
         for original, source in zip(originals, fixtures, strict=True):
-            install_and_launch(root, original, "1.0.0", before)
+            if getman:
+                subprocess.run([*fvm, "dart", "run", "tool/compare_installers.dart",
+                                original, source], check=True, timeout=180)
+            install_and_launch(root, original, "1.0.0", before, getman=getman)
             architecture = {
                 ".deb": "amd64" if flutter else "all",
                 ".rpm": "x86_64" if flutter else "noarch",
@@ -190,7 +222,7 @@ def main():
             received = profile / f"received{source.suffix}"
             if received.read_bytes() != source.read_bytes():
                 raise RuntimeError("Package changed after handoff")
-            install_and_launch(root, received, "2.0.0", after)
+            install_and_launch(root, received, "2.0.0", after, getman=getman)
 
 
 if __name__ == "__main__":
