@@ -19,3 +19,4 @@ part 'src/install.dart';
 part 'src/transfer.dart';
 part 'src/lifecycle.dart';
 part 'src/github.dart';
+part 'src/chunks.dart';

@@ -30,8 +30,25 @@ class Artifact {
 
   static const blockSize = 2 * 1024 * 1024;
   final List<String> blocks;
-  Artifact(this.name, this.size, this.digest, {List<String> blocks = const []})
-    : blocks = List.unmodifiable(blocks) {
+  final List<ContentChunk> chunks;
+  Artifact(
+    this.name,
+    this.size,
+    this.digest, {
+    List<String> blocks = const [],
+    List<ContentChunk> chunks = const [],
+  }) : blocks = List.unmodifiable(blocks),
+       chunks = List.unmodifiable(chunks) {
+    _require(
+      chunks.isEmpty ||
+          (blocks.isEmpty &&
+              chunks.length <= 1150 &&
+              chunks
+                  .take(chunks.length - 1)
+                  .every((c) => c.size >= ContentChunk.minimum) &&
+              chunks.fold<int>(0, (sum, c) => sum + c.size) == size),
+      'Invalid CDC map',
+    );
     _require(
       blocks.isEmpty ||
           (blocks.length == (size + blockSize - 1) ~/ blockSize &&
@@ -50,9 +67,12 @@ class Artifact {
   static Future<Artifact> fromFile(
     File file, {
     bool differential = false,
+    bool fastCdc = false,
   }) async {
     final blocks = <String>[];
-    if (differential) {
+    final chunks = fastCdc ? await ContentChunk.scan(file) : <ContentChunk>[];
+    if (chunks.length > 1150) chunks.clear();
+    if ((differential || fastCdc) && chunks.isEmpty) {
       final input = await file.open();
       try {
         while (true) {
@@ -69,6 +89,7 @@ class Artifact {
       await file.length(),
       (await sha256.bind(file.openRead()).first).toString(),
       blocks: blocks,
+      chunks: chunks,
     );
   }
 
@@ -78,6 +99,10 @@ class Artifact {
         map['size'],
         map['sha256'],
         blocks: List<String>.from(map['blocks'] ?? const []),
+        chunks: [
+          for (final row in (map['fastcdc1'] ?? const []) as List)
+            ContentChunk(row[0], row[1]),
+        ],
       );
 
   Map<String, Object> toJson() => {
@@ -85,6 +110,7 @@ class Artifact {
     'size': size,
     'sha256': digest,
     if (blocks.isNotEmpty) 'blocks': blocks,
+    if (chunks.isNotEmpty) 'fastcdc1': chunks,
   };
 }
 

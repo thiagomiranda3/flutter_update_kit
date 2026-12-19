@@ -126,6 +126,7 @@ Future<void> main(List<String> args) async {
         ? null
         : await Artifact.fromFile(
             File(path),
+            fastCdc: config['fastCdc'] == true && field == 'installer',
             differential:
                 config['differential'] == true && field == 'installer',
           );

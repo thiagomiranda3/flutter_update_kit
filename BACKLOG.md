@@ -16,7 +16,7 @@ The Getman reference app lives on its dev branch.
 
 ## 0.4 — Differential transfer
 
-- [ ] Content-defined FastCDC boundaries for insertions and moved blocks.
+- [x] Content-defined FastCDC boundaries for insertions and moved blocks.
 - [ ] Choose delta or full download by estimated bytes and request cost.
 - [ ] Bounded parallel range requests, progress and cancellation.
 - [ ] Reuse verified content across versions, including skipped releases.
