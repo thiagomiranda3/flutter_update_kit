@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Bind each Google Play result to its original request using the native
+  task API. Ignore stale results after an activity or engine replacement.
+
 * Compare the App Store minimum OS with the device version before showing
   an offer and again before opening StoreKit.
 

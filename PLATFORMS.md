@@ -138,6 +138,10 @@ The deadline ends before a Play dialog opens or installation begins.
 Disposing the session during that lookup withdraws
 the request. Rotating before dispatch requires a fresh check. After
 dispatch, rotation retains the pending result and Play controls the flow.
+The plugin uses the [Play task API](https://developer.android.com/reference/com/google/android/play/core/appupdate/AppUpdateManager#startUpdateFlow(com.google.android.play.core.appupdate.AppUpdateInfo,android.app.Activity,com.google.android.play.core.appupdate.AppUpdateOptions))
+to match each reply to its originating request. A result from a detached
+activity cannot complete a subsequent request. No activity result code
+needs to be reserved by the host.
 Observe cancellation, unavailable modes, configuration changes and a
 failed transfer. A sideloaded build may have no Play entitlement. Android
 versions are Play version codes. Never infer a marketing version from them.

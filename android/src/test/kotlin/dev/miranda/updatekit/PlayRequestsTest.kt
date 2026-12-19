@@ -13,10 +13,9 @@ class PlayRequestsTest {
         assertTrue(gate.reserve(first, 1))
         assertFalse(gate.reserve(next, 2))
         assertNull(gate.withdraw(2))
-        assertNull(gate.activityResult())
         assertSame(first, gate.withdraw(1))
         assertTrue(gate.reserve(next, 2))
-        assertFalse(gate.dispatch(first, false))
+        assertFalse(gate.dispatch(first))
         assertNull(gate.finish(first))
         assertTrue(gate.awaiting(next))
         assertSame(next, gate.finish(next))
@@ -25,24 +24,36 @@ class PlayRequestsTest {
     @Test fun rotationDuringLookupRequiresFreshApproval() {
         assertTrue(gate.reserve(first, null))
         assertSame(first, gate.detach(true))
-        assertFalse(gate.dispatch(first, false))
+        assertFalse(gate.dispatch(first))
         assertNull(gate.detach(false))
     }
 
-    @Test fun rotationAfterLaunchKeepsOneActivityResult() {
+    @Test fun rotationAfterLaunchKeepsOneTaskResult() {
         assertTrue(gate.reserve(first, 5))
-        assertTrue(gate.dispatch(first, false))
-        assertFalse(gate.dispatch(first, true))
+        assertTrue(gate.dispatch(first))
+        assertFalse(gate.dispatch(first))
         assertNull(gate.detach(true))
         assertNull(gate.withdraw(5))
-        assertSame(first, gate.activityResult())
-        assertNull(gate.activityResult())
+        assertSame(first, gate.finish(first))
+        assertNull(gate.finish(first))
     }
 
-    @Test fun completionNeverConsumesAnActivityResult() {
+    @Test fun latePlayTaskCannotApproveTheReplacementFlow() {
+        assertTrue(gate.reserve(first, 5))
+        assertTrue(gate.dispatch(first))
+        assertSame(first, gate.detach(false))
+        // A replacement engine may restart its request counter.
+        assertTrue(gate.reserve(next, 5))
+        assertTrue(gate.dispatch(next))
+        assertNull(gate.finish(first))
+        assertSame(next, gate.finish(next))
+        assertNull(gate.finish(next))
+    }
+
+    @Test fun completionRejectsUnrelatedResults() {
         assertTrue(gate.reserve(first, 6))
-        assertTrue(gate.dispatch(first, true))
-        assertNull(gate.activityResult())
+        assertTrue(gate.dispatch(first))
+        assertNull(gate.finish(next))
         assertNull(gate.detach(true))
         assertFalse(gate.reserve(next, 7))
         assertNull(gate.withdraw(6))
@@ -52,7 +63,7 @@ class PlayRequestsTest {
 
     @Test fun engineDetachRejectsLateTaskAndAllowsRetry() {
         assertTrue(gate.reserve(first, 7))
-        assertTrue(gate.dispatch(first, true))
+        assertTrue(gate.dispatch(first))
         assertSame(first, gate.detach(false))
         assertTrue(gate.reserve(next, 8))
         assertNull(gate.finish(first))
@@ -85,9 +96,9 @@ class PlayRequestsTest {
         val timer = timers.single()
         assertTrue(lookups.finish(first))
         assertTrue(timers.isEmpty())
-        assertTrue(gate.dispatch(first, false))
+        assertTrue(gate.dispatch(first))
         timer.run()
-        assertSame(first, gate.activityResult())
+        assertSame(first, gate.finish(first))
     }
 
     @Test fun engineShutdownReleasesEveryLookupExactlyOnce() {

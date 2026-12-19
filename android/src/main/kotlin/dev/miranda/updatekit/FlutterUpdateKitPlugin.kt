@@ -2,7 +2,6 @@
 package dev.miranda.updatekit
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import com.google.android.play.core.appupdate.AppUpdateInfo
@@ -18,10 +17,8 @@ import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import io.flutter.plugin.common.PluginRegistry
 
-class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler,
-    PluginRegistry.ActivityResultListener {
+class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
     private var manager: AppUpdateManager? = null
     private var binding: ActivityPluginBinding? = null
     private var channel: MethodChannel? = null
@@ -31,7 +28,6 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
         schedule = { main.postDelayed(it, 30_000L) },
         cancel = { main.removeCallbacks(it) },
     )
-    private val requestCode = 0x5521
     private val listener = InstallStateUpdatedListener { state ->
         channel?.invokeMethod("progress", mapOf(
             "phase" to phase(state.installStatus()),
@@ -72,11 +68,9 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
 
     override fun onAttachedToActivity(newBinding: ActivityPluginBinding) {
         binding = newBinding
-        newBinding.addActivityResultListener(this)
     }
 
     private fun detach(rotating: Boolean) {
-        binding?.removeActivityResultListener(this)
         binding = null
         requests.detach(rotating)?.let {
             lookups.finish(it)
@@ -90,17 +84,6 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
         onAttachedToActivity(newBinding)
 
     override fun onDetachedFromActivity() = detach(false)
-
-    override fun onActivityResult(request: Int, code: Int, data: Intent?): Boolean {
-        if (request != requestCode) return false
-        val reply = requests.activityResult() ?: return false
-        when (code) {
-            Activity.RESULT_OK -> reply.success(true)
-            Activity.RESULT_CANCELED -> reply.success(false)
-            else -> reply.error("play_flow", "Google Play could not start the update", code)
-        }
-        return true
-    }
 
     override fun onMethodCall(call: MethodCall, reply: MethodChannel.Result) {
         val play = manager ?: return reply.error("detached", "Engine is detached", null)
@@ -175,7 +158,7 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                     if (!ready) fail("not_ready", "Download is incomplete")
                     else if (call.argument<String>("version") != info.availableVersionCode().toString()) {
                         fail("unavailable", "Downloaded version changed")
-                    } else if (requests.dispatch(reply, complete = true)) {
+                    } else if (requests.dispatch(reply)) {
                         try {
                             play.completeUpdate().addOnCompleteListener { completion ->
                                 val result = requests.finish(reply)
@@ -204,16 +187,26 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
     }
 
     private fun start(play: AppUpdateManager, info: AppUpdateInfo, type: Int, reply: MethodChannel.Result) {
-        if (!requests.dispatch(reply, complete = false)) return
+        if (!requests.dispatch(reply)) return
         val activity = binding?.activity
         if (activity == null) {
             requests.finish(reply)?.error("detached", "No activity", null)
             return
         }
         try {
-            if (play.startUpdateFlowForResult(info, activity, AppUpdateOptions.newBuilder(type).build(),
-                    requestCode)) return
-            requests.finish(reply)?.error("play_flow", "Play declined to open the update", null)
+            // The task belongs to this exact dispatch. A late result from a
+            // detached activity must not complete a new request for the same build.
+            val options = AppUpdateOptions.newBuilder(type).build()
+            play.startUpdateFlow(info, activity, options).addOnCompleteListener { task ->
+                val result = requests.finish(reply) ?: return@addOnCompleteListener
+                when {
+                    task.isCanceled -> result.success(false)
+                    !task.isSuccessful -> result.error("play_flow", "Unable to open Google Play", null)
+                    task.result == Activity.RESULT_OK -> result.success(true)
+                    task.result == Activity.RESULT_CANCELED -> result.success(false)
+                    else -> result.error("play_flow", "Google Play could not start the update", task.result)
+                }
+            }
         } catch (error: Exception) {
             requests.finish(reply)?.error("play_flow", error.message, null)
         }

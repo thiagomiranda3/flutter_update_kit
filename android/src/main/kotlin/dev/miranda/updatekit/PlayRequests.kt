@@ -4,7 +4,7 @@
 package dev.miranda.updatekit
 
 internal class PlayRequests<T : Any> {
-    private enum class Phase { LOOKUP, PRESENTED, COMPLETING }
+    private enum class Phase { LOOKUP, DISPATCHED }
     private var phase = Phase.LOOKUP
     private var current: T? = null
     private var token: Int? = null
@@ -19,9 +19,9 @@ internal class PlayRequests<T : Any> {
 
     fun awaiting(reply: T) = current === reply && phase == Phase.LOOKUP
 
-    fun dispatch(reply: T, complete: Boolean): Boolean {
+    fun dispatch(reply: T): Boolean {
         if (!awaiting(reply)) return false
-        phase = if (complete) Phase.COMPLETING else Phase.PRESENTED
+        phase = Phase.DISPATCHED
         return true
     }
 
@@ -30,8 +30,6 @@ internal class PlayRequests<T : Any> {
 
     fun detach(rotating: Boolean): T? =
         if (rotating && phase != Phase.LOOKUP) null else take()
-
-    fun activityResult(): T? = if (phase == Phase.PRESENTED) take() else null
 
     fun finish(reply: T): T? = if (current === reply) take() else null
 
