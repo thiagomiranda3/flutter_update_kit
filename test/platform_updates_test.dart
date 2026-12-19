@@ -1,4 +1,5 @@
 // Store identity, consent, lifecycle, and resource boundary checks.
+import 'dart:async';
 import 'dart:convert';
 
 // ignore: deprecated_member_use
@@ -30,6 +31,26 @@ class _Driver extends PlatformDriver {
     starts++;
     return accept;
   }
+}
+
+class _ProgressDriver extends _Driver {
+  final events = StreamController<StoreProgress>.broadcast();
+  bool offline = false;
+  String phase = 'downloading';
+  @override
+  Stream<StoreProgress> get progress => events.stream;
+  @override
+  Future<PlatformOffer?> check() async {
+    if (offline) throw StateError('Offline');
+    return PlatformOffer('5', phase: phase, mandatory: true);
+  }
+
+  void emit(String phase, int bytes, int total) {
+    events.add((phase: phase, bytes: bytes, total: total, error: 0));
+  }
+
+  @override
+  void dispose() => unawaited(events.close());
 }
 
 void main() {
@@ -222,6 +243,50 @@ void main() {
       );
     }
   });
+  testWidgets(
+    'Portuguese mandatory Play progress recovers after offline resume',
+    (tester) async {
+      final driver = _ProgressDriver();
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              labels: UpdatePromptLabels.ptBR,
+              child: const Text('Workspace'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Atualização 5'), findsOneWidget);
+      expect(find.text('Mais tarde'), findsNothing);
+      final progress = find.byType(LinearProgressIndicator);
+      expect(tester.widget<LinearProgressIndicator>(progress).value, isNull);
+      driver.emit('downloading', 2, 5);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<LinearProgressIndicator>(progress).value, 0.4);
+      driver.emit('downloading', 9, 5);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<LinearProgressIndicator>(progress).value, 1);
+      driver.offline = true;
+      driver.emit('failed', 0, 0);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Verificar novamente'), findsOneWidget);
+      expect(progress, findsNothing);
+      driver.offline = false;
+      driver.phase = 'ready';
+      await tester.tap(find.text('Verificar novamente'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reiniciar'), findsOneWidget);
+      expect(driver.starts, 0);
+    },
+  );
   for (final mandatory in [false, true]) {
     testWidgets(
       'update gate preserves the mounted host, mandatory=$mandatory',

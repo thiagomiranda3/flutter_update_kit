@@ -9,6 +9,45 @@ import 'package:flutter/material.dart';
 
 import 'platform_updates.dart';
 
+/// Localizable labels for the optional prompt. Release notes are always
+/// supplied by the signed feed or the store and remain plain text.
+class UpdatePromptLabels {
+  /// Optional localized title builder, including the version or Play code.
+  final String Function(String version)? title;
+
+  /// Message when the offer has no release notes.
+  final String available;
+
+  /// In-progress message and accessible progress indicator name.
+  final String inProgress;
+
+  /// Labels for deferral, consent, restart and recovering a failed check.
+  final String later, update, restart, retry;
+
+  /// Constructs a set of prompt strings. English labels are the default.
+  const UpdatePromptLabels({
+    this.title,
+    this.available = 'A new version is available.',
+    this.inProgress = 'Update in progress',
+    this.later = 'Later',
+    this.update = 'Update',
+    this.restart = 'Restart',
+    this.retry = 'Check again',
+  });
+
+  /// Brazilian Portuguese labels.
+  static const ptBR = UpdatePromptLabels(
+    title: _portugueseTitle,
+    available: 'Uma nova versão está disponível.',
+    inProgress: 'Atualização em andamento',
+    later: 'Mais tarde',
+    update: 'Atualizar',
+    restart: 'Reiniciar',
+    retry: 'Verificar novamente',
+  );
+  static String _portugueseTitle(String version) => 'Atualização $version';
+}
+
 /// Checks on mount and resume. Keeps the host mounted while a required
 /// offer is visible. Place inside a MaterialApp, above the relevant page.
 class UpdatePrompt extends StatefulWidget {
@@ -17,6 +56,9 @@ class UpdatePrompt extends StatefulWidget {
 
   /// Application subtree shown while no prompt is needed.
   final Widget child;
+
+  /// Strings chosen by the host for the current application locale.
+  final UpdatePromptLabels labels;
 
   /// Local host policy that can require an eligible update.
   final bool Function(PlatformOffer)? require;
@@ -35,6 +77,7 @@ class UpdatePrompt extends StatefulWidget {
     this.require,
     this.onError,
     this.beforeApply,
+    this.labels = const UpdatePromptLabels(),
   });
   @override
   State<UpdatePrompt> createState() => _PromptState();
@@ -46,7 +89,8 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   bool _busy = false;
   bool _refresh = false;
   String? _dismissed;
-  String? _error;
+  bool _retry = false;
+  double? _fraction;
   int _generation = 0;
 
   @override
@@ -67,11 +111,24 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     unawaited(_sub?.cancel());
     _offer = null;
     _dismissed = null;
-    _error = null;
+    _retry = false;
+    _fraction = null;
     _busy = false;
     _refresh = false;
+    final generation = _generation;
     _sub = widget.updates.progress.listen((event) {
-      if (event.phase == 'ready' ||
+      if (!mounted || generation != _generation) return;
+      if (event.phase == 'downloading') {
+        final value = event.total <= 0
+            ? null
+            : (event.bytes / event.total).clamp(0.0, 1.0);
+        if (_fraction != value && _offer?.phase == 'downloading') {
+          setState(() => _fraction = value);
+        }
+        return;
+      }
+      if (event.phase == 'installed' ||
+          event.phase == 'ready' ||
           event.phase == 'failed' ||
           event.phase == 'cancelled') {
         _dismissed = null;
@@ -99,13 +156,17 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       final offer = await widget.updates.check();
       if (!mounted || generation != _generation) return;
       setState(() {
+        if (offer?.version != _offer?.version ||
+            offer?.phase != 'downloading') {
+          _fraction = null;
+        }
         _offer = offer;
-        _error = null;
+        _retry = false;
       });
     } on Object catch (e) {
       if (mounted && generation == _generation) {
         widget.onError?.call(e);
-        if (_offer != null) setState(() => _error = 'Check again');
+        if (_offer != null) setState(() => _retry = true);
       }
     } finally {
       _finish(generation);
@@ -125,7 +186,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final generation = _generation;
     setState(() => _busy = true);
     try {
-      if (_error != null) {
+      if (_retry) {
         _refresh = true;
         return;
       }
@@ -153,7 +214,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     } on Object catch (e) {
       if (mounted && generation == _generation) {
         widget.onError?.call(e);
-        setState(() => _error = 'Check again');
+        setState(() => _retry = true);
       }
     } finally {
       _finish(generation);
@@ -169,6 +230,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final labels = widget.labels;
     final offer = _offer;
     final required = offer != null && _required(offer);
     final visible = offer != null && (required || _dismissed != offer.version);
@@ -179,7 +241,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          ExcludeFocus(excluding: visible && required, child: widget.child),
+          ExcludeFocus(excluding: visible, child: widget.child),
           if (visible) ...[
             ModalBarrier(
               dismissible: !required && !_busy,
@@ -189,28 +251,45 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
             Center(
               child: AlertDialog(
                 scrollable: true,
-                title: Text('Update ${offer.version}'),
-                content: Text(
-                  pending
-                      ? 'Update in progress'
-                      : offer.notes.isEmpty
-                      ? 'A new version is available.'
-                      : offer.notes,
+                title: Text(
+                  labels.title?.call(offer.version) ??
+                      'Update ${offer.version}',
                 ),
+                content: pending && !_retry
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(labels.inProgress),
+                          LinearProgressIndicator(
+                            semanticsLabel: labels.inProgress,
+                            value: offer.phase == 'downloading'
+                                ? _fraction
+                                : null,
+                          ),
+                        ],
+                      )
+                    : Text(
+                        offer.notes.isEmpty ? labels.available : offer.notes,
+                      ),
                 actions: [
                   if (!required)
                     TextButton(
                       onPressed: _busy
                           ? null
                           : () => setState(() => _dismissed = offer.version),
-                      child: const Text('Later'),
+                      child: Text(labels.later),
                     ),
                   FilledButton(
-                    onPressed: _busy || (pending && _error == null)
+                    onPressed: _busy || (pending && !_retry)
                         ? null
                         : () => _apply(offer),
                     child: Text(
-                      _error ?? (offer.phase == 'ready' ? 'Restart' : 'Update'),
+                      _retry
+                          ? labels.retry
+                          : (offer.phase == 'ready'
+                                ? labels.restart
+                                : labels.update),
                     ),
                   ),
                 ],

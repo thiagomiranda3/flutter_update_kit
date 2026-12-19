@@ -18,6 +18,16 @@ the user as `expected` when saving or asking for confirmation asynchronously.
 If a newer check supersedes that object, present the current offer again.
 The built-in prompt handles this automatically.
 
+## Prompt localization and download state
+
+Pass `labels: UpdatePromptLabels.ptBR` to `UpdatePrompt` for Brazilian
+Portuguese or supply your own `UpdatePromptLabels` from the host locale.
+Release notes stay in the language returned by the store or feed. A
+visible Play download shows a progress bar when the store provides byte
+counts and an indeterminate indicator otherwise. A failed refresh offers
+a new check, including when updating is required. The user still chooses
+whether to restart after the download completes.
+
 ## Android
 
 The plugin uses the Kotlin Android library template for Flutter 3.50,
