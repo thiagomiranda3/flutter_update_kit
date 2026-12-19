@@ -19,7 +19,14 @@ Future<void> main(List<String> args) async {
 
   final base = await seal(first, '1.0.0');
   final candidate = await seal(second, '1.0.1');
-  for (final scenario in ['crash', 'hang', 'late', 'healthy', 'repeat', 'corrupt']) {
+  for (final scenario in [
+    'crash',
+    'hang',
+    'late',
+    'healthy',
+    'repeat',
+    'corrupt',
+  ]) {
     final test = scenario == 'repeat' ? 'crash' : scenario;
     final supervisor = BundleSupervisor(
       app: 'probe',
