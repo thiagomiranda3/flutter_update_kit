@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Recover signed deployment policy from either local copy and block trials
+  when the required signed policy is unavailable.
+* Stage signed CLI output in a temporary sibling before finalizing a build.
+  Exercise key separation, failed builds and native fallback offline in CI.
 * Add opt-in paginated GitHub release selection and cancellable server
   backoff for busy feeds and downloads.
 * Add foreground scheduling, desktop installer progress and download

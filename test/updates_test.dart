@@ -802,6 +802,79 @@ void main() {
     },
   );
 
+  test('a signed policy survives truncation, a split write and deletion of either copy', () async {
+    await publish('1.1.0');
+    final module = (await Release.verify(
+      utf8.decode(server['update.json']!),
+      await key.extractPublicKey(),
+    )).module;
+    Future<String> policy(
+      int sequence, {
+      bool revoke = false,
+      int rollout = 100,
+    }) => Release(
+      app: 'demo',
+      channel: 'stable',
+      abi: 'A',
+      version: '1.1.0',
+      target: 'macos-arm64',
+      module: module,
+      sequence: sequence,
+      rollout: rollout,
+      revoked: revoke ? {'1.1.0'} : {},
+    ).sign(key);
+    final original = await policy(1);
+    server['update.json'] = utf8.encode(original);
+    await stage(kit);
+    final primary = dir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .singleWhere((f) => f.path.endsWith('policy.json'));
+    final mirror = File('${primary.parent.path}/policy.mirror');
+    await primary.writeAsString('{');
+    expect(await boot(kit), '1.1.0');
+    expect(await primary.readAsString(), original);
+    await mirror.delete();
+    await kit.confirm();
+    expect(await mirror.readAsString(), original);
+    await primary.delete();
+    expect(await boot(host()), '1.1.0');
+    expect(await primary.readAsString(), original);
+    await mirror.writeAsString(await policy(1, rollout: 0));
+    await expectLater(host().check(), throwsFormatException);
+    final withdrawn = await policy(2, revoke: true);
+    await mirror.writeAsString(withdrawn);
+    expect(await boot(host()), isNull);
+    expect(await primary.readAsString(), withdrawn);
+    await expectLater(host().check(), throwsFormatException);
+    await primary.writeAsString('{}');
+    await mirror.writeAsString('invalid');
+    await expectLater(host().check(), throwsFormatException);
+  });
+
+  test('missing local policy cannot authorize a sequenced trial', () async {
+    await publish('1.1.0');
+    final release = await Release.verify(
+      utf8.decode(server['update.json']!),
+      await key.extractPublicKey(),
+    );
+    server['update.json'] = utf8.encode(
+      await release
+          .promote(toChannel: 'stable', toVersion: '1.1.0', nextSequence: 2)
+          .sign(key),
+    );
+    await stage(kit);
+    expect(await boot(kit), '1.1.0');
+    for (final file in dir.listSync(recursive: true).whereType<File>()) {
+      if (file.path.endsWith('policy.json') ||
+          file.path.endsWith('policy.mirror')) {
+        await file.delete();
+      }
+    }
+    await expectLater(kit.confirm(), throwsFormatException);
+    await kit.reject();
+  });
+
   test('trusted public mirrors and redacted local diagnostics', () async {
     await publish('1.1.0');
     final calls = <String>[];

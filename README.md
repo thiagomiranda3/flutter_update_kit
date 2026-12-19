@@ -309,6 +309,13 @@ Use MigrationProfiles for compatible host-managed data, or design backward-compa
 
 ## Deployment policy
 
+* Use increasing positive sequence numbers for signed rollout policies.
+  The kit keeps two local copies, repairs a missing or unreadable copy and
+  reconciles an interrupted write using the highest valid sequence with
+  cumulative revocations. Conflicts at one sequence fail the check.
+  A sequenced module or installer needs a valid policy before activation.
+  Clearing all app storage also clears local replay history.
+
 * A signed mandatory release requires 100% rollout and overrides version skips.
   The host decides how to restrict its UI until installation. OS consent and
   exit vetoes still apply. MSIX, DEB and RPM open the system handler. Their

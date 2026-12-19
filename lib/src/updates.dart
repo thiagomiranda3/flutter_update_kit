@@ -405,45 +405,112 @@ class UpdateKit {
       (r.baseline == null || r.baseline == current) &&
       r.module!.name.endsWith(overlays ? '.overlay' : '.evc');
 
-  Future<Release?> _policy() async {
-    final file = _file('policy.json');
-    if (!await file.exists()) return null;
-    _require(await file.length() <= _manifestLimit, 'Oversized policy');
-    final policy = await _authenticate(await file.readAsString());
-    _require(
-      policy.app == app && policy.target == target && policy.channel == channel,
-      'Wrong policy',
-    );
-    return policy;
+  Future<Release?> _policy() async => (await _readPolicy())?.release;
+
+  Future<void> _storePolicy(String name, String wire) async {
+    final pending = await _file('$name.pending')
+        .writeAsString(wire, flush: true);
+    await pending.rename(_file(name).path);
+  }
+
+  // The two signed copies normally have identical bytes. A crash may split
+  // them across consecutive policies. Never restore an older revocation list.
+  Future<({Release release, String wire})?> _readPolicy() async {
+    final records = <String, String>{};
+    const copies = ['policy.json', 'policy.mirror'];
+    var present = false;
+    for (final name in copies) {
+      final file = _file(name);
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type == FileSystemEntityType.notFound) continue;
+      present = true;
+      if (type != FileSystemEntityType.file) continue;
+      try {
+        if (await file.length() > _manifestLimit) continue;
+        records[name] = await file.readAsString();
+      } on FileSystemException {
+        // The other copy may still be intact.
+      } on FormatException {
+        // Invalid text.
+      }
+    }
+    if (!present) return null;
+    ({Release release, String wire})? best;
+    for (final wire in records.values.toSet()) {
+      late Release policy;
+      try {
+        policy = await _authenticate(wire);
+      } on FormatException {
+        continue;
+      } on TypeError {
+        // Malformed manifest structure.
+        continue;
+      }
+      _require(
+        policy.app == app &&
+            policy.target == target &&
+            policy.channel == channel &&
+            policy.sequence > 0,
+        'Wrong policy',
+      );
+      if (best != null) {
+        final other = best.release;
+        _require(
+          other.sequence != policy.sequence,
+          'Conflicting release policy',
+        );
+        final newer = policy.sequence > other.sequence;
+        _require(
+          newer
+              ? policy.revoked.containsAll(other.revoked)
+              : other.revoked.containsAll(policy.revoked),
+          'Inconsistent revocations',
+        );
+        if (!newer) continue;
+      }
+      best = (release: policy, wire: wire);
+    }
+    if (best == null) throw const FormatException('No valid local policy');
+    for (final name in copies) {
+      if (records[name] == best.wire) continue;
+      // Repair is optional for read-only hosts. A policy update still
+      // requires both writes before a newly checked offer is returned.
+      try {
+        await _storePolicy(name, best.wire);
+      } on FileSystemException {
+        // Keep using the authenticated copy.
+      }
+    }
+    return best;
   }
 
   Future<void> _rememberPolicy(Release release, String wire) async {
-    final old = await _policy();
-    if (old != null) {
+    final stored = await _readPolicy();
+    if (stored != null) {
+      final old = stored.release;
       _require(
         release.sequence >= old.sequence &&
             release.revoked.containsAll(old.revoked),
         'Stale release policy',
       );
       if (release.sequence == old.sequence) {
-        _require(
-          wire == await _file('policy.json').readAsString(),
-          'Conflicting release policy',
-        );
+        _require(wire == stored.wire, 'Conflicting release policy');
         return;
       }
     }
     if (release.sequence > 0) {
-      final file = await _file('policy.pending')
-          .writeAsString(wire, flush: true);
-      await file.rename(_file('policy.json').path);
+      await _storePolicy('policy.json', wire);
+      await _storePolicy('policy.mirror', wire);
     }
   }
 
   Future<bool> _permitted(Release release, {bool activating = false}) async {
     final latest = await _policy();
-    if (latest == null) return true;
-    if (latest.revoked.contains(release.version)) return false;
+    if (latest == null) return release.sequence == 0;
+    if (latest.sequence < release.sequence ||
+        latest.revoked.contains(release.version)) {
+      return false;
+    }
     return !activating ||
         (latest.version == release.version &&
             latest.sequence == release.sequence &&
