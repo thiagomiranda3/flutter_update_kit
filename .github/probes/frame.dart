@@ -7,5 +7,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const SizedBox.shrink());
   await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+  if (Platform.isLinux) {
+    const version = String.fromEnvironment(
+      'KIT_PACKAGE_VERSION',
+      defaultValue: '2.0.0',
+    );
+    stdout.writeln('Rendered Flutter package $version');
+    await stdout.flush();
+  }
   exit(42);
 }

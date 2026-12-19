@@ -27,20 +27,27 @@ def program(version):
     return f"#!/bin/sh\necho {version}\n".encode()
 
 
-def packages(root, version):
+def packages(root, version, bundle=None):
     root.mkdir()
     tree = root / "deb"
     (tree / "DEBIAN").mkdir(parents=True)
     (tree / "DEBIAN/control").write_text(f"""Package: kit-fixture
 Version: {version}
 Description: Update kit file association fixture
-Architecture: all
+Architecture: {"amd64" if bundle else "all"}
 Maintainer: Kit tests <test@example.invalid>
 """)
-    binary = tree / "opt/kit-fixture/show-version"
-    binary.parent.mkdir(parents=True)
-    binary.write_bytes(program(version))
-    binary.chmod(0o755)
+    payload = tree / "opt/kit-fixture"
+    if bundle:
+        if not (bundle / "lib/libapp.so").is_file() or any(
+                item.is_symlink() for item in bundle.rglob("*")):
+            raise ValueError("Expected a standalone Flutter release")
+        shutil.copytree(bundle, payload)
+    else:
+        payload.mkdir(parents=True)
+        binary = payload / "show-version"
+        binary.write_bytes(program(version))
+        binary.chmod(0o755)
     deb = root / "fixture.deb"
     subprocess.run(["dpkg-deb", "--build", "--root-owner-group", tree, deb], check=True)
 
@@ -50,25 +57,29 @@ Version: {version}
 Release: 1
 Summary: Update kit file association fixture
 License: MIT
-BuildArch: noarch
+BuildArch: {"x86_64" if bundle else "noarch"}
 Prefix: /opt/kit-fixture
 AutoReqProv: no
+# Preserve the original engine and code images of our disposable fixture.
+%global __os_install_post %{{nil}}
+%global _build_id_links none
 
 %description
 Print the fixture version on launch. No installation scripts.
 
 %install
-install -Dm755 {binary} %{{buildroot}}/opt/kit-fixture/show-version
+mkdir -p %{{buildroot}}/opt/kit-fixture
+cp -a "{payload}/." %{{buildroot}}/opt/kit-fixture/
 
 %files
-/opt/kit-fixture/show-version
+/opt/kit-fixture
 """)
     subprocess.run(["rpmbuild", "-bb", "--define", f"_topdir {root}", spec], check=True)
     rpm, = (root / "RPMS").rglob("*.rpm")
     return deb, rpm
 
 
-def install_and_launch(root, package, version):
+def install_and_launch(root, package, version, bundle=None):
     """Private package databases, no elevated permissions or host-wide writes."""
     if package.suffix == ".deb":
         tree = root / "debian"
@@ -78,7 +89,7 @@ def install_and_launch(root, package, version):
         subprocess.run(["dpkg", f"--root={tree}", "--force-not-root", "--no-triggers",
                         "--install", package], check=True)
         query = ["dpkg-query", f"--admindir={db}", "-W", "-f=${Version}", "kit-fixture"]
-        binary = tree / "opt/kit-fixture/show-version"
+        prefix = tree / "opt/kit-fixture"
     elif package.suffix == ".rpm":
         db = root / "rpm-db"
         prefix = root / "rpm-app"
@@ -88,16 +99,28 @@ def install_and_launch(root, package, version):
         subprocess.run([*rpm, "-U", "--prefix", prefix, "--noscripts", "--notriggers",
                         package], check=True)
         query = [*rpm, "-q", "--qf", "%{VERSION}", "kit-fixture"]
-        binary = prefix / "show-version"
     else:
         raise ValueError("Unexpected package type")
     installed = subprocess.check_output(query, text=True).strip()
-    if (installed != version or binary.is_symlink() or not binary.resolve().is_relative_to(root)
-            or binary.read_bytes() != program(version)):
+    if installed != version or not prefix.resolve(strict=True).is_relative_to(root):
         raise RuntimeError(f"Unexpected {package.suffix} installation ({installed})")
-    launched = subprocess.check_output([binary], text=True, timeout=10).strip()
-    if launched != version:
-        raise RuntimeError(f"Wrong version on launch ({launched})")
+    if bundle:
+        for relative in ("update_kit_example", "lib/libapp.so", "lib/libflutter_linux_gtk.so"):
+            target = prefix / relative
+            if (target.is_symlink() or not target.resolve(strict=True).is_relative_to(prefix)
+                    or target.read_bytes() != (bundle / relative).read_bytes()):
+                raise RuntimeError(f"Changed Flutter file: {relative}")
+        launch = subprocess.run([prefix / "update_kit_example"], cwd=prefix, text=True,
+                                stdout=subprocess.PIPE, timeout=45)
+        if launch.returncode != 42 or f"Rendered Flutter package {version}" not in launch.stdout.splitlines():
+            raise RuntimeError(f"Expected first frame on {version}: {launch.stdout}")
+        print(f"Verified Flutter frame from installed {package.suffix} at {version}")
+    else:
+        binary = prefix / "show-version"
+        if binary.is_symlink() or binary.read_bytes() != program(version):
+            raise RuntimeError("Unexpected installed script")
+        if subprocess.check_output([binary], text=True, timeout=10).strip() != version:
+            raise RuntimeError(f"Wrong version on launch ({version})")
     print(f"Verified {package.suffix} package database and launch at {version}")
 
 
@@ -149,17 +172,20 @@ def main():
     fvm = ["dart", "pub", "global", "run", "fvm:main"] if "--global-fvm" in sys.argv else ["fvm"]
     with tempfile.TemporaryDirectory(prefix="kit-formats-", dir="/tmp") as tmp:
         root = Path(tmp)
-        originals = packages(root / "old", "1.0.0")
-        fixtures = packages(root / "new", "2.0.0")
+        flutter = "--flutter" in sys.argv
+        before = Path("example/build/linux/x64/release/bundle") if flutter else None
+        after = Path("build/probe-next") if flutter else None
+        originals = packages(root / "old", "1.0.0", before)
+        fixtures = packages(root / "new", "2.0.0", after)
         profile = desktop(root, fixtures)
         for original, source in zip(originals, fixtures, strict=True):
-            install_and_launch(root, original, "1.0.0")
+            install_and_launch(root, original, "1.0.0", before)
             subprocess.run([*fvm, "dart", "run", "tool/handoff.dart", source], check=True,
                            env=dict(os.environ, KIT_PACKAGE_PROFILE=str(profile)), timeout=90)
             received = profile / f"received{source.suffix}"
             if received.read_bytes() != source.read_bytes():
                 raise RuntimeError("Package changed after handoff")
-            install_and_launch(root, received, "2.0.0")
+            install_and_launch(root, received, "2.0.0", after)
 
 
 if __name__ == "__main__":
