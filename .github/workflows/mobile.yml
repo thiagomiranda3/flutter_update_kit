@@ -83,7 +83,14 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           image='system-images;android-35;google_apis;x86_64'
           sdkmanager --install emulator platform-tools "$image"
-          echo no | avdmanager create avd -n kit_test -k "$image"
+          # Give avdmanager and the emulator the same explicit location.
+          export ANDROID_USER_HOME="$RUNNER_TEMP/kit-android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd -n kit_test -k "$image" -p "$ANDROID_AVD_HOME/kit_test.avd" -d pixel_6
+          avdmanager list avd
+          emulator -list-avds | grep -Fx kit_test
           # Grant this disposable runner user access only to its KVM device.
           if [[ ! -w /dev/kvm ]]; then
             if ! command -v setfacl >/dev/null; then sudo apt-get update && sudo apt-get install -y acl; fi
