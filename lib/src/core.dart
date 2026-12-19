@@ -33,6 +33,7 @@ part 'aot_feed.dart';
 part 'updates.dart';
 part 'recovery.dart';
 part 'install.dart';
+part 'installer_seed.dart';
 part 'transfer.dart';
 part 'transfer_estimate.dart';
 part 'lifecycle.dart';

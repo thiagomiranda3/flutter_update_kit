@@ -95,6 +95,7 @@ extension DownloadEstimate on UpdateKit {
     if (saved > 0) {
       return (bytes: asset.size - saved, requests: 1, differential: true);
     }
+    seed = await _installerSeed(update, seed);
     if (asset.chunks.isNotEmpty) {
       final compressed = _compressedAsset(update, asset) != null;
       return (await _planChunks(asset, seed, compressed)).plan;

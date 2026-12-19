@@ -142,6 +142,11 @@ class UpdateKit {
   /// Explicit rollout bucket from 0 through 99, useful for repeatable tests.
   final int? cohort;
 
+  /// Save a locator after staging an installer and reuse matching blocks
+  /// when that version is running. Explicit reference files take precedence.
+  /// Both hosts must opt in and share the same private storage directory.
+  final bool reusePreviousInstaller;
+
   /// Retry count, maximum parallel requests and persistent cache budget in bytes.
   final int retries, parallelism, cacheBytes;
   final _cooldowns = <String, ({int status, DateTime until})>{};
@@ -218,6 +223,7 @@ class UpdateKit {
     this.retries = 2,
     this.parallelism = 3,
     this.cacheBytes = 0,
+    this.reusePreviousInstaller = false,
     this.timeout = const Duration(seconds: 30),
     http.Client? client,
   }) : _revokedKeys = Set.unmodifiable(
@@ -1247,7 +1253,12 @@ class UpdateKit {
     final destination = _file('$id${p.extension(asset.name)}');
     final meter = await _valid(destination, asset)
         ? null
-        : await _transfer(update, id, destination, reuseFrom);
+        : await _transfer(
+            update,
+            id,
+            destination,
+            await _installerSeed(update, reuseFrom),
+          );
     if (_cancelled) throw http.RequestAbortedException(feed);
     await _replaceLocal(
       _file('$id.json'),
@@ -1259,6 +1270,9 @@ class UpdateKit {
     state['staged'] = release.version;
     state[update.kind == UpdateKind.module ? 'pending' : 'installer'] = id;
     await _write(state);
+    if (reusePreviousInstaller && update.kind == UpdateKind.installer) {
+      await _rememberInstaller(release);
+    }
     _emit(
       Phase.ready,
       version: release.version,

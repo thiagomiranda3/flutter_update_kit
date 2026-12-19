@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Locate a previously staged installer automatically across Windows and
+  Linux upgrades with `reusePreviousInstaller`. Explicit paths win.
+
 * Opt into `preferSmallerTransfer` on `stageAotOrFallback` to compare
   remaining patch and installer bytes before requesting native consent.
 

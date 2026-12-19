@@ -224,6 +224,15 @@ gh release upload v1.1.0 macos-arm64.json dist/view.evc appcast.xml dist/demo-1.
 
 Set `"differential": true` when signing an installer to include hashes for aligned 2 MiB blocks. Call `await kit.download(offer, reuseFrom: previousFile)` with a previously downloaded installer or the installed AppImage. Matching blocks may be reused at different offsets or repeated. They are copied locally and contiguous changed blocks are fetched via HTTP ranges. If the server ignores Range, the partial output is reset and the complete file is fetched. The final signed digest is always checked. The Windows seed must be the previous setup executable, not an installed program. Progress measures bytes assembled including reused blocks. Sparkle handles macOS deltas independently.
 
+On the main branch, set `reusePreviousInstaller: true` on `UpdateKit` to
+locate the previous setup file automatically on Windows or Linux. Enable
+this before the first download and keep the same private storage directory
+in later releases. After an upgrade the kit looks up the exact running
+version and checks the previous manifest with the current trust keys.
+A missing reference falls back to ordinary delivery. An explicit
+`reuseFrom` file takes priority. To preview body bytes, call
+`await kit.estimateDownload(offer)` before downloading.
+
 ## Experimental macOS code push
 
 The [stock-engine AOT experiment](AOT.md) uses a separate opt-in runner
