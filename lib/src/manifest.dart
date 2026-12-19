@@ -33,6 +33,24 @@ Version _version(String value) {
   return version;
 }
 
+// Restrict shape checks to the wire boundary. Unknown names remain valid so
+// older clients can still read releases that add optional capabilities.
+extension _ManifestFields on Map<String, dynamic> {
+  T field<T>(String name) {
+    final value = this[name];
+    if (value is T) return value;
+    throw FormatException('Invalid manifest field: $name');
+  }
+
+  List<String> strings(String name) => [
+    for (final value in field<List?>(name) ?? const [])
+      if (value is String)
+        value
+      else
+        throw FormatException('Invalid $name entry'),
+  ];
+}
+
 /// Immutable file identity with an optional map for differential transfer.
 class Artifact {
   /// Basename relative to the release manifest.
@@ -129,15 +147,18 @@ class Artifact {
 
   Artifact._parse(Map<String, dynamic> map)
     : this(
-        map['name'],
-        map['size'],
-        map['sha256'],
-        blocks: List<String>.from(map['blocks'] ?? const []),
+        map.field<String>('name'),
+        map.field<int>('size'),
+        map.field<String>('sha256'),
+        blocks: map.strings('blocks'),
         chunks: [
-          for (final row in (map['fastcdc1'] ?? const []) as List)
-            row.length == 2
-                ? ContentChunk(row[0], row[1])
-                : ContentChunk(row[0], row[1], row[2], row[3]),
+          for (final row in map.field<List?>('fastcdc1') ?? const [])
+            switch (row) {
+              [int size, String hash] => ContentChunk(size, hash),
+              [int size, String hash, int compressed, String digest] =>
+                ContentChunk(size, hash, compressed, digest),
+              _ => throw const FormatException('Invalid FastCDC entry'),
+            },
         ],
       );
 
@@ -403,9 +424,18 @@ class Release {
   /// Checks the exact signed payload before decoding its fields.
   static Future<Release> verify(String envelope, SimplePublicKey key) async {
     _require(envelope.length <= _manifestLimit, 'Manifest too large');
-    final outer = jsonDecode(envelope) as Map<String, dynamic>;
-    final bytes = base64Decode(outer['data']);
-    final signature = base64Decode(outer['signature']);
+    late List<int> bytes, signature;
+    try {
+      final outer = jsonDecode(envelope);
+      if (outer is! Map<String, dynamic>) {
+        throw const FormatException();
+      }
+      bytes = base64Decode(outer.field<String>('data'));
+      signature = base64Decode(outer.field<String>('signature'));
+    } on FormatException {
+      // The original exception can include a snippet of the HTTP response.
+      throw const FormatException('Invalid manifest envelope');
+    }
     _require(
       signature.length == 64 &&
           await Ed25519().verify([
@@ -414,28 +444,33 @@ class Release {
           ], signature: Signature(signature, publicKey: key)),
       'Invalid manifest signature',
     );
-    final fields = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    Artifact? read(String key) =>
-        fields[key] == null ? null : Artifact._parse(fields[key]);
+    final fields = jsonDecode(utf8.decode(bytes));
+    if (fields is! Map<String, dynamic>) {
+      throw const FormatException('Expected manifest fields');
+    }
+    Artifact? read(String key) {
+      final map = fields.field<Map<String, dynamic>?>(key);
+      return map == null ? null : Artifact._parse(map);
+    }
+
+    final deadline = fields.field<String?>('mandatoryAfter');
     return Release(
-      app: fields['app'],
-      channel: fields['channel'],
-      target: fields['target'],
-      version: fields['version'],
-      notes: fields['notes'],
-      rollout: fields['rollout'],
-      abi: fields['abi'],
-      baseline: fields['baseline'],
-      mandatory: fields['mandatory'] ?? false,
-      sequence: fields['sequence'] ?? 0,
-      mandatoryAfter: fields['mandatoryAfter'] == null
-          ? null
-          : DateTime.parse(fields['mandatoryAfter']),
-      revoked: Set<String>.from(fields['revoked'] ?? const []),
+      app: fields.field<String>('app'),
+      channel: fields.field<String>('channel'),
+      target: fields.field<String>('target'),
+      version: fields.field<String>('version'),
+      notes: fields.field<String>('notes'),
+      rollout: fields.field<int>('rollout'),
+      abi: fields.field<String?>('abi'),
+      baseline: fields.field<String?>('baseline'),
+      mandatory: fields.field<bool?>('mandatory') ?? false,
+      sequence: fields.field<int?>('sequence') ?? 0,
+      mandatoryAfter: deadline == null ? null : DateTime.parse(deadline),
+      revoked: fields.strings('revoked').toSet(),
       module: read('module'),
       installer: read('installer'),
       aot: read('aot'),
-      sparkle: fields['sparkle'],
+      sparkle: fields.field<bool>('sparkle'),
     );
   }
 }

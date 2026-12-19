@@ -442,9 +442,6 @@ class UpdateKit {
         policy = await _authenticate(wire);
       } on FormatException {
         continue;
-      } on TypeError {
-        // Malformed manifest structure.
-        continue;
       }
       _require(
         policy.app == app &&
