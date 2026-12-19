@@ -32,6 +32,17 @@ class PlatformOffer {
   /// Play's publisher-defined update priority, zero on other platforms.
   final int priority;
 
+  /// Days since this device learned about the Play update, if known.
+  final int? stalenessDays;
+
+  /// Download snapshot at check time. A zero total means unknown.
+  final int downloadedBytes, totalBytes;
+
+  /// Initial Play download progress, or null if there is no usable snapshot.
+  double? get downloadFraction => phase == 'downloading' && totalBytes > 0
+      ? (downloadedBytes / totalBytes).clamp(0.0, 1.0)
+      : null;
+
   /// Describes an available release. A null offer means current.
   const PlatformOffer(
     this.version, {
@@ -42,6 +53,9 @@ class PlatformOffer {
     this.immediate = false,
     this.resume = false,
     this.priority = 0,
+    this.stalenessDays,
+    this.downloadedBytes = 0,
+    this.totalBytes = 0,
   });
 }
 

@@ -113,12 +113,16 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                     } else if (!available && !resume && !ready) {
                         reply.success(null)
                     } else {
+                        val downloading = info.installStatus() == InstallStatus.DOWNLOADING
                         reply.success(mapOf(
                             "version" to info.availableVersionCode().toString(),
                             "immediate" to info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE),
                             "flexible" to info.isUpdateTypeAllowed(AppUpdateType.FLEXIBLE),
                             "resume" to resume, "phase" to phase(info.installStatus()),
-                            "priority" to info.updatePriority()
+                            "priority" to info.updatePriority(),
+                            "stalenessDays" to info.clientVersionStalenessDays(),
+                            "bytes" to if (downloading) info.bytesDownloaded() else 0L,
+                            "total" to if (downloading) info.totalBytesToDownload() else 0L
                         ))
                     }
                 }
@@ -133,7 +137,10 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
                 "start" -> {
                     val immediate = resume || call.argument<Boolean>("immediate") == true
                     val type = if (immediate) AppUpdateType.IMMEDIATE else AppUpdateType.FLEXIBLE
-                    if ((!available && !resume) || ready ||
+                    val transferring = info.installStatus() == InstallStatus.DOWNLOADING ||
+                        info.installStatus() == InstallStatus.PENDING
+                    if ((!available && !resume) || ready || (!resume && transferring) ||
+                        info.installStatus() == InstallStatus.INSTALLING ||
                         call.argument<String>("version") != info.availableVersionCode().toString() ||
                         (!resume && !info.isUpdateTypeAllowed(type))) {
                         reply.error("unavailable", "Refresh the Play offer", null)

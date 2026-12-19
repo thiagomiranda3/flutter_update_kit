@@ -152,6 +152,57 @@ void main() {
       expect((await next).bytes, 3);
     },
   );
+  testWidgets(
+    'Play resume displays a download snapshot and exposes staleness',
+    (tester) async {
+      info.addAll({
+        'stalenessDays': 6,
+        'phase': 'downloading',
+        'bytes': 30,
+        'total': 80,
+      });
+      final session = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              require: (offer) => (offer.stalenessDays ?? 0) >= 5,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Later'), findsNothing);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.375,
+      );
+      await expectLater(session.apply(), throwsStateError);
+      expect(calls.where((e) => e.method == 'start'), isEmpty);
+      info['resume'] = true;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await tester.tap(find.text('Update'));
+      await tester.pump();
+      await tester.pump();
+      expect(calls.singleWhere((e) => e.method == 'start').arguments, {
+        'version': '42',
+        'immediate': true,
+      });
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test(
     'iOS accepts only the installed bundle in the selected storefront',
     () async {

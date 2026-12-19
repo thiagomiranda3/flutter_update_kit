@@ -67,6 +67,9 @@ class StoreDriver extends PlatformDriver {
         immediate: info['immediate'] == true,
         resume: info['resume'] == true,
         priority: info['priority'] as int,
+        stalenessDays: info['stalenessDays'] as int?,
+        downloadedBytes: info['bytes'] as int? ?? 0,
+        totalBytes: info['total'] as int? ?? 0,
         phase: info['phase'] as String,
       );
     }
@@ -110,6 +113,10 @@ class StoreDriver extends PlatformDriver {
         throw StateError('App Store listing changed, check again');
       }
       return await channel.invokeMethod<bool>('open', {'id': id}) ?? false;
+    }
+    if (offer.phase == 'installing' ||
+        (offer.phase == 'downloading' && !offer.resume)) {
+      throw StateError('Play is already applying this update');
     }
     if (offer.phase == 'ready') {
       return await channel.invokeMethod<bool>('complete', {

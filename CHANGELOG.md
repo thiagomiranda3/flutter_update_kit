@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Recheck the App Store product before opening it and abort browser and
+  storefront metadata requests on disposal or deadline.
+* Report Play update age and restore progress after resume, while keeping
+  the immediate flow available after an interrupted download.
 * Recover signed deployment policy from either local copy and block trials
   when the required signed policy is unavailable.
 * Stage signed CLI output in a temporary sibling before finalizing a build.

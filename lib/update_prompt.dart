@@ -206,8 +206,9 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       if (!mounted || generation != _generation) return;
       setState(() {
         if (offer?.version != _offer?.version ||
-            offer?.phase != 'downloading') {
-          _fraction = null;
+            offer?.phase != 'downloading' ||
+            offer?.downloadFraction != null) {
+          _fraction = offer?.downloadFraction;
         }
         _offer = offer;
         _retry = false;
@@ -293,7 +294,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final cancellable = widget.updates.canCancelDownload;
     final pending =
         cancellable ||
-        offer?.phase == 'downloading' ||
+        (offer?.phase == 'downloading' && offer?.resume != true) ||
         offer?.phase == 'installing';
     return PopScope(
       canPop: !required,

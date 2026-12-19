@@ -90,6 +90,13 @@ if (offer != null && await userAccepts(offer)) {
 }
 ```
 
+Use `offer.stalenessDays` for optional policy based on the age reported
+by [Google Play](https://developer.android.com/guide/playcore/in-app-updates/kotlin-java#check-staleness).
+A missing age is unknown. On resume the adapter includes a download
+snapshot for [Play downloads](https://developer.android.com/reference/com/google/android/play/core/appupdate/AppUpdateInfo).
+The prompt can show `offer.downloadFraction` before the next progress event.
+It keeps the resume action available for interrupted immediate flows.
+
 The flexible flow allows use during download. Listen to `updates.progress`
 and recheck on a ready event or on resume. Apply a ready offer after the
 user approves restart. Interrupted immediate flows have `resume == true`.
