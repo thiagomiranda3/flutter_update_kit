@@ -47,6 +47,7 @@ extension DesktopInstallation on UpdateKit {
       final dir = await current.parent.createTemp('.update-');
       final replacement = File(p.join(dir.path, 'next.AppImage'));
       final backup = File(p.join(dir.path, 'previous.AppImage'));
+      bool preserveBackup = false;
       try {
         await staged.file.copy(replacement.path);
         _require(
@@ -68,11 +69,13 @@ extension DesktopInstallation on UpdateKit {
             );
           }
         } catch (_) {
+          preserveBackup = true;
           await backup.rename(path);
+          preserveBackup = false;
           rethrow;
         }
       } finally {
-        await dir.delete(recursive: true);
+        if (!preserveBackup) await dir.delete(recursive: true);
       }
     } else {
       throw UnsupportedError('Installer does not match running platform');

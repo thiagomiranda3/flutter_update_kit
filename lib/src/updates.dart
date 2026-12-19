@@ -22,6 +22,7 @@ typedef UpdateEvent = ({
   int received,
   int total,
   Object? error,
+  Update? update,
 });
 typedef LoadedModule<T> = ({T value, String version, bool trial});
 
@@ -37,6 +38,7 @@ class UpdateKit {
   final _events = StreamController<UpdateEvent>.broadcast();
   Timer? _timer;
   Completer<void>? _abort;
+  bool _cancelled = false;
   bool _closed = false;
   bool _busy = false;
   String? _trial;
@@ -73,7 +75,10 @@ class UpdateKit {
        _ownsClient = client == null {
     _version(current);
     _require(
-      _key.bytes.length == 32 && cohort >= 0 && cohort < 100,
+      _key.bytes.length == 32 &&
+          cohort >= 0 &&
+          cohort < 100 &&
+          timeout > Duration.zero,
       'Invalid key or cohort',
     );
     _require(
@@ -96,6 +101,7 @@ class UpdateKit {
     int received = 0,
     int total = 0,
     Object? error,
+    Update? update,
   }) {
     if (!_closed) {
       _events.add((
@@ -104,6 +110,7 @@ class UpdateKit {
         received: received,
         total: total,
         error: error,
+        update: update,
       ));
     }
   }
@@ -111,6 +118,7 @@ class UpdateKit {
   Future<T> _run<T>(Future<T> Function() body) async {
     if (_closed || _busy) throw StateError('Updater closed or busy');
     _busy = true;
+    _cancelled = false;
     try {
       await _root.create(recursive: true);
       return await body();
@@ -127,6 +135,7 @@ class UpdateKit {
   }
 
   void cancel() {
+    _cancelled = true;
     final abort = _abort;
     if (abort != null && !abort.isCompleted) abort.complete();
   }
@@ -276,15 +285,19 @@ class UpdateKit {
       _emit(Phase.current);
       return null;
     }
-    _emit(Phase.available, version: release.version);
-    return Update._(release, kind, envelope);
+    final update = Update._(release, kind, envelope);
+    _emit(Phase.available, version: release.version, update: update);
+    return update;
   });
 
   Future<void> _fetch(
     Uri url,
     int limit,
-    void Function(List<int>) consume,
-  ) async {
+    FutureOr<void> Function(List<int>) consume, {
+    int? offset,
+    int? size,
+  }) async {
+    if (_cancelled) throw http.RequestAbortedException(url);
     final abort = _abort = Completer<void>();
     try {
       final request = http.AbortableRequest(
@@ -292,8 +305,17 @@ class UpdateKit {
         url,
         abortTrigger: abort.future,
       );
+      final range = offset == null ? null : '$offset-${offset + limit - 1}';
+      if (offset != null) request.headers['Range'] = 'bytes=$range';
       final response = await _client.send(request).timeout(timeout);
-      if (response.statusCode != 200 || (response.contentLength ?? 0) > limit) {
+      if (offset != null &&
+          (response.statusCode != 206 ||
+              response.headers['content-range'] != 'bytes $range/$size')) {
+        await response.stream.listen(null).cancel();
+        throw const _RangeUnavailable();
+      }
+      if ((offset == null && response.statusCode != 200) ||
+          (response.contentLength ?? 0) > limit) {
         await response.stream.listen(null).cancel();
         throw HttpException(
           'HTTP ${response.statusCode} or oversized response',
@@ -305,9 +327,10 @@ class UpdateKit {
         if (abort.isCompleted) throw http.RequestAbortedException(url);
         count += chunk.length;
         _require(count <= limit, 'Download too large');
-        consume(chunk);
+        await consume(chunk);
       }
       if (abort.isCompleted) throw http.RequestAbortedException(url);
+      if (offset != null) _require(count == limit, 'Truncated range response');
     } finally {
       if (!abort.isCompleted) abort.complete();
       _abort = null;
@@ -319,7 +342,53 @@ class UpdateKit {
       await file.length() == asset.size &&
       (await sha256.bind(file.openRead()).first).toString() == asset.digest;
 
-  Future<void> download(Update update) => _run(() async {
+  Future<void> _reconstruct(
+    Artifact asset,
+    Uri url,
+    File seed,
+    Future<void> Function(List<int>) append,
+  ) async {
+    final input = await seed.open();
+    try {
+      final reusable = <int>{};
+      for (int index = 0; index < asset.blocks.length; index++) {
+        if (_cancelled) throw http.RequestAbortedException(url);
+        final bytes = await input.read(Artifact.blockSize);
+        if (bytes.isEmpty) break;
+        if (sha256.convert(bytes).toString() == asset.blocks[index]) {
+          reusable.add(index);
+        }
+      }
+      if (reusable.isEmpty) return;
+      for (int i = 0; i < asset.blocks.length;) {
+        final start = i * Artifact.blockSize;
+        if (reusable.contains(i)) {
+          await input.setPosition(start);
+          await append(await input.read(Artifact.blockSize));
+          i++;
+        } else {
+          while (i < asset.blocks.length && !reusable.contains(i)) {
+            i++;
+          }
+          final end = i == asset.blocks.length
+              ? asset.size
+              : i * Artifact.blockSize;
+          await _fetch(
+            url,
+            end - start,
+            append,
+            offset: start,
+            size: asset.size,
+          );
+        }
+      }
+    } finally {
+      await input.close();
+    }
+  }
+
+  /// Supply the previous installer or current AppImage to reuse signed blocks.
+  Future<void> download(Update update, {File? reuseFrom}) => _run(() async {
     final release = await _verify(update._envelope);
     final state = await _read();
     _require(
@@ -340,9 +409,11 @@ class UpdateKit {
       try {
         final output = await partial.open(mode: FileMode.write);
         try {
+          final url = feed.resolve(asset.name);
           var count = 0;
-          await _fetch(feed.resolve(asset.name), asset.size, (chunk) {
-            output.writeFromSync(chunk);
+          Future<void> append(List<int> chunk) async {
+            if (_cancelled) throw http.RequestAbortedException(url);
+            await output.writeFrom(chunk);
             count += chunk.length;
             _emit(
               Phase.downloading,
@@ -350,7 +421,21 @@ class UpdateKit {
               received: count,
               total: asset.size,
             );
-          });
+          }
+
+          if (reuseFrom != null &&
+              asset.blocks.isNotEmpty &&
+              await reuseFrom.exists()) {
+            try {
+              await _reconstruct(asset, url, reuseFrom, append);
+            } on _RangeUnavailable {
+              await output.truncate(0);
+              await output.setPosition(0);
+              count = 0;
+            }
+          }
+          if (count == 0) await _fetch(url, asset.size, append);
+          if (_cancelled) throw http.RequestAbortedException(url);
           await output.flush();
         } finally {
           await output.close();
@@ -370,7 +455,7 @@ class UpdateKit {
     state['staged'] = release.version;
     state[update.kind == UpdateKind.module ? 'pending' : 'installer'] = id;
     await _write(state);
-    _emit(Phase.ready, version: release.version);
+    _emit(Phase.ready, version: release.version, update: update);
   });
 
   Future<LoadedModule<T>?> boot<T>(
@@ -453,4 +538,8 @@ class UpdateKit {
     _trial = null;
     _emit(accept ? Phase.active : Phase.rollback, version: release?.version);
   });
+}
+
+class _RangeUnavailable implements Exception {
+  const _RangeUnavailable();
 }

@@ -28,7 +28,13 @@ Future<void> main(List<String> args) async {
       jsonDecode(await File(args.last).readAsString()) as Map<String, dynamic>;
   Future<Artifact?> asset(String field) async {
     final path = config[field] as String?;
-    return path == null ? null : await Artifact.fromFile(File(path));
+    return path == null
+        ? null
+        : await Artifact.fromFile(
+            File(path),
+            differential:
+                config['differential'] == true && field == 'installer',
+          );
   }
 
   final release = Release(

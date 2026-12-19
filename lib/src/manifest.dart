@@ -28,7 +28,16 @@ class Artifact {
   final int size;
   final String digest;
 
-  Artifact(this.name, this.size, this.digest) {
+  static const blockSize = 2 * 1024 * 1024;
+  final List<String> blocks;
+  Artifact(this.name, this.size, this.digest, {List<String> blocks = const []})
+    : blocks = List.unmodifiable(blocks) {
+    _require(
+      blocks.isEmpty ||
+          (blocks.length == (size + blockSize - 1) ~/ blockSize &&
+              blocks.every(_digest.hasMatch)),
+      'Invalid block map',
+    );
     _require(
       _filename.hasMatch(name) &&
           _digest.hasMatch(digest) &&
@@ -38,19 +47,44 @@ class Artifact {
     );
   }
 
-  static Future<Artifact> fromFile(File file) async => Artifact(
-    p.basename(file.path),
-    await file.length(),
-    (await sha256.bind(file.openRead()).first).toString(),
-  );
+  static Future<Artifact> fromFile(
+    File file, {
+    bool differential = false,
+  }) async {
+    final blocks = <String>[];
+    if (differential) {
+      final input = await file.open();
+      try {
+        while (true) {
+          final bytes = await input.read(blockSize);
+          if (bytes.isEmpty) break;
+          blocks.add(sha256.convert(bytes).toString());
+        }
+      } finally {
+        await input.close();
+      }
+    }
+    return Artifact(
+      p.basename(file.path),
+      await file.length(),
+      (await sha256.bind(file.openRead()).first).toString(),
+      blocks: blocks,
+    );
+  }
 
   Artifact._parse(Map<String, dynamic> map)
-    : this(map['name'], map['size'], map['sha256']);
+    : this(
+        map['name'],
+        map['size'],
+        map['sha256'],
+        blocks: List<String>.from(map['blocks'] ?? const []),
+      );
 
   Map<String, Object> toJson() => {
     'name': name,
     'size': size,
     'sha256': digest,
+    if (blocks.isNotEmpty) 'blocks': blocks,
   };
 }
 

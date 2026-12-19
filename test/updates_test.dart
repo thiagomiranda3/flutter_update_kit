@@ -300,4 +300,49 @@ void main() {
       throwsFormatException,
     );
   });
+
+  for (final ranges in [true, false]) {
+    test(
+      'rebuild signed installer with HTTP range support = $ranges',
+      () async {
+        const size = Artifact.blockSize;
+        final bytes = List.filled(size + 3, 7);
+        final seed = await File('${dir.path}/old.AppImage')
+            .writeAsBytes([...bytes.take(size), 0, 0, 0]);
+        final latest = await File('${dir.path}/app.AppImage')
+            .writeAsBytes(bytes);
+        final asset = await Artifact.fromFile(latest, differential: true);
+        final envelope = await Release(
+          app: 'demo',
+          channel: 'stable',
+          target: 'linux-x64',
+          version: '2.0.0',
+          installer: asset,
+        ).sign(key);
+        final requests = <String?>[];
+        final client = MockClient((request) async {
+          if (request.url.path.endsWith('.json')) {
+            return http.Response(envelope, 200);
+          }
+          final range = request.headers['range'];
+          requests.add(range);
+          if (ranges && range != null) {
+            return http.Response.bytes(
+              bytes.sublist(size),
+              206,
+              headers: {
+                'content-range': 'bytes $size-${size + 2}/${bytes.length}',
+              },
+            );
+          }
+          return http.Response.bytes(bytes, 200);
+        });
+        final updater = host(target: 'linux-x64', client: client);
+        await updater.download((await updater.check())!, reuseFrom: seed);
+        expect(requests, ['bytes=$size-${size + 2}', if (!ranges) null]);
+        expect((await updater.pendingInstaller())!.version, '2.0.0');
+        expect((await seed.readAsBytes()).last, 0);
+      },
+    );
+  }
 }
