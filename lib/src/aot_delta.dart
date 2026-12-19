@@ -96,8 +96,24 @@ Uint8List _relocated(Uint8List base, Uint8List next) {
   var shift = 0;
   for (int pos = 0; pos < next.length; pos += _block) {
     final count = (next.length - pos).clamp(0, _block);
+    // Consecutive exact matches need neither votes nor XOR. Uint8List
+    // already initializes the residuals to zero.
+    final predicted = pos + shift;
+    if (count == _block && predicted >= 0 && predicted + count <= base.length) {
+      var matched = 0;
+      while (matched < count &&
+          data.getUint64(pos + matched) == old.getUint64(predicted + matched)) {
+        matched += 8;
+      }
+      if (matched == count) {
+        table.setUint32((pos ~/ _block) * 4, predicted);
+        continue;
+      }
+    }
     votes.clear();
-    for (int j = 0; j + 8 <= count; j += 4) {
+    // A single extra byte can move every subsequent anchor off a machine
+    // word boundary even if the two signed images have identical lengths.
+    for (int j = 0; j + 8 <= count; j++) {
       final candidate = index[slot(data, pos + j)] - 1;
       if (candidate < j ||
           candidate - j + count > base.length ||

@@ -117,10 +117,14 @@ The Getman reference app lives on its dev branch.
 
 - In the isolated Getman dev parser experiment, the 30,651,504-byte image
   produced 13,677,649 bytes with same-offset XOR, 12,389,300 bytes as a
-  compressed full image and 3,996,139 bytes with relocated blocks. Both
+  compressed full image and 3,996,139 bytes with word-aligned relocated
+  blocks. Allowing arbitrary byte shifts reduced the patch to 2,059,946
+  bytes on the same inputs, saving 83.4% against the compressed image.
+  The Swift verifier reconstructed the exact target and reopened its
+  offline receipt in an isolated fixture. Both
   binaries had the same length, so no single-shift candidate was needed.
-  The JIT comparison process took 10,766 ms to encode and reported
-  463,159,296 bytes peak RSS through encoding. This is publisher memory.
+  The JIT comparison process took 10,612 ms to encode and reported
+  459,194,368 bytes peak RSS through encoding. This is publisher memory.
   The sandboxed eight-launch variant confirmed 303, selected the previous
   confirmed 302 offline, and fell back to 301 after deliberate slot damage.
   This preserves the test tab and does not establish production signing.

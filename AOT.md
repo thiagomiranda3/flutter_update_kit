@@ -72,6 +72,9 @@ insertions verbatim. Its second word is the common prefix length. Mode 2
 carries the full compressed code image with a zero second word. Mode 3 also has a zero second word.
 It adds one big-endian uint32 source offset for every 1 KiB output block
 before the XOR residuals. An offset of 0xffffffff selects a literal block.
+The publisher searches byte-aligned displacements, including single-byte
+insertions followed by deletions. An exact continuation of the previous
+block needs no further search. The on-device format remains unchanged.
 Only the original image supplies source data. The signed target size bounds
 the table length and all reads are checked before reconstruction. This works best for
 small changes at stable offsets. A layout change can make a patch large.

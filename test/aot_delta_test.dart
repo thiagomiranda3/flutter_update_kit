@@ -37,6 +37,30 @@ void main() {
     }
   });
   test(
+    'byte-aligned relocations survive different insertion and deletion offsets',
+    () {
+      final rng = Random(7);
+      final old = Uint8List.fromList(
+        List.generate(256 * 1024, (_) => rng.nextInt(256)),
+      );
+      // The target length is unchanged. No global suffix shift can encode it.
+      final next = Uint8List.fromList([
+        ...old.take(16384),
+        17,
+        ...old.getRange(16384, 131072),
+        ...old.getRange(131074, old.length),
+        21,
+      ]);
+      final patch = encodeAot(old, next, adaptive: true);
+      expect(patch.kind, 'blocks');
+      expect(patch.bytes.length, lessThan(next.length ~/ 20));
+      final stream = Uint8List.fromList(
+        ZLibDecoder(raw: true).convert(patch.bytes),
+      );
+      expect(decodeAotBlocks(old, stream, next.length), next);
+    },
+  );
+  test(
     'rejects malformed source offsets, truncated tables and surplus bytes',
     () {
       final base = Uint8List(1024);
