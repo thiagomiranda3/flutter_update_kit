@@ -1,15 +1,28 @@
 // Optional Flutter UI. Keep navigation and controllers in the host subtree.
+/// Optional Flutter controls and state-preserving update surfaces.
+library;
+
 import 'dart:async';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+/// Keeps the original child mounted while applying an optional screen and assets.
 class UpdateSurface extends StatelessWidget {
+  /// Host subtree whose navigation and form state should survive.
   final Widget child;
+
+  /// Temporary replacement visible above the inactive child.
   final Widget? screen;
+
+  /// Bundle to expose to descendants when the overlay is active.
   final AssetBundle? assets;
+
+  /// Host-validated theme override.
   final ThemeData? theme;
+
+  /// Builds an update boundary around a persistent subtree.
   const UpdateSurface({
     super.key,
     required this.child,
@@ -40,10 +53,18 @@ class UpdateSurface extends StatelessWidget {
   );
 }
 
+/// Interactive check, progress and activation controls for a desktop session.
 class UpdatePanel extends StatefulWidget {
+  /// Controller owned by the surrounding application.
   final AutoUpdater updater;
+
+  /// Host callback for applying a staged module.
   final Future<void> Function()? activate;
+
+  /// Optional translation function for panel labels.
   final String Function(String)? translate;
+
+  /// Connects the controls to an existing updater.
   const UpdatePanel({
     super.key,
     required this.updater,

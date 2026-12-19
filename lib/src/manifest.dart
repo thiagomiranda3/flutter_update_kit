@@ -1,7 +1,17 @@
 // Sign the exact wire bytes. Parsing untrusted JSON never selects a key.
 part of '../flutter_update_kit.dart';
 
-enum UpdateKind { module, installer, sparkle }
+/// Delivery path selected for a verified offer.
+enum UpdateKind {
+  /// Stage a compatible resource or logic module.
+  module,
+
+  /// Stage a native desktop installer.
+  installer,
+
+  /// Delegate version selection to Sparkle.
+  sparkle,
+}
 
 final _filename = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,179}$');
 final _digest = RegExp(r'^[a-f0-9]{64}$');
@@ -23,14 +33,27 @@ Version _version(String value) {
   return version;
 }
 
+/// Immutable file identity with an optional map for differential transfer.
 class Artifact {
+  /// Basename relative to the release manifest.
   final String name;
+
+  /// Exact uncompressed file length in bytes.
   final int size;
+
+  /// Lowercase SHA-256 of the complete file.
   final String digest;
 
+  /// Aligned transfer block size in bytes.
   static const blockSize = 2 * 1024 * 1024;
+
+  /// Ordered SHA-256 hashes for fixed-size blocks, or an empty list.
   final List<String> blocks;
+
+  /// Variable-sized ranges in file order. Mutually exclusive with blocks.
   final List<ContentChunk> chunks;
+
+  /// Validates the basename, size, hashes and complete block coverage.
   Artifact(
     this.name,
     this.size,
@@ -68,6 +91,7 @@ class Artifact {
     );
   }
 
+  /// Hashes a local artifact and optionally generates its transfer map.
   static Future<Artifact> fromFile(
     File file, {
     bool differential = false,
@@ -117,6 +141,7 @@ class Artifact {
         ],
       );
 
+  /// Serializes the file descriptor for a signed release.
   Map<String, Object> toJson() => {
     'name': name,
     'size': size,
@@ -129,8 +154,13 @@ class Artifact {
 /// A publisher consumes aggregate measurements from its own trusted monitor.
 /// No client telemetry is collected. No data means no expansion.
 class RolloutHealth {
+  /// Release represented by the health sample.
   final String version;
+
+  /// Observation and failure counts, minimum sample and tolerated failures in basis points.
   final int samples, failures, minimumSamples, maxFailureBasisPoints;
+
+  /// Validates the sample and the publisher-defined failure budget.
   RolloutHealth({
     required this.version,
     required this.samples,
@@ -149,23 +179,41 @@ class RolloutHealth {
       'Invalid health sample',
     );
   }
+
+  /// Whether the sample is large enough and within the failure budget.
   bool get passes =>
       samples >= minimumSamples &&
       failures * 10000 <= samples * maxFailureBasisPoints;
 }
 
+/// Signed distribution policy and the artifacts for a single app, target and channel.
 class Release {
+  /// Application identity, release channel, build target, semantic version and notes.
   final String app, channel, target, version, notes;
+
+  /// Percentage of eligible installations. Zero pauses deployment.
   final int rollout;
+
+  /// Module compatibility contract and required bundled version.
   final String? abi, baseline;
+
+  /// Whether the host should require this version immediately.
   final bool mandatory;
+
+  /// Optional deadline after which this version is required.
   final DateTime? mandatoryAfter;
+
+  /// Monotonic policy revision used to reject replays.
   final int sequence;
+
+  /// Versions explicitly withdrawn by this policy.
   final Set<String> revoked;
 
+  /// Evaluates the mandatory flag and deadline at the supplied instant.
   bool requiredAt(DateTime now) =>
       mandatory || (mandatoryAfter != null && !now.isBefore(mandatoryAfter!));
 
+  /// Returns a newer policy that pauses deployment if the sample fails.
   Release withHealth(
     RolloutHealth health, {
     required int nextSequence,
@@ -198,6 +246,7 @@ class Release {
     );
   }
 
+  /// Retains the artifacts while publishing to a different release channel.
   Release promote({
     required String toChannel,
     required String toVersion,
@@ -220,9 +269,14 @@ class Release {
     mandatoryAfter: mandatoryAfter,
     revoked: revoked,
   );
+
+  /// Optional compatible payload and native installer fallback.
   final Artifact? module, installer;
+
+  /// Requests native Sparkle handoff on macOS.
   final bool sparkle;
 
+  /// Creates a policy and rejects inconsistent rollout, platform and file combinations.
   Release({
     required this.app,
     required this.channel,
@@ -291,6 +345,7 @@ class Release {
     _require(!sparkle || target.startsWith('macos-'), 'Sparkle requires macOS');
   }
 
+  /// Signs an envelope with the publisher's private Ed25519 key.
   Future<String> sign(KeyPair key) async {
     final payload = utf8.encode(
       jsonEncode({
@@ -323,6 +378,7 @@ class Release {
     return envelope;
   }
 
+  /// Checks the exact signed payload before decoding its fields.
   static Future<Release> verify(String envelope, SimplePublicKey key) async {
     _require(envelope.length <= _manifestLimit, 'Manifest too large');
     final outer = jsonDecode(envelope) as Map<String, dynamic>;
@@ -361,8 +417,12 @@ class Release {
   }
 }
 
+/// A verified offer returned by a check on the originating kit.
 class Update {
+  /// Authenticated release metadata including notes and rollout policy.
   final Release release;
+
+  /// Selected delivery mechanism.
   final UpdateKind kind;
   final String _envelope;
   final Uri _directory;
@@ -374,6 +434,8 @@ class Update {
     this._directory,
     this._assets,
   );
+
+  /// Selected file, or null for a Sparkle handoff.
   Artifact? get artifact =>
       kind == UpdateKind.module ? release.module : release.installer;
 }

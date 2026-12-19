@@ -1,12 +1,18 @@
 // Bounded diagnostics deliberately omit request paths, tokens and raw errors.
+/// Redacted, in-memory diagnostics for update support requests.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+/// Retains the latest 100 events and coalesces adjacent download samples.
 class UpdateDiagnostics {
   final _entries = <Map<String, Object?>>[];
   late final StreamSubscription<UpdateEvent> _listener;
+
+  /// Starts listening immediately. Call [close] before disposing the kit.
   UpdateDiagnostics(UpdateKit kit) {
     _listener = kit.events.listen((event) {
       if (event.phase == Phase.downloading &&
@@ -28,7 +34,13 @@ class UpdateDiagnostics {
       if (_entries.length > 100) _entries.removeAt(0);
     });
   }
+
+  /// Returns an immutable copy ordered from oldest to newest.
   List<Map<String, Object?>> snapshot() => List.unmodifiable(_entries);
+
+  /// Encodes schema 1 without feed URLs, credentials or error messages.
   String exportJson() => jsonEncode({'schema': 1, 'events': snapshot()});
+
+  /// Stops collecting events without disposing the observed kit.
   Future<void> close() => _listener.cancel();
 }

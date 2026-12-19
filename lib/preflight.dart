@@ -1,5 +1,8 @@
 // Local checks only. Process commands are fixed and receive paths as data.
 // Native trust complements the signed release and cannot authorize a feed.
+/// Platform-specific free space and distribution signature checks.
+library;
+
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -14,6 +17,7 @@ Future<ProcessResult> _windows(String command, String path) {
   );
 }
 
+/// Queries available space at the resolved destination directory.
 Future<int> availableBytes(Directory directory) async {
   final path = await directory.resolveSymbolicLinks();
   if (Platform.isWindows) {
@@ -37,6 +41,7 @@ Future<int> availableBytes(Directory directory) async {
   throw const FileSystemException('Could not determine free space');
 }
 
+/// Checks bundle integrity and local Gatekeeper assessment.
 Future<bool> macDistributionTrust(Directory bundle) async {
   if (!Platform.isMacOS) throw UnsupportedError('Requires macOS');
   final path = bundle.absolute.path;
@@ -53,6 +58,7 @@ Future<bool> macDistributionTrust(Directory bundle) async {
   return true;
 }
 
+/// Checks Authenticode status against the configured certificate thumbprint.
 Future<bool> windowsDistributionTrust(
   File executable,
   String thumbprint,

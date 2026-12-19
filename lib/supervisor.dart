@@ -1,5 +1,8 @@
 // Run from an external launcher. The two immutable installs and the journal
 // belong to the launcher, outside both apps. No executable path from a feed.
+/// External A/B launch supervision with a bounded readiness handshake.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -10,6 +13,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
+/// Signals that the child has mounted and initialized its persistent services.
 Future<void> reportHealthy() async {
   final ticket = Platform.environment['UPDATE_TRIAL'];
   if (ticket == null) return;
@@ -17,10 +21,18 @@ Future<void> reportHealthy() async {
   await stdout.flush();
 }
 
+/// An immutable application tree and its detached publisher signature.
 class BundleSlot {
+  /// Local directory owned by this slot or profile store.
   final Directory root;
+
+  /// Semantic version signed for this slot.
   final String version;
+
+  /// Base64-encoded publisher attestation.
   final String signature;
+
+  /// Describes a candidate without executing it.
   const BundleSlot(this.root, this.version, this.signature);
 }
 
@@ -87,7 +99,10 @@ Future<String> signBundle(
 
 /// An offline host can render a repair screen without executing either slot.
 class RecoveryRequired implements Exception {
+  /// Human-readable reason both slots could not be used.
   final String reason;
+
+  /// Signals that the host must offer repair instead of restarting again.
   const RecoveryRequired(this.reason);
   @override
   String toString() => 'Recovery required: $reason';
@@ -96,9 +111,13 @@ class RecoveryRequired implements Exception {
 /// The parent holds the only writer lock. Migrations run on a private copy.
 /// Retain both versions for manual recovery instead of overwriting user data.
 class MigrationProfiles {
+  /// Local directory owned by this slot or profile store.
   final Directory root;
+
+  /// Stores private copies under a launcher-owned root.
   const MigrationProfiles(this.root);
 
+  /// Initial profile used before any migration trial.
   Directory get original => Directory(p.join(root.absolute.path, 'original'));
 
   Future<Directory> _resolve(String? name) async {
@@ -134,17 +153,36 @@ class MigrationProfiles {
   }
 }
 
+/// Selected version, whether recovery was needed and child exit code.
 typedef LaunchResult = ({String version, bool rolledBack, int exitCode});
 
+/// Controls one verified application process and its recovery journal.
 class BundleSupervisor {
+  /// Expected app identifier and executable path relative to each slot.
   final String app, entry;
+
+  /// Persistent launcher state outside both bundles.
   final File journal;
+
+  /// Pinned publisher key for bundle verification.
   final SimplePublicKey key;
+
+  /// Time allowed for the child's readiness acknowledgment.
   final Duration timeout;
+
+  /// Observation period after readiness before the launch is committed.
   final Duration probation;
+
+  /// Consecutive failures allowed before requesting repair.
   final int failureLimit;
+
+  /// Optional profile snapshot provider for migration trials.
   final MigrationProfiles? profiles;
+
+  /// Additional native trust check required before launching a slot.
   final Future<bool> Function(BundleSlot)? platformCheck;
+
+  /// Configures the launcher, failure budget and startup health checks.
   BundleSupervisor({
     required this.app,
     required this.entry,

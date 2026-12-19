@@ -1,8 +1,12 @@
 // macOS native update cycle. Only Sparkle may install or restart the bundle.
+/// Native macOS delivery using Sparkle or opt-in code-only trials.
+library;
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+/// Snapshot of the Sparkle driver's preferences and activity.
 class MacUpdateStatus {
   MacUpdateStatus._(Map<String, Object?> fields)
     : channel = fields['channel'] as String,
@@ -13,19 +17,27 @@ class MacUpdateStatus {
       allowsAutomaticUpdates = fields['allowsAutomaticUpdates'] as bool,
       readyBuild = fields['readyBuild'] as String?;
 
+  /// Active Sparkle release channel.
   final String channel;
+
+  /// Session activity, check availability and effective automatic update preferences.
   final bool busy,
       canCheck,
       automaticChecks,
       automaticDownloads,
       allowsAutomaticUpdates;
+
+  /// Build waiting for consent or normal termination.
   final String? readyBuild;
 }
 
+/// Coordinates the native Sparkle driver for the current application.
 abstract final class MacUpdates {
   static const _channel = MethodChannel('flutter_update_kit/macos');
   static final _events = StreamController<Map<String, String>>.broadcast();
   static bool _installing = false;
+
+  /// Native update events in delivery order.
   static Stream<Map<String, String>> get events => _events.stream;
 
   /// Call at launch. With manageRelaunch the host can install immediately
@@ -42,6 +54,7 @@ abstract final class MacUpdates {
     });
   }
 
+  /// Reads current preferences and driver state.
   static Future<MacUpdateStatus> status() async {
     await start();
     final state = await _channel.invokeMapMethod<String, Object?>('status');
@@ -63,11 +76,13 @@ abstract final class MacUpdates {
     await _channel.invokeMethod<void>('probe');
   }
 
+  /// Starts an interactive check unless background delivery is requested.
   static Future<void> check({bool background = false}) async {
     await start();
     await _channel.invokeMethod<void>(background ? 'background' : 'check');
   }
 
+  /// Flushes host data and hands off only the selected ready build.
   static Future<void> quitAndInstall({
     required String build,
     required Future<void> Function() flush,

@@ -181,7 +181,7 @@ python3 tool/pack_macos.py SDK_BIN KEY OLD.app NEW.app NEW_DIRECTORY https://hos
 
 ## Data and screens
 
-* Set `assets` to an explicit list such as ["assets/theme.json"] in the pack
+* Set `assets` to an explicit list such as `["assets/theme.json"]` in the pack
   configuration. Enable `overlays: true` on a **separate** UpdateKit instance.
   Call `bootAssets(allowed: keys, validate: ...)` from overlay.dart, validate
   theme data before confirmation and wrap the feature in DefaultAssetBundle.

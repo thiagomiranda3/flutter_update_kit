@@ -2,21 +2,46 @@
 // immutable signed content and a small atomically replaced activation journal.
 part of '../flutter_update_kit.dart';
 
+/// Current lifecycle step reported in the event stream.
 enum Phase {
+  /// Resolving the release source.
   checking,
+
+  /// No eligible release found.
   current,
+
+  /// An offer is ready for review.
   available,
+
+  /// Transferring verified content.
   downloading,
+
+  /// Repeating a transient request.
   retrying,
+
+  /// A payload is staged.
   ready,
+
+  /// A module awaits confirmation.
   trial,
+
+  /// A module has been confirmed.
   active,
+
+  /// Restoring the last healthy module.
   rollback,
+
+  /// Handing off to the platform installer.
   installing,
+
+  /// The host cancelled the transfer.
   cancelled,
+
+  /// An operation ended with an error.
   failed,
 }
 
+/// Progress sample with assembled and transferred bytes tracked separately.
 typedef UpdateEvent = ({
   Phase phase,
   String? version,
@@ -27,27 +52,53 @@ typedef UpdateEvent = ({
   Object? error,
   Update? update,
 });
+
+/// Validated module value, version and whether it needs health confirmation.
 typedef LoadedModule<T> = ({T value, String version, bool trial});
 
+/// One update contract. Keep a single writer for each storage namespace.
 class UpdateKit {
+  /// Expected application, channel, platform target, installed version and module ABI.
   final String app, channel, target, current, abi;
+
+  /// Manifest URL or GitHub Releases API endpoint.
   final Uri feed;
+
+  /// Trusted public fallback directories for artifact requests.
   final List<Uri> mirrors;
+
+  /// Optional source for locating signed release assets by tag.
   final GitHubReleases? github;
   final Directory _root;
   final SimplePublicKey _key;
   final List<SimplePublicKey> _additional;
   final Set<String> _revokedKeys;
+
+  /// Selects data overlays instead of bytecode for the module contract.
   final bool overlays;
+
+  /// Trusted absolute path to a local Zstandard executable, when available.
   final String? zstdPath;
+
+  /// Optional host probe for available space in bytes.
   final Future<int> Function(Directory)? freeBytes;
+
+  /// Optional platform signature check before installer handoff.
   final Future<bool> Function(File)? installerTrust;
+
+  /// Retrieves private GitHub authorization on demand.
   final Future<String> Function()? accessToken;
   final http.Client _client;
   final bool _ownsClient;
+
+  /// Explicit rollout bucket from 0 through 99, useful for repeatable tests.
   final int? cohort;
+
+  /// Retry count, maximum parallel requests and persistent cache budget in bytes.
   final int retries, parallelism, cacheBytes;
   final _requests = <Completer<void>>{};
+
+  /// Maximum wait for network operations.
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
   Timer? _timer;
@@ -57,6 +108,7 @@ class UpdateKit {
   bool _busy = false;
   String? _trial;
 
+  /// Pins release identity and verification keys. Supply either feed or github.
   UpdateKit({
     required this.app,
     required this.channel,
@@ -182,7 +234,11 @@ class UpdateKit {
   }
 
   UpdateEvent? _lastEvent;
+
+  /// Most recent event, including events emitted before subscribing.
   UpdateEvent? get lastEvent => _lastEvent;
+
+  /// Broadcast lifecycle events. Read lastEvent for initial state.
   Stream<UpdateEvent> get events => _events.stream;
 
   void _emit(
@@ -230,6 +286,7 @@ class UpdateKit {
     }
   }
 
+  /// Requests cancellation of active transfers without closing the client.
   void cancel() {
     _cancelled = true;
     for (final request in _requests) {
@@ -239,6 +296,7 @@ class UpdateKit {
     if (abort != null && !abort.isCompleted) abort.complete();
   }
 
+  /// Stops scheduling and releases owned resources. A supplied HTTP client stays open.
   void dispose() {
     _closed = true;
     _timer?.cancel();
@@ -273,6 +331,7 @@ class UpdateKit {
     if (immediately) unawaited(tick());
   }
 
+  /// Stops the recurring check timer without cancelling the current request.
   void stop() => _timer?.cancel();
 
   File _file(String name) => File(p.join(_root.path, name));
@@ -310,6 +369,7 @@ class UpdateKit {
     }
   }
 
+  /// Suppresses automatic prompts for one optional version.
   Future<void> skip(String version) => _run(() async {
     _version(version);
     await _write(
@@ -428,6 +488,7 @@ class UpdateKit {
     return null;
   }
 
+  /// Verifies the feed and selects an eligible offer. Manual checks bypass skips.
   Future<Update?> check({bool manual = false}) => _run(() async {
     _emit(Phase.checking);
     final source = await _locate();
@@ -695,6 +756,7 @@ class UpdateKit {
     _emit(Phase.ready, version: release.version, update: update);
   });
 
+  /// Validates stored modules and restores the previous one after an interrupted trial.
   Future<LoadedModule<T>?> boot<T>(
     FutureOr<T> Function(Uint8List bytes) decode,
   ) => _run(() async {
@@ -755,7 +817,10 @@ class UpdateKit {
     return null;
   });
 
+  /// Marks the active trial healthy after rendering and initializing storage.
   Future<void> confirm() => _finish(true);
+
+  /// Rejects a trial so the next boot can recover the previous module.
   Future<void> reject() => _finish(false);
   Future<void> _finish(bool accept) => _run(() async {
     final state = await _read();

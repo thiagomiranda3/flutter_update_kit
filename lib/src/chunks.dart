@@ -2,15 +2,30 @@
 // sizes. SHA-256 authenticates each chunk and the final assembled artifact.
 part of '../flutter_update_kit.dart';
 
+/// A content-defined transfer range, optionally paired with a compressed frame.
 class ContentChunk {
+  /// Decoded length in bytes.
   final int size;
+
+  /// SHA-256 of the uncompressed bytes.
   final String digest;
+
+  /// Smallest regular range. The last one may be shorter.
   static const minimum = 256 * 1024;
+
+  /// Target boundary distance in bytes.
   static const normal = 1024 * 1024;
+
+  /// Maximum decoded length of a range.
   static const maximum = 4 * normal;
 
+  /// Compressed length when a sidecar is present.
   final int? frameSize;
+
+  /// Digest of the compressed frame before decompression.
   final String? frameDigest;
+
+  /// Validates the range size and paired frame metadata.
   ContentChunk(this.size, this.digest, [this.frameSize, this.frameDigest]) {
     _require(
       (frameSize == null && frameDigest == null) ||
@@ -25,6 +40,8 @@ class ContentChunk {
       'Bad content chunk',
     );
   }
+
+  /// Encodes a compact signed range descriptor.
   List<Object> toJson() => [
     size,
     digest,
@@ -36,6 +53,7 @@ class ContentChunk {
     return bytes.take(4).fold<int>(0, (a, b) => (a << 8) | b);
   });
 
+  /// Scans a local file in a worker isolate and returns ordered ranges.
   static Future<List<ContentChunk>> scan(File file) async {
     final path = file.path;
     return Isolate.run(() => _scan(path));

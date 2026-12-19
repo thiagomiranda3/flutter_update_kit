@@ -76,9 +76,12 @@ Future<void> _compressFrames(
   }
 }
 
+/// Accesses compressed transfer metadata on an installer.
 extension ZstdInstaller on Artifact {
+  /// Whether each content range includes a compressed frame.
   bool get hasZstd => chunks.isNotEmpty && chunks.first.frameSize != null;
 
+  /// Checks every frame and rejects missing or trailing data.
   Future<void> verifySidecar(File file) async {
     _require(
       hasZstd &&

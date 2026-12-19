@@ -1,4 +1,8 @@
 // Public bucket delivery only. Keep all write credentials on the publisher.
+/// HTTPS manifest locations for public object storage.
+library;
+
+/// Constructs URLs for public storage without embedding credentials.
 abstract final class BucketFeed {
   static final _label = RegExp(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$');
   static Uri _manifest(String host, String object) {

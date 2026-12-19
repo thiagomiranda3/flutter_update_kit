@@ -1,5 +1,8 @@
 // AOT-friendly logic patches. Keep the Flutter widget tree native and run
 // trusted EVC in a disposable Dart isolate with a bounded execution time.
+/// Optional bytecode worker for small, trusted JSON-based computations.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
@@ -8,6 +11,7 @@ import 'dart:typed_data';
 import 'package:dart_eval/dart_eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+/// Compiles offline source libraries to a bytecode artifact.
 Uint8List compileLogic(Map<String, Map<String, String>> sources) =>
     Compiler().compile(sources).write();
 
@@ -64,6 +68,7 @@ Future<Object?> _runLogic(
   }
 }
 
+/// Boots trusted logic modules in disposable workers.
 extension LogicModules on UpdateKit {
   /// Input and output cross the worker boundary as JSON data. A timeout,
   /// runtime error or validation failure follows the normal boot rollback.
@@ -88,10 +93,16 @@ extension LogicModules on UpdateKit {
 /// this instance for the session and runs the host-supplied AOT fallback.
 class VerifiedLogic {
   final Uint8List _bytes;
+
+  /// Maximum duration for each worker invocation.
   final Duration timeout;
   bool _disabled = false;
   VerifiedLogic._(this._bytes, this.timeout);
+
+  /// Whether subsequent calls use only the compiled fallback.
   bool get disabled => _disabled;
+
+  /// Runs the module or disables it after an error and executes the host fallback.
   Future<T> invoke<T>(
     Map<String, Object?> arguments,
     T Function() fallback,
@@ -113,6 +124,7 @@ class VerifiedLogic {
   }
 }
 
+/// Connects verified logic to an existing typed service.
 extension HybridUpdates on UpdateKit {
   /// Run a non-sensitive contract probe before exposing a callable service.
   Future<LoadedModule<VerifiedLogic>?> bootService<T>({

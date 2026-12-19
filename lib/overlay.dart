@@ -1,16 +1,24 @@
 // Signed asset sets. The host owns the key allowlist and validates theme data.
+/// Data-only resource overlays restricted to keys selected by the host.
+library;
+
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+/// A decoded overlay that falls back to the original bundle for missing keys.
 class OverlayAssets extends CachingAssetBundle {
+  /// Fallback for resources outside the overlay.
   final AssetBundle parent;
   final Map<String, Uint8List> _data;
+
+  /// SHA-256 of the encoded overlay for distinguishing revisions.
   final String revision;
   OverlayAssets._(this.parent, this._data, this.revision);
 
+  /// Parses a verified JSON payload and rejects unexpected asset keys.
   static OverlayAssets decode(
     Uint8List bytes, {
     required Set<String> allowed,
@@ -28,6 +36,7 @@ class OverlayAssets extends CachingAssetBundle {
     );
   }
 
+  /// Whether this key is overridden by the current payload.
   bool contains(String key) => _data.containsKey(key);
 
   /// Read plain ARB strings. Keep message interpolation and plurals in the host.
@@ -61,6 +70,7 @@ class OverlayAssets extends CachingAssetBundle {
     return ByteData.sublistView(asset.asUnmodifiableView());
   }
 
+  /// Loads an included TTF or OTF and returns a revision-specific family name.
   Future<String> registerFont(String key) async {
     if (!_data.containsKey(key) ||
         !(key.endsWith('.ttf') || key.endsWith('.otf'))) {
@@ -72,7 +82,9 @@ class OverlayAssets extends CachingAssetBundle {
   }
 }
 
+/// Trial startup for signed resource overlays.
 extension AssetUpdates on UpdateKit {
+  /// Loads a verified overlay and runs host validation before exposing it.
   Future<LoadedModule<OverlayAssets>?> bootAssets({
     required Set<String> allowed,
     AssetBundle? parent,

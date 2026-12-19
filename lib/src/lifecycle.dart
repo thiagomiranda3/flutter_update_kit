@@ -2,15 +2,39 @@
 // and persistence. A normal quit never starts a download or kills a process.
 part of '../flutter_update_kit.dart';
 
-enum WindowsInstaller { interactive, inno, nsis }
+/// Locally configured Windows installer command-line conventions.
+enum WindowsInstaller {
+  /// Show the installer UI.
+  interactive,
 
+  /// Use Inno Setup silent flags.
+  inno,
+
+  /// Use the NSIS silent switch.
+  nsis,
+}
+
+/// Coalesces concurrent requests and coordinates user-approved exit.
 class AutoUpdater {
+  /// Feed and transfer engine for this controller.
   final UpdateKit kit;
+
+  /// Stages eligible updates as soon as a check succeeds.
   final bool autoDownload;
+
+  /// Hands off a staged installer at the final exit guard.
   final bool autoInstallOnAppQuit;
+
+  /// Host-selected EXE profile.
   final WindowsInstaller windowsInstaller;
+
+  /// Flushes user data and can veto installation by returning false.
   final Future<bool> Function() prepareToQuit;
+
+  /// Requests shutdown after a successful explicit handoff.
   final Future<void> Function() quit;
+
+  /// Delegates native macOS delivery to the host.
   final Future<void> Function(Update update)? onSparkle;
   Future<Update?>? _check;
   Future<void>? _download;
@@ -19,6 +43,7 @@ class AutoUpdater {
   bool _handedOff = false;
   Update? _offer;
 
+  /// Creates a lifecycle controller without starting a timer.
   AutoUpdater(
     this.kit, {
     required this.prepareToQuit,
@@ -29,7 +54,10 @@ class AutoUpdater {
     this.onSparkle,
   });
 
+  /// Events emitted by the underlying kit.
   Stream<UpdateEvent> get events => kit.events;
+
+  /// Latest check result, cleared when the next check starts.
   Update? get available => _offer;
 
   /// Coalesce simultaneous calls so startup and manual checks cannot stage
@@ -55,6 +83,7 @@ class AutoUpdater {
     return update;
   }
 
+  /// Downloads the current offer once, sharing concurrent calls.
   Future<void> downloadUpdate({File? reuseFrom}) {
     final offer = _offer;
     if (offer == null || _install != null || _handedOff) {
@@ -81,6 +110,7 @@ class AutoUpdater {
         });
   }
 
+  /// Cancels the current transfer.
   void cancel() => kit.cancel();
 
   /// Explicit restart after user approval. Returns false on veto or no

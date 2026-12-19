@@ -1,5 +1,8 @@
 // Offline planner. Compare full, exported input trees to the bundled baseline.
 // Unknown files, removals and mixed changes always require a native release.
+/// Publisher tools for classifying baseline changes and preparing artifacts.
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,11 +13,30 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_update_kit/logic.dart';
 import 'package:path/path.dart' as p;
 
-enum Delivery { unchanged, overlay, logic, native }
+/// Packaging decision for the full change set.
+enum Delivery {
+  /// No files changed.
+  unchanged,
 
+  /// Only approved resources changed.
+  overlay,
+
+  /// A compatible logic module can be compiled.
+  logic,
+
+  /// Build a complete application release.
+  native,
+}
+
+/// Result of comparing exported source trees against the bundled baseline.
 class Plan {
+  /// Chosen delivery method.
   final Delivery delivery;
+
+  /// Relative paths that differ from the baseline.
   final List<String> changes;
+
+  /// Explanation of the decision for release review.
   final String reason;
   final Uint8List? _compiled;
   const Plan._(this.delivery, this.changes, this.reason, [this._compiled]);
@@ -107,6 +129,7 @@ Future<({Map<String, String> files, Set<String> inputs, String api})> _module(
   return (files: files, inputs: inputs, api: api!);
 }
 
+/// Classifies all changes together and selects native delivery on incompatibility.
 Future<Plan> plan(
   Directory base,
   Directory next, {

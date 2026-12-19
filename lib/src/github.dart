@@ -2,9 +2,12 @@
 // GitHub metadata never supplies hostnames, commands or keys to the client.
 part of '../flutter_update_kit.dart';
 
+/// Release tag source for a public or private GitHub repository.
 class GitHubReleases {
+  /// Account name, repository name and signed JSON asset basename.
   final String owner, repository, manifest;
 
+  /// Validates the repository components and manifest filename.
   GitHubReleases({
     required this.owner,
     required this.repository,

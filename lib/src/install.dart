@@ -1,6 +1,7 @@
 // Host chooses when to close. Never execute installer arguments from a feed.
 part of '../flutter_update_kit.dart';
 
+/// Verifies staged native installers and dispatches platform-specific installation.
 extension DesktopInstallation on UpdateKit {
   /// Restores a downloaded installer after restart, checking its signature
   /// and its bytes again before handing it to the platform.

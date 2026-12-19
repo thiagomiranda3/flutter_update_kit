@@ -1,12 +1,19 @@
 // Host-owned updater session. Bind onExitRequested after all existing vetoes.
+/// A scheduled desktop session with an application-owned shutdown policy.
+library;
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+/// Owns the check timer and diagnostics for one updater.
 class FlutterUpdateKit {
+  /// Use for explicit checks, downloads and installation after user consent.
   final AutoUpdater updater;
+
+  /// Recent progress and failures for this session.
   final UpdateDiagnostics diagnostics;
   Timer? _timer;
   bool _closed = false;
@@ -14,6 +21,7 @@ class FlutterUpdateKit {
   FlutterUpdateKit._(this.updater)
     : diagnostics = UpdateDiagnostics(updater.kit);
 
+  /// Starts the session. Pass a null checkInterval to disable recurring checks.
   static Future<FlutterUpdateKit> initialize({
     required UpdateKit kit,
     required Future<bool> Function() prepareToQuit,
@@ -57,7 +65,10 @@ class FlutterUpdateKit {
     return session;
   }
 
+  /// Ask after other exit vetoes and honor a false result.
   Future<bool> onExitRequested() => updater.onExitRequested();
+
+  /// Cancels scheduling, closes diagnostics and disposes the underlying kit.
   Future<void> close() async {
     if (_closed) return;
     _closed = true;

@@ -1,4 +1,7 @@
 // Offline macOS publisher. Keep the binary header in sync with AOTPatch.swift.
+/// Offline signer for experimental macOS code-only patches.
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
