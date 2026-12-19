@@ -2,6 +2,7 @@
 package dev.miranda.updatekit
 
 import android.app.Activity
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.google.android.play.core.appupdate.AppUpdateInfo
@@ -18,7 +19,11 @@ import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+class FlutterUpdateKitPlugin internal constructor(
+    private val createManager: (Context) -> AppUpdateManager,
+) : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHandler {
+    constructor() : this({ AppUpdateManagerFactory.create(it) })
+
     private var manager: AppUpdateManager? = null
     private var binding: ActivityPluginBinding? = null
     private var channel: MethodChannel? = null
@@ -48,7 +53,7 @@ class FlutterUpdateKitPlugin : FlutterPlugin, ActivityAware, MethodChannel.Metho
     }
 
     override fun onAttachedToEngine(engine: FlutterPlugin.FlutterPluginBinding) {
-        manager = AppUpdateManagerFactory.create(engine.applicationContext)
+        manager = createManager(engine.applicationContext)
         channel = MethodChannel(engine.binaryMessenger, "flutter_update_kit/store").also {
             it.setMethodCallHandler(this)
         }

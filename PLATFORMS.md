@@ -328,7 +328,13 @@ The **Mobile device checks** workflow builds a disposable Flutter host on
 an iPhone simulator and Android emulator. The test uses the registered
 native channel. On iOS the real bundle and OS identity drive a simulated
 storefront lookup. On Android the test accepts a missing Play installation
-or an empty result. It never requests an installation or opens a store.
+or an empty result. Neither test requests a real installation or opens a store.
+
+A second Android exercise swaps the manager in that disposable debug build
+for Google's [FakeAppUpdateManager](https://developer.android.com/reference/com/google/android/play/core/appupdate/testing/FakeAppUpdateManager).
+The same Kotlin plugin handles the flexible offer, approval, progress,
+downloaded state and completion. CI injects the control channel only into
+the generated test host. Published builds use the Play manager.
 
 Both devices render a signed translation, confirm it, then render another
 trial and reopen the client offline without confirming. The original

@@ -69,6 +69,52 @@ void main() {
     expect((await updates.check())?.version, '9.0.0');
   });
 
+  if (Platform.isAndroid) {
+    testWidgets('Play flexible update through the Kotlin adapter', (
+      tester,
+    ) async {
+      await tester.pumpWidget(const SizedBox());
+      const probe = MethodChannel('kit_probe/play');
+      const deadline = Duration(seconds: 15);
+      await probe.invokeMethod<void>('offer');
+      final updates = PlatformUpdates(version: '1.0.0');
+      addTearDown(updates.dispose);
+      final offer = (await updates.check())!;
+      expect(offer.version, '42');
+      expect(offer.flexible, isTrue);
+      expect(offer.immediate, isFalse);
+      expect(offer.stalenessDays, 5);
+      expect(offer.priority, 3);
+
+      final accepted = updates.apply(expected: offer).timeout(deadline);
+      // Handle a failed dispatch even while polling the test double.
+      accepted.ignore();
+      for (var i = 0; i < 100; i++) {
+        if (await probe.invokeMethod<bool>('visible') == true) break;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+      expect(await probe.invokeMethod<bool>('visible'), isTrue);
+      await probe.invokeMethod<void>('accept');
+      expect(await accepted, isTrue);
+      final progress = updates.progress.firstWhere(
+        (event) => event.phase == 'downloading' && event.bytes == 400,
+      );
+      await probe.invokeMethod<void>('progress');
+      expect((await progress.timeout(deadline)).total, 1000);
+      final downloading = (await updates.check())!;
+      expect(downloading.downloadFraction, 0.4);
+      final ready = updates.progress.firstWhere((e) => e.phase == 'ready');
+      await probe.invokeMethod<void>('finish');
+      await ready.timeout(deadline);
+      final pending = (await updates.check())!;
+      expect(pending.phase, 'ready');
+      expect(await updates.apply(expected: pending).timeout(deadline), isTrue);
+      expect(await probe.invokeMethod<bool>('installing'), isTrue);
+      await probe.invokeMethod<void>('installed');
+      expect(await updates.check(), isNull);
+    });
+  }
+
   testWidgets(
     'signed data renders, confirms and recovers after an interrupted trial',
     (tester) async {

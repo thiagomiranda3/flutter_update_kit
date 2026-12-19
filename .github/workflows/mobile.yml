@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/mobile.yml
       - .github/probes/mobile.dart.in
+      - .github/probes/PlayProbe.kt.in
+      - .github/probes/prepare_play.py
       - android/src/main/**
       - ios/**
       - lib/src/store_driver.dart
@@ -74,7 +76,9 @@ jobs:
           dart pub global run fvm:main flutter test --no-pub -d "$id" integration_test/mobile_test.dart -r expanded
       - name: Prepare Android NDK
         if: matrix.target == 'android'
-        run: bash .github/probes/android_ndk.sh
+        run: |
+          python3 .github/probes/prepare_play.py
+          bash .github/probes/android_ndk.sh
       - name: Verify the Kotlin channel and overlay recovery on an Android emulator
         if: matrix.target == 'android'
         working-directory: example

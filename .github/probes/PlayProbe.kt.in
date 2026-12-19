@@ -1,0 +1,39 @@
+// Included only in the disposable CI host. No Play UI or install occurs.
+package dev.miranda.updatekit
+
+import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
+import com.google.android.play.core.install.model.AppUpdateType
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+object PlayProbe {
+    fun attach(engine: FlutterEngine) {
+        val channel = MethodChannel(engine.dartExecutor.binaryMessenger, "kit_probe/play")
+        lateinit var play: FakeAppUpdateManager
+        channel.setMethodCallHandler { call, reply ->
+            when (call.method) {
+                "offer" -> {
+                    engine.plugins.remove(FlutterUpdateKitPlugin::class.java)
+                    engine.plugins.add(FlutterUpdateKitPlugin { context ->
+                        FakeAppUpdateManager(context).also { play = it }
+                    })
+                    play.setUpdateAvailable(42, AppUpdateType.FLEXIBLE)
+                    play.setUpdatePriority(3)
+                    play.setClientVersionStalenessDays(5)
+                }
+                "visible" -> return@setMethodCallHandler reply.success(play.isConfirmationDialogVisible)
+                "accept" -> play.userAcceptsUpdate()
+                "progress" -> {
+                    play.downloadStarts()
+                    play.setTotalBytesToDownload(1000L)
+                    play.setBytesDownloaded(400L)
+                }
+                "finish" -> play.downloadCompletes()
+                "installing" -> return@setMethodCallHandler reply.success(play.isInstallSplashScreenVisible)
+                "installed" -> play.installCompletes()
+                else -> return@setMethodCallHandler reply.notImplemented()
+            }
+            reply.success(null)
+        }
+    }
+}
