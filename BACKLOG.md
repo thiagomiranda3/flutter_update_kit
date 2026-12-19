@@ -85,3 +85,7 @@ The Getman reference app lives on its dev branch.
 - Free space checks, macOS policy checks and Windows certificate pinning are
   available. Verify real installer signatures, package-manager handoffs and
   installer privileges on distribution hosts before release.
+- Run `fvm dart run tool/compare_chunks.dart` to reproduce the prefix
+  insertion test on 24 MiB of deterministic data. Three inserted bytes left
+  904,456 bytes unmatched with FastCDC and 25,165,827 with aligned blocks.
+  This measures reusable content, not a production compression ratio.
