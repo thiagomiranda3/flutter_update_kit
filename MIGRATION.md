@@ -144,8 +144,10 @@ service's bytecode for the rest of the session. The original service
 objects, state and fallback methods stay in the AOT host. Confirm a trial
 only after application startup succeeds.
 
-The verify command checks a signed directory offline. Publish uses the
-verified files to create a draft for an existing tag. Promote signs the
+The verify command checks a signed directory offline. Run
+`publish update.json "$PUBLIC_KEY" OWNER/REPO --dry-run` for a local JSON
+preview of the verified files and upload size. Without `--dry-run`, publish
+creates a GitHub draft for an existing tag. Promote signs the
 same artifact digests for another channel. Provide channel, version, sequence
 and rollout in a JSON file. Keep versions consistent with the native binaries.
 

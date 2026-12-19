@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Add an offline `publish --dry-run` report. Verify the manifest and all
+  staged files even when the example workflow has draft creation disabled.
+
 * Expose previous installer reuse, FastCDC cache size and trusted HTTPS
   mirrors on `DesktopFeed`. Retry a damaged partial or reconstructed
   download once from byte zero and verify the complete file again.

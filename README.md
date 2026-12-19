@@ -227,16 +227,18 @@ Changing the release version in these inputs also selects native delivery.
 ```sh
 fvm dart run bin/update_kit.dart plan example/pack.json
 fvm dart run bin/update_kit.dart pack example/pack.json < ../private.key
-fvm dart run bin/update_kit.dart publish build/delivery/update.json "$PUBLIC_KEY" OWNER/REPO
+fvm dart run bin/update_kit.dart publish build/delivery/update.json "$PUBLIC_KEY" OWNER/REPO --dry-run
 ```
 
 Use a fresh output directory per run. The CLI stages files in a temporary
 sibling and renames the directory after signing. On ordinary failures the
 requested path remains available for retries. Run
 `python3 tool/verify_publisher.py` to rehearse packaging with temporary keys
-and no GitHub upload. The last command above verifies the signed
-manifest and assets and creates a **draft** using gh and an existing vVERSION
-tag. The example workflow is manually dispatched on main. Configure a protected
+and no GitHub upload. The last command verifies the signed manifest,
+artifacts and compressed sidecars. It prints a JSON draft preview with
+the repository, tag, target, file sizes and total upload size. It does
+not contact GitHub or check whether the tag exists. Remove `--dry-run`
+to create a **draft** using gh and an existing vVERSION tag. The example workflow is manually dispatched on main. Configure a protected
 update-publisher environment with UPDATE_SIGNING_SEED and UPDATE_PUBLIC_KEY.
 Adapt the example paths, repository and tag in the host project. Never give a
 pull request signing credentials. For installers supply an installer path.

@@ -125,10 +125,18 @@ Future<void> main(List<String> args) async {
     stdout.writeln(base64Encode(await pair.extractPrivateKeyBytes()));
     return;
   }
-  if ((args.length == 3 && args.first == 'verify') ||
+  final preview =
+      args.length == 5 && args.first == 'publish' && args.last == '--dry-run';
+  if (preview ||
+      (args.length == 3 && args.first == 'verify') ||
       (args.length == 4 &&
-          ['publish', 'verify', 'promote', 'gate'].contains(args.first))) {
+          ['publish', 'promote', 'gate'].contains(args.first))) {
     final manifest = File(args[1]).absolute;
+    if (await FileSystemEntity.type(manifest.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await manifest.length() > Release.maxManifestBytes) {
+      throw const FormatException('Expected a bounded regular manifest file');
+    }
     final key = SimplePublicKey(
       base64Decode(args[2]),
       type: KeyPairType.ed25519,
@@ -195,6 +203,27 @@ Future<void> main(List<String> args) async {
       throw ArgumentError('Expected owner/repository');
     }
     final version = 'v${release.version}';
+    if (preview) {
+      final sizes = <String, int>{};
+      for (final path in assets) {
+        sizes[p.basename(path)] = await File(path).length();
+      }
+      stdout.writeln(
+        jsonEncode({
+          'dryRun': true,
+          'draft': true,
+          'repository': repository,
+          'tag': version,
+          'app': release.app,
+          'channel': release.channel,
+          'target': release.target,
+          'sequence': release.sequence,
+          'files': sizes,
+          'totalBytes': sizes.values.fold<int>(0, (a, b) => a + b),
+        }),
+      );
+      return;
+    }
     final result = await Process.run('gh', [
       'release',
       'create',
@@ -225,7 +254,7 @@ Future<void> main(List<String> args) async {
   if (args.length != 2 ||
       !['sign', 'plan', 'pack', 'build'].contains(args.first)) {
     stderr.writeln(
-      'update_kit publish out/update.json publicKey owner/repo\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;

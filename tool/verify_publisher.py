@@ -67,10 +67,23 @@ def verify(root):
         manifest = output / "update.json"
         run("build", configuration, data=feed + runner, success=False)
         files = json.loads(run("verify", manifest, public).stdout)["files"]
+        preview = ["publish", manifest, public, "example/fixture", "--dry-run"]
+        report = json.loads(run(*preview).stdout)
+        sizes = {file: (output / file).stat().st_size for file in files}
+        check(report == dict(dryRun=True, draft=True, repository="example/fixture",
+                             tag="v1.1.0", app="demo", channel="stable",
+                             target="linux-x64", sequence=7, files=sizes,
+                             totalBytes=sum(sizes.values())), "Wrong draft contents")
         expected = {"update.json", installer.name}
         if case == "compatible":
             expected.add("code.aot")
+            run("publish", manifest, public, "bad:repo", "--dry-run", success=False)
+            run("publish", manifest, public, "example/fixture", "--typo", success=False)
+            link = root / "indirect.json"
+            link.symlink_to(manifest)
+            run("publish", link, public, "example/fixture", "--dry-run", success=False)
             (output / "code.aot").write_bytes(b"changed")
+            run(*preview, success=False)
             run("verify", manifest, public, success=False)
         check(set(files) == expected, f"Unexpected {case} artifacts")
         output.rename(root / case)
@@ -79,4 +92,4 @@ def verify(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         verify(Path(tmp))
-    print("Verified release staging, independent keys, fallback and damage rejection")
+    print("Verified offline GitHub drafts, independent keys, fallback and damage rejection")

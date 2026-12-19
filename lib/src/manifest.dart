@@ -15,7 +15,7 @@ enum UpdateKind {
 
 final _filename = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,179}$');
 final _digest = RegExp(r'^[a-f0-9]{64}$');
-const _manifestLimit = 128 * 1024;
+const _manifestLimit = Release.maxManifestBytes;
 const _moduleLimit = 32 * 1024 * 1024;
 const _installerLimit = 2 * 1024 * 1024 * 1024;
 final _prefix = utf8.encode('flutter_update_kit/v1\x00');
@@ -209,6 +209,9 @@ class RolloutHealth {
 
 /// Signed distribution policy and the artifacts for a single app, target and channel.
 class Release {
+  /// Maximum size of the signed JSON envelope accepted by the transport.
+  static const maxManifestBytes = 128 * 1024;
+
   /// Application identity, release channel, build target, semantic version and notes.
   final String app, channel, target, version, notes;
 

@@ -33,6 +33,10 @@ jobs:
           set -eo pipefail
           test -n "$SIGNING_SEED"
           printf '%s' "$SIGNING_SEED" | env -u SIGNING_SEED dart pub global run fvm:main dart run bin/update_kit.dart pack example/pack.json
+      - name: Verify staged files and preview the draft offline
+        env:
+          PUBLIC_KEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+        run: dart pub global run fvm:main dart run bin/update_kit.dart publish build/delivery/update.json "$PUBLIC_KEY" "$GITHUB_REPOSITORY" --dry-run
       - name: Verify and create draft
         if: inputs.draft
         env:
