@@ -83,6 +83,50 @@ class definitions. [Flutter hot reload](https://docs.flutter.dev/tools/hot-reloa
 is a debug tool. Changes outside these explicit contracts require a signed
 build and restart.
 
+### Multiple methods in one desktop service
+
+Declare public synchronous functions with primitive signatures in one module.
+For example, put the following functions in `pricing.dart` in both snapshots.
+
+```dart
+int price(int amount) => amount * 2;
+bool allowed(int count) => count < 5;
+```
+
+Register the two functions in the build configuration with
+`"entry": "pricing.dart", "serviceFunctions": ["price", "allowed"]`.
+The planner compares names, return types, parameter names and positional
+types. Missing functions and incompatible changes require native delivery.
+Generate the host adapter once for this contract.
+
+```sh
+fvm dart run bin/update_kit.dart bind-service pricing.dart Pricing price allowed > pricing.g.dart
+fvm dart format pricing.g.dart
+```
+
+Import the generated file and `package:flutter_update_kit/logic.dart` in
+the host. Pass existing instance methods as fallbacks.
+
+```dart
+final loaded = await kit.bootServices({
+  'price': ServiceProbe<int>({'amount': 2}, (n) => n == 4),
+  'allowed': ServiceProbe<bool>({'count': 6}, (ok) => !ok),
+});
+final pricing = Pricing(
+  loaded?.value,
+  price: localService.price,
+  allowed: localService.allowed,
+);
+final total = await pricing.price(6);
+```
+
+Only a successful probe registers a function. Supply one to sixteen
+non-sensitive probes. A failing probe rejects the entire candidate and
+lets boot retry the previous version. A runtime failure disables the
+service's bytecode for the rest of the session. The original service
+objects, state and fallback methods stay in the AOT host. Confirm a trial
+only after application startup succeeds.
+
 The verify command checks a signed directory offline. Publish uses the
 verified files to create a draft for an existing tag. Promote signs the
 same artifact digests for another channel. Provide channel, version, sequence

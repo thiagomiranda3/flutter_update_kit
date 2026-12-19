@@ -561,6 +561,57 @@ void main() {
     expect(calls, 1);
   });
 
+  test('named methods share one verified service and reject unprobed calls', () async {
+    const source =
+        'int price(int amount) => 120 ~/ amount; bool allowed(int count) => count < 5;';
+    await publish(
+      '1.1.0',
+      bytes: compileLogic({
+        'patch': {'main.dart': source},
+      }),
+    );
+    await stage(kit);
+    final service = (await kit.bootServices({
+      'price': ServiceProbe<int>({'amount': 4}, (n) => n == 30),
+      'allowed': ServiceProbe<bool>({'count': 6}, (ok) => !ok),
+    }))!;
+    expect(service.trial, isTrue);
+    final adapter = service.value;
+    expect(
+      await adapter.invokeFunction<int>('price', {'amount': 3}, () => -1),
+      40,
+    );
+    expect(
+      await adapter.invokeFunction<bool>('allowed', {'count': 4}, () => false),
+      isTrue,
+    );
+    expect(await adapter.invokeFunction<int>('unknown', {}, () => -5), -5);
+    expect(adapter.disabled, isFalse);
+    await kit.confirm();
+    expect(
+      await adapter.invokeFunction<int>('price', {'amount': 0}, () => -1),
+      -1,
+    );
+    expect(adapter.disabled, isTrue);
+    expect(
+      await adapter.invokeFunction<bool>('allowed', {'count': 4}, () => false),
+      isFalse,
+    );
+    await publish(
+      '1.2.0',
+      bytes: compileLogic({
+        'patch': {'main.dart': source.replaceFirst('count < 5', 'count < 20')},
+      }),
+    );
+    await stage(kit);
+    final recovered = await kit.bootServices({
+      'price': ServiceProbe<int>({'amount': 4}, (n) => n == 30),
+      'allowed': ServiceProbe<bool>({'count': 6}, (ok) => !ok),
+    });
+    expect(recovered?.version, '1.1.0');
+    expect(recovered?.trial, isFalse);
+  });
+
   test('typed service probes once, calls with fresh data and falls back on a runtime fault', () async {
     const source = 'int main(int value) => 12 ~/ value;';
     expect(

@@ -97,23 +97,35 @@ class VerifiedLogic {
   /// Maximum duration for each worker invocation.
   final Duration timeout;
   bool _disabled = false;
-  VerifiedLogic._(this._bytes, this.timeout);
+  final Set<String> _functions;
+  VerifiedLogic._(
+    this._bytes,
+    this.timeout, [
+    this._functions = const {'main'},
+  ]);
 
   /// Whether subsequent calls use only the compiled fallback.
   bool get disabled => _disabled;
 
   /// Runs the module or disables it after an error and executes the host fallback.
-  Future<T> invoke<T>(
+  Future<T> invoke<T>(Map<String, Object?> arguments, T Function() fallback) =>
+      invokeFunction('main', arguments, fallback);
+
+  /// Dispatches only to a name probed by the host during boot. All functions
+  /// on the same verified service share a circuit breaker. A missing name
+  /// falls back without executing any bytecode.
+  Future<T> invokeFunction<T>(
+    String function,
     Map<String, Object?> arguments,
     T Function() fallback,
   ) async {
-    if (!_disabled) {
+    if (!_disabled && _functions.contains(function)) {
       try {
         return await _runLogic(
           _bytes,
           jsonEncode(arguments),
           'package:patch/main.dart',
-          'main',
+          function,
           timeout,
         ) as T;
       } on Object {
@@ -124,6 +136,22 @@ class VerifiedLogic {
   }
 }
 
+/// A host-owned input and result predicate for one named extension point.
+/// Use non-sensitive inputs and deterministic checks for each function.
+class ServiceProbe<T> {
+  /// Primitive arguments keyed by the parameter names in the signed module.
+  final Map<String, Object?> sample;
+
+  /// Local acceptance criterion for the marshalled result.
+  final bool Function(T value) accepts;
+
+  /// Makes a defensive copy of the caller's parameter mapping.
+  ServiceProbe(Map<String, Object?> sample, this.accepts)
+    : sample = Map.unmodifiable(sample);
+
+  bool _accept(Object? value) => value is T && accepts(value);
+}
+
 /// Connects verified logic to an existing typed service.
 extension HybridUpdates on UpdateKit {
   /// Run a non-sensitive contract probe before exposing a callable service.
@@ -132,21 +160,45 @@ extension HybridUpdates on UpdateKit {
     required bool Function(T value) accepts,
     Duration timeout = const Duration(seconds: 2),
   }) {
-    if (timeout <= Duration.zero || overlays) {
-      throw ArgumentError('Invalid logic contract');
+    return bootServices({
+      'main': ServiceProbe<T>(sample, accepts),
+    }, timeout: timeout);
+  }
+
+  /// Probes each registered function in a fresh isolate before exposing any
+  /// of them. Rejects the candidate as a unit if one method is incompatible.
+  /// [timeout] applies to each probe and runtime invocation.
+  Future<LoadedModule<VerifiedLogic>?> bootServices(
+    Map<String, ServiceProbe<Object?>> probes, {
+    Duration timeout = const Duration(seconds: 2),
+  }) {
+    if (timeout <= Duration.zero ||
+        overlays ||
+        probes.isEmpty ||
+        probes.length > 16 ||
+        probes.keys.any(
+          (name) => !RegExp(r'^[A-Za-z][A-Za-z0-9_]*$').hasMatch(name),
+        )) {
+      throw ArgumentError('Expected one to sixteen public service functions');
     }
+    final contract = Map<String, ServiceProbe<Object?>>.unmodifiable(probes);
+    final inputs = contract.map(
+      (name, probe) => MapEntry(name, jsonEncode(probe.sample)),
+    );
     return boot((bytes) async {
-      final result = await _runLogic(
-        bytes,
-        jsonEncode(sample),
-        'package:patch/main.dart',
-        'main',
-        timeout,
-      );
-      if (result is! T || !accepts(result)) {
-        throw const FormatException('Service probe failed');
+      for (final entry in contract.entries) {
+        final result = await _runLogic(
+          bytes,
+          inputs[entry.key]!,
+          'package:patch/main.dart',
+          entry.key,
+          timeout,
+        );
+        if (!entry.value._accept(result)) {
+          throw FormatException('Service probe failed for ${entry.key}');
+        }
       }
-      return VerifiedLogic._(bytes, timeout);
+      return VerifiedLogic._(bytes, timeout, Set.unmodifiable(contract.keys));
     });
   }
 }

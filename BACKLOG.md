@@ -35,7 +35,8 @@ The Getman reference app lives on its dev branch.
 
 ## 0.6 — Hybrid execution
 
-- [ ] Generate typed extension points for registered methods, classes and services.
+- [x] Generate typed extension points for registered methods, classes and services.
+  Bind approved methods through a generated facade and retain the host instance.
 - [x] Compile bounded Dart modules alongside the host AOT application.
 - [x] Switch screens, themes, translations, fonts and images independently.
 - [x] Preserve BLoCs, navigation, forms and pending edits across compatible swaps.
@@ -70,7 +71,7 @@ The Getman reference app lives on its dev branch.
 - [x] Choose an authenticated App.framework before starting the stock engine.
 - [x] Test a failed trial, retry with a higher sequence, health confirmation,
   offline restart and corruption recovery in a sandboxed Getman dev build.
-- [ ] Compare shifted-block and binary delta algorithms against the version
+- [x] Compare shifted-block and binary delta algorithms against the version
   parser experiment. Pick a full download if the compressed delta costs more.
 - [ ] Investigate the macOS sandbox extension warning for temporary app paths
   without changing entitlements or disabling quarantine.
@@ -104,6 +105,17 @@ The Getman reference app lives on its dev branch.
 - [ ] Review trust boundaries, document maintenance, sign and publish a stable release.
 
 ## Verification notes
+
+- In the isolated Getman dev parser experiment, the 30,651,504-byte image
+  produced 13,677,649 bytes with same-offset XOR, 12,389,300 bytes as a
+  compressed full image and 3,996,139 bytes with relocated blocks. Both
+  binaries had the same length, so no single-shift candidate was needed.
+  The JIT comparison process took 10,766 ms to encode and reported
+  463,159,296 bytes peak RSS through encoding. This is publisher memory.
+  The sandboxed eight-launch variant confirmed 303, selected the previous
+  confirmed 302 offline, and fell back to 301 after deliberate slot damage.
+  This preserves the test tab and does not establish production signing.
+  Reproduce size comparisons with `tool/compare_aot.dart` on the two images.
 
 - Getman dev code push on Flutter 3.50.3 used one universal macOS host across
   eight launches. Its version parser identified revisions 301, 302 and 303.

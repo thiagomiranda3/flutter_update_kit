@@ -64,6 +64,16 @@ Future<void> main(List<String> args) async {
     stdout.writeln('Signed AOT patch (${patch.length} bytes, $codec)');
     return;
   }
+  if (args.length >= 4 && args.first == 'bind-service') {
+    stdout.write(
+      generateServiceBinding(
+        await File(args[1]).readAsString(),
+        args[2],
+        args.skip(3).toSet(),
+      ),
+    );
+    return;
+  }
   if (args.length == 3 && args.first == "bind") {
     stdout.write(generateBinding(await File(args[1]).readAsString(), args[2]));
     return;
@@ -197,6 +207,9 @@ Future<void> main(List<String> args) async {
       Directory(config['base']),
       next,
       entry: config['entry'],
+      serviceFunctions: Set<String>.from(
+        config['serviceFunctions'] ?? const [],
+      ),
       restoreAssets: config['restoreAssets'] == true,
       assets: Set<String>.from(config['assets'] ?? const []),
     );
