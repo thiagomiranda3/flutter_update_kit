@@ -6,7 +6,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 
 Future<void> main(List<String> args) async {
-  final [first, second, entry, storage] = args;
+  final [first, second, rawEntry, storage] = args;
+  final entry = rawEntry.replaceAll('/', Platform.pathSeparator);
   final key = await Ed25519().newKeyPair();
   Future<BundleSlot> seal(String path, String version) async {
     final root = Directory(path);

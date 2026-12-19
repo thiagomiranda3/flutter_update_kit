@@ -33,10 +33,12 @@ jobs:
       - name: Verify supervised recovery and repeated launch
         shell: bash
         run: |
-          mkdir base-slot candidate-slot
-          dart pub global run fvm:main dart compile exe tool/slot_child.dart -o base-slot/child.exe
-          cp base-slot/child.exe candidate-slot/child.exe
-          dart pub global run fvm:main dart run tool/rollback_probe.dart base-slot candidate-slot child.exe records
+          dart pub global run fvm:main dart build cli --target=tool/slot_child.dart --output=build/child
+          cp -R build/child/bundle base-slot
+          cp -R build/child/bundle candidate-slot
+          entry=bin/slot_child
+          if [[ "$RUNNER_OS" == "Windows" ]]; then entry=bin/slot_child.exe; fi
+          dart pub global run fvm:main dart run tool/rollback_probe.dart base-slot candidate-slot "$entry" records
       - name: Verify Windows installer launch
         if: runner.os == 'Windows'
         run: |
