@@ -376,14 +376,21 @@ or an empty result. Neither test requests a real installation or opens a store.
 A second Android exercise swaps the manager in that disposable debug build
 for Google's [FakeAppUpdateManager](https://developer.android.com/reference/com/google/android/play/core/appupdate/testing/FakeAppUpdateManager).
 The same Kotlin plugin handles the flexible offer, approval, progress,
-downloaded state and completion. CI injects the control channel only into
+downloaded state and completion. Separate checks cover immediate mode
+after an offer changes, conflicting approvals and a retry after cancellation.
+CI injects the control channel only into
 the generated test host. Published builds use the Play manager.
 
 Both devices render a signed translation, confirm it, then render another
 trial and reopen the client offline without confirming. The original
 translation must return. The app then renders a third revision, rejects
 it during a health check, and restores the confirmed text on screen while
-offline. This tests a client restart inside one app process. Test real installation and device interruptions separately with
+offline. A fourth signed revision includes an asset outside the host
+allowlist and must stay off screen. A fifth valid revision replaces the
+labels and survives an offline reopen. The same editor must retain its
+unsent draft and text selection across all five revisions. This tests
+client restarts inside one app process. Test real installation and
+device interruptions separately with
 eligible store accounts and physical devices.
 
 ## Data overlays on mobile

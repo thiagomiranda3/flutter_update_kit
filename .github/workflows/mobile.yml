@@ -10,6 +10,8 @@ on:
       - .github/probes/prepare_play.py
       - android/src/main/**
       - ios/**
+      - lib/platform_updates.dart
+      - lib/src/platform_contract.dart
       - lib/src/store_driver.dart
       - lib/overlay.dart
 permissions:

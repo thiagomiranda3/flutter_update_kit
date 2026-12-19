@@ -6,7 +6,8 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/overlay.dart';
@@ -28,7 +29,7 @@ void main() {
     if (Platform.isAndroid) {
       // The emulator has no Play account or eligible store installation.
       final updates = PlatformUpdates(version: '1.0.0');
-      addTearDown(updates.dispose);
+      addTearDown(updates.close);
       try {
         expect(await updates.check(), isNull);
       } on PlatformException catch (error) {
@@ -65,7 +66,7 @@ void main() {
       () => PlatformUpdates(version: '1.0.0', country: 'BR'),
       () => client,
     );
-    addTearDown(updates.dispose);
+    addTearDown(updates.close);
     expect((await updates.check())?.version, '9.0.0');
   });
 
@@ -92,7 +93,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await probe.invokeMethod<void>('offer');
         final updates = PlatformUpdates(version: '1.0.0');
-        addTearDown(updates.dispose);
+        addTearDown(updates.close);
         final old = (await updates.check())!;
         await probe.invokeMethod<void>('replace');
         await expectLater(
@@ -125,7 +126,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await probe.invokeMethod<void>('offer');
       final updates = PlatformUpdates(version: '1.0.0');
-      addTearDown(updates.dispose);
+      addTearDown(updates.close);
       final offer = (await updates.check())!;
       await accept(updates.apply(expected: offer), 'visible');
       await probe.invokeMethod<void>('progress');
@@ -147,7 +148,7 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await probe.invokeMethod<void>('offer');
       final updates = PlatformUpdates(version: '1.0.0');
-      addTearDown(updates.dispose);
+      addTearDown(updates.close);
       final offer = (await updates.check())!;
       expect(offer.version, '42');
       expect(offer.flexible, isTrue);
@@ -155,7 +156,13 @@ void main() {
       expect(offer.stalenessDays, 5);
       expect(offer.priority, 3);
 
-      await accept(updates.apply(expected: offer), 'visible');
+      final start = updates.apply(expected: offer);
+      expect(updates.apply(expected: offer), same(start));
+      await expectLater(
+        updates.apply(expected: offer, immediate: true),
+        throwsStateError,
+      );
+      await accept(start, 'visible');
       final progress = updates.progress.firstWhere(
         (event) => event.phase == 'downloading' && event.bytes == 400,
       );
@@ -190,6 +197,8 @@ void main() {
         expect(online, isTrue);
         final bytes = utf8.encode(
           jsonEncode({
+            if (revision == 4)
+              'assets/unlisted.arb': base64Encode(utf8.encode('{}')),
             path: base64Encode(
               utf8.encode(jsonEncode({'title': 'Revisão $revision'})),
             ),
@@ -229,13 +238,32 @@ void main() {
         client: client,
       );
       expect(() => open(overlays: false), throwsUnsupportedError);
+      TextEditingController? original;
+      const draft = TextEditingValue(
+        text: 'Rascunho não enviado',
+        selection: TextSelection(baseOffset: 2, extentOffset: 7),
+      );
       Future<void> showLabels(OverlayAssets labels, int expected) async {
         final text = (await labels.translations(path, {'title'}))['title']!;
         await tester.pumpWidget(
-          Directionality(textDirection: TextDirection.ltr, child: Text(text)),
+          MaterialApp(
+            home: Scaffold(
+              body: SafeArea(
+                child: Column(children: [Text(text), const TextField()]),
+              ),
+            ),
+          ),
         );
         await tester.pumpAndSettle();
         expect(find.text('Revisão $expected'), findsOneWidget);
+        final editor = tester.widget<EditableText>(find.byType(EditableText));
+        if (original == null) {
+          original = editor.controller;
+          editor.controller.value = draft;
+          await tester.pump();
+        }
+        expect(editor.controller, same(original));
+        expect(editor.controller.value, draft);
       }
 
       Future<OverlayAssets> render(
@@ -258,11 +286,11 @@ void main() {
         await kit.download((await kit.check())!);
         await render(kit, 2, trial: true);
       } finally {
-        kit.dispose();
+        await kit.close();
       }
       online = false;
       final reopened = open();
-      addTearDown(reopened.dispose);
+      addTearDown(reopened.close);
       final previous = await render(reopened, 1, trial: false);
 
       online = true;
@@ -286,6 +314,36 @@ void main() {
       final status = await reopened.recoveryStatus();
       expect(status.active?.version, '1.1.0');
       expect(status.trial, isNull);
+
+      // Even correctly signed data must stay within the host allowlist.
+      // The next clean release must still be able to replace the labels.
+      for (final next in [4, 5]) {
+        revision = next;
+        online = true;
+        await reopened.download((await reopened.check())!);
+        online = false;
+        final expected = next == 4 ? 1 : 5;
+        final presentations = <String>[];
+        final selected = await reopened.activateAssets(
+          allowed: keys,
+          present: (loaded) async {
+            presentations.add(loaded.version);
+            expect(loaded.trial, next == 5);
+            await showLabels(loaded.value, expected);
+          },
+          restore: () async => fail('Unexpected partial presentation'),
+        );
+        expect(selected, '1.$expected.0');
+        expect(presentations, [selected]);
+        final state = await reopened.recoveryStatus();
+        expect(state.active?.version, selected);
+        expect(state.pending, isNull);
+        expect(state.trial, isNull);
+      }
+      await reopened.close();
+      final offline = open();
+      addTearDown(offline.close);
+      await render(offline, 5, trial: false);
     },
   );
 }
