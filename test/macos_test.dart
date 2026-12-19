@@ -30,7 +30,7 @@ void main() {
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
   test('code push is independent of Sparkle setup', () async {
-    final data = Uint8List.fromList([1, 2, 3]);
+    final data = Uint8List(249)..last = 7;
     await MacAotUpdates.stage(data);
     await MacAotUpdates.confirm();
     expect(calls.map((call) => call.method), ['aotStage', 'aotConfirm']);
