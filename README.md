@@ -63,12 +63,13 @@ to omit the compiler and evaluators. The full package includes the publisher CLI
 
 ## Desktop distribution
 
-The release planner supports two paths. A separate [macOS AOT experiment](AOT.md) can deliver compiled Dart code at the next launch.
+Choose delivery based on what changed and which capabilities the host already includes.
 
-* Ship a complete desktop build when changing native dependencies, the engine or compiled application code. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.
+* Ship a complete desktop build when changing native dependencies, the engine or the runner. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.
 * Ship a smaller signed Dart bytecode module for a feature the host exposes. The host can remount it immediately or activate it on next launch. An unconfirmed trial rolls back on the next boot. If both saved copies fail verification, the host uses its embedded UI.
+* On the main branch, opt into [signed AOT patches](AOT.md) to replace compatible compiled Dart code at the next launch. The experiment requires a macOS loader or a Windows or Linux launcher and a complete native fallback. See [recovery after an unavailable patch](AOT.md#recover-a-missing-code-patch-on-desktop).
 
-This is a developer preview. The two paths share release selection, while Sparkle has its own signed feed and trust configuration. There is no arbitrary Flutter AOT hot reload. Native plugins and unsupported Dart or Flutter APIs require a full build. Only run modules from publishers you trust. Signatures authenticate the publisher, they do not isolate malicious code or prevent a hang in the interpreter.
+This is a developer preview. The delivery paths share release selection, while Sparkle has its own signed feed and trust configuration. There is no arbitrary Flutter AOT hot reload. Native plugins and unsupported Dart or Flutter APIs require a full build. Only run modules from publishers you trust. Signatures authenticate the publisher, they do not isolate malicious code or prevent a hang in the interpreter.
 
 ## Low-level desktop client
 

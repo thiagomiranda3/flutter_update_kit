@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Add `stageAotOrFallback` for opt-in native fallback with a separate
+  approval and signed feed checks on both sides of that decision.
+
 * Add offline recovery controls in English and Brazilian Portuguese.
   Show code-only staging separately and hide discarded offers.
 * Restore the previous verified launcher slot and profile with

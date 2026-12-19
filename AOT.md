@@ -178,7 +178,7 @@ if (offer != null && await confirmWithUser(offer)) {
   );
   if (staged) {
     await offerRestart();
-  } else {
+  } else if (isNewerThanRunning(offer, compiledVersion)) {
     await presentNativeUpdate(offer);
   }
 }
@@ -194,12 +194,60 @@ The signed descriptor requires a positive policy sequence, ABI, exact
 baseline and a bounded `.aot` file. The client enforces the transfer length
 and rechecks the digest and local policy before handing bytes to the
 runner. The runner verifies its own signature and baseline. A false return
-means the caller should use the ordinary offer. Exceptions include
+means the patch was ineligible. Check the executing version before
+offering a full build. A patched host can already be up to date. Exceptions include
 cancellation, revocation, network errors and rejection by the runner.
 Surface the error and recheck policy before requesting a native fallback.
 A local policy check cannot detect a server change until a refresh occurs.
 Staging does not start or confirm code. Keep checking for rollback after
 restart and confirm only after the new process is healthy.
+
+### Recover a missing code patch on desktop
+
+On the main branch, use `stageAotOrFallback` for an approved, newer offer
+with a patch. Keep the ordinary download scheduler disabled for this kit.
+In this macOS example the host supplies the confirmation dialogs and the
+Sparkle handler. A Linux or Windows host supplies its runner staging callback
+and may pass `reuseFrom` for a differential installer download.
+
+```dart
+final offer = await kit.check(manual: true);
+if (offer != null &&
+    offer.release.aot != null &&
+    await approveCodeUpdate(offer, compiledVersion)) {
+  final result = await kit.stageAotOrFallback(
+    offer,
+    runningVersion: compiledVersion,
+    stage: MacAotUpdates.stage,
+    approveFallback: (native, reason) =>
+        askBeforeFullUpdate(native.release, reason),
+    onSparkle: (native) => checkMatchingAppcast(native.release),
+  );
+  if (result == AotDelivery.patchStaged) await offerRestart();
+}
+```
+
+The host should compare `compiledVersion` to the offered version before
+asking for approval. The helper rejects older or equal versions. It keeps
+one operation in flight through the callbacks, so use independent UI and
+platform APIs there. For a native fallback, present the full file size
+when available. Sparkle selects its own build. Verify it separately.
+
+| Result | Host action |
+| --- | --- |
+| `patchStaged` | Save work and offer a restart. Check health on the next launch. |
+| `installerStaged` | Use the ordinary exit guard with the approved release. |
+| `sparkleRequested` | Observe the native updater events for the installation outcome. |
+| `declined` | Leave the app running. |
+| `changed` | Review a fresh offer if the user wants to continue. |
+
+The fallback can follow an incompatible patch, a missing asset or exhausted
+network retries. The kit checks the signed feed immediately before and
+after the fallback decision. A different release at the same version also
+invalidates approval. Cancellation, insufficient space, a digest mismatch
+and errors after entering the runner propagate to the host. A runner that
+loses its response may have already staged code. Inspect its status before
+trying again.
 
 ## One-step publishing plan
 
