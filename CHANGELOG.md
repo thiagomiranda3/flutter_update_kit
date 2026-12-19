@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Show the estimated transfer and full installer size before desktop
+  approval with `previewDownload`. Include English and Portuguese labels.
+
 * Choose fixed blocks, FastCDC or a full installer with `autoMapFrom`
   when building or signing. Include the choice in AOT cost comparisons.
 

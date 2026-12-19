@@ -19,6 +19,9 @@ class UpdatePromptLabels {
   /// Message when the offer has no release notes.
   final String available;
 
+  /// Formats an opt-in desktop preview. Both arguments are bytes.
+  final String Function(int estimated, int full) downloadSize;
+
   /// In-progress message and accessible progress indicator name.
   final String inProgress;
 
@@ -38,6 +41,7 @@ class UpdatePromptLabels {
   const UpdatePromptLabels({
     this.title,
     this.available = 'A new version is available.',
+    this.downloadSize = _englishSize,
     this.inProgress = 'Update in progress',
     this.later = 'Later',
     this.update = 'Update',
@@ -53,6 +57,7 @@ class UpdatePromptLabels {
   static const ptBR = UpdatePromptLabels(
     title: _portugueseTitle,
     available: 'Uma nova versão está disponível.',
+    downloadSize: _portugueseSize,
     inProgress: 'Atualização em andamento',
     later: 'Mais tarde',
     update: 'Atualizar',
@@ -63,6 +68,29 @@ class UpdatePromptLabels {
     pause: 'Pausar download',
     resume: 'Retomar download',
   );
+  static String _size(int bytes, {bool portuguese = false}) {
+    if (bytes < 1024) return '$bytes B';
+    final mb = bytes >= 1024 * 1024;
+    final divisor = mb ? 1024 * 1024 : 1024;
+    final decimal = (bytes / divisor).toStringAsFixed(1);
+    final value = decimal.endsWith('.0') ? decimal.split('.').first : decimal;
+    return '${portuguese ? value.replaceFirst('.', ',') : value} ${mb ? 'MiB' : 'KiB'}';
+  }
+
+  static String _englishSize(int estimated, int full) {
+    final text = 'Estimated download of ${_size(estimated)}.';
+    return estimated == full
+        ? text
+        : '$text Full installer size is ${_size(full)}.';
+  }
+
+  static String _portugueseSize(int estimated, int full) {
+    final text = 'Download estimado de ${_size(estimated, portuguese: true)}.';
+    return estimated == full
+        ? text
+        : '$text O instalador completo tem ${_size(full, portuguese: true)}.';
+  }
+
   static String _portugueseTitle(String version) => 'Atualização $version';
 }
 
@@ -325,6 +353,10 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       if (widget.updates.canCancelDownload) setState(() => _fraction = null);
       final accepted = await applying;
       if (!mounted || generation != _generation) return;
+      if (!accepted && offer.estimatedDownloadBytes != null) {
+        // A pause, cancellation or save veto can change the remaining cost.
+        _refresh = true;
+      }
       if (accepted) {
         if (_required(offer)) {
           _refresh = true;
@@ -428,8 +460,26 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                               ExcludeSemantics(child: Text(percentage)),
                           ],
                         )
-                      : Text(
-                          offer.notes.isEmpty ? labels.available : offer.notes,
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              offer.notes.isEmpty
+                                  ? labels.available
+                                  : offer.notes,
+                            ),
+                            if (!_retry && offer.estimatedDownloadBytes != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Text(
+                                  labels.downloadSize(
+                                    offer.estimatedDownloadBytes!,
+                                    offer.totalBytes,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                   actions: [
                     if (widget.updates.canPauseDownload)

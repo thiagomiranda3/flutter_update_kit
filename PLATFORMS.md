@@ -175,7 +175,11 @@ Enable `previewDownload: true` to include `estimatedDownloadBytes` on
 a desktop offer before approval. The estimate may be zero for a fully
 reusable file. Null means no preview. `totalBytes` reports the full size
 and `downloadedBytes` reports the resumable prefix or verified complete
-file. The check can take longer because it reads any previous installer
+file. `UpdatePrompt` shows the expected download and full size next to the
+release notes. After a pause, cancellation or veto, it checks again before
+showing another estimate. Customize the message with
+`UpdatePromptLabels.downloadSize`, whose arguments are byte counts.
+The check can take longer because it reads any previous installer
 on a worker. The live example accepts `--dart-define=PREVIEW_DOWNLOAD=true`.
 
 ### GitHub Releases and authenticated feeds

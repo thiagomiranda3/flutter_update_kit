@@ -36,6 +36,16 @@ class _Driver extends PlatformDriver {
   }
 }
 
+class _PreviewDriver extends _Driver {
+  @override
+  Future<PlatformOffer?> check() async => PlatformOffer(
+    '2',
+    notes: 'Release notes',
+    totalBytes: 40 * 1024 * 1024,
+    estimatedDownloadBytes: ++checks == 1 ? 1536 * 1024 : 0,
+  );
+}
+
 class _LimitedDriver extends _Driver implements CheckCooldown {
   @override
   Duration checkCooldown = Duration.zero;
@@ -135,6 +145,48 @@ class _Pausable extends _Controlled implements PausableDownload {
 }
 
 void main() {
+  for (final pt in [true, false]) {
+    testWidgets('desktop preview is localized and refreshes on veto pt=$pt', (
+      tester,
+    ) async {
+      final driver = _PreviewDriver()..accept = false;
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      final labels = pt ? UpdatePromptLabels.ptBR : const UpdatePromptLabels();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              labels: labels,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Release notes'), findsOneWidget);
+      expect(
+        find.text(
+          pt
+              ? 'Download estimado de 1,5 MiB. O instalador completo tem 40 MiB.'
+              : 'Estimated download of 1.5 MiB. Full installer size is 40 MiB.',
+        ),
+        findsOneWidget,
+      );
+      expect(driver.starts, 0);
+      await tester.tap(find.text(labels.update));
+      await tester.pumpAndSettle();
+      expect(driver.checks, 2);
+      expect(driver.starts, 1);
+      expect(find.textContaining('0 B.'), findsOneWidget);
+      expect(
+        labels.downloadSize(1024, 1024),
+        pt ? 'Download estimado de 1 KiB.' : 'Estimated download of 1 KiB.',
+      );
+    });
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
   for (final dispose in [false, true]) {
     test('metadata drops a stalled subscription, dispose = $dispose', () async {
