@@ -128,8 +128,10 @@ class MigrationProfiles {
   /// Initial profile used before any migration trial.
   Directory get original => Directory(p.join(root.absolute.path, 'original'));
 
+  static final _trialName = RegExp(r'^trial-[a-zA-Z0-9_-]+$');
+
   Future<Directory> _resolve(String? name) async {
-    if (name != null && !RegExp(r'^trial-[a-zA-Z0-9_-]+$').hasMatch(name)) {
+    if (name != null && !MigrationProfiles._trialName.hasMatch(name)) {
       throw const RecoveryRequired('Invalid profile reference');
     }
     final data = name == null
@@ -221,6 +223,21 @@ class MigrationProfiles {
 
 /// Selected version, whether recovery was needed and child exit code.
 typedef LaunchResult = ({String version, bool rolledBack, int exitCode});
+
+/// How a profile directory relates to the current recovery journal.
+enum ProfileRole {
+  /// Selected for the next ordinary launch.
+  active,
+
+  /// Referenced by the journal as the previous profile.
+  previous,
+
+  /// Unselected. This copy may still contain edits made after an upgrade.
+  retained,
+}
+
+/// Profile directory basename and logical size. Contents remain private.
+typedef ProfileSummary = ({String name, ProfileRole role, int bytes});
 
 /// Snapshot cost for the selected profile, excluding filesystem overhead.
 /// The reserve is separate from the logical size of the files to copy.
@@ -345,6 +362,55 @@ class BundleSupervisor {
       _owners.remove(path);
     }
   }
+
+  /// List selected and retained profiles under the launcher lock. This
+  /// checks directories and counts logical bytes without opening the files.
+  /// It never selects or deletes a profile. A retained directory may
+  /// contain the user's only copy of edits or an incomplete migration.
+  Future<List<ProfileSummary>> listProfiles() => _exclusive(() async {
+    final store = profiles;
+    if (store == null) throw StateError('Profile storage is not configured');
+    final state = await _readJournal();
+    if (state.containsKey('trial')) {
+      throw const RecoveryRequired(
+        'Resolve interrupted trial before inspection',
+      );
+    }
+    if (await FileSystemEntity.type(store.root.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const RecoveryRequired('Invalid profile store');
+    }
+    final active = state['profile'] as String? ?? 'original';
+    final previous = state.containsKey('previousProfile')
+        ? state['previousProfile'] as String? ?? 'original'
+        : null;
+    if (active == previous) {
+      throw const RecoveryRequired('Conflicting profiles');
+    }
+    final result = <ProfileSummary>[];
+    await for (final node in store.root.list(followLinks: false)) {
+      final name = p.basename(node.path);
+      if (name != 'original' && !MigrationProfiles._trialName.hasMatch(name)) {
+        continue;
+      }
+      if (node is! Directory) {
+        throw const RecoveryRequired('Invalid profile directory');
+      }
+      final role = name == active
+          ? ProfileRole.active
+          : name == previous
+          ? ProfileRole.previous
+          : ProfileRole.retained;
+      result.add((name: name, role: role, bytes: await store._measure(node)));
+    }
+    if (!result.any((item) => item.role == ProfileRole.active) ||
+        (previous != null &&
+            !result.any((item) => item.role == ProfileRole.previous))) {
+      throw const RecoveryRequired('Missing profile');
+    }
+    result.sort((a, b) => a.name.compareTo(b.name));
+    return List<ProfileSummary>.unmodifiable(result);
+  });
 
   /// Estimates a fresh migration copy with the app closed. Requires a
   /// profile store and free-space probe. Does not check either executable,
@@ -625,8 +691,7 @@ class BundleSupervisor {
       for (final slot in ['profile', 'previousProfile']) {
         final name = state[slot];
         if (name != null &&
-            (name is! String ||
-                !RegExp(r'^trial-[a-zA-Z0-9_-]+$').hasMatch(name))) {
+            (name is! String || !MigrationProfiles._trialName.hasMatch(name))) {
           throw const RecoveryRequired('Invalid journal profile');
         }
       }

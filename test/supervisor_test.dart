@@ -9,6 +9,67 @@ import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test(
+    'profile inspection counts retained edits without opening file contents',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('kit-profiles-');
+      addTearDown(() => temp.delete(recursive: true));
+      final profiles = MigrationProfiles(Directory(p.join(temp.path, 'data')));
+      final journal = File(p.join(temp.path, 'journal'));
+      final supervisor = BundleSupervisor(
+        app: 'test',
+        entry: 'demo',
+        journal: journal,
+        key: await (await Ed25519().newKeyPair()).extractPublicKey(),
+        profiles: profiles,
+      );
+      Future<Directory> seed(String name, int bytes) async {
+        final directory = Directory(p.join(profiles.root.path, name));
+        final nested = await Directory(p.join(directory.path, 'nested'))
+            .create(recursive: true);
+        await File(p.join(nested.path, 'private'))
+            .writeAsBytes(List.filled(bytes, 255));
+        return directory;
+      }
+
+      final original = await seed('original', 4);
+      await seed('trial-latest', 7);
+      await seed('trial-retained', 12);
+      await seed('unrelated', 100);
+      final state = <String, Object?>{
+        'active': base64Encode(List.filled(64, 1)),
+        'profile': 'trial-latest',
+        'previous': base64Encode(List.filled(64, 2)),
+        'previousProfile': null,
+      };
+      await journal.writeAsString(jsonEncode(state));
+      final inventory = await supervisor.listProfiles();
+      expect(inventory, [
+        (name: 'original', role: ProfileRole.previous, bytes: 4),
+        (name: 'trial-latest', role: ProfileRole.active, bytes: 7),
+        (name: 'trial-retained', role: ProfileRole.retained, bytes: 12),
+      ]);
+      expect(inventory.clear, throwsUnsupportedError);
+      expect(await journal.readAsString(), jsonEncode(state));
+      expect(await profiles.root.list().length, 4);
+      if (!Platform.isWindows) {
+        final link = await Link(p.join(profiles.root.path, 'trial-link'))
+            .create(original.path);
+        await expectLater(
+          supervisor.listProfiles(),
+          throwsA(isA<RecoveryRequired>()),
+        );
+        await link.delete();
+      }
+      await original.rename(p.join(profiles.root.path, 'unselected'));
+      await expectLater(
+        supervisor.listProfiles(),
+        throwsA(isA<RecoveryRequired>()),
+      );
+      expect(await journal.readAsString(), jsonEncode(state));
+    },
+  );
+
   test('profile preview estimates the selected tree without a trial', () async {
     final root = await Directory.systemTemp.createTemp('profile-preview-');
     addTearDown(() => root.delete(recursive: true));
@@ -66,6 +127,10 @@ void main() {
     await journal.writeAsString(jsonEncode(state));
     await expectLater(
       supervisor.previewProfileCopy(),
+      throwsA(isA<RecoveryRequired>()),
+    );
+    await expectLater(
+      supervisor.listProfiles(),
       throwsA(isA<RecoveryRequired>()),
     );
     expect(await journal.readAsString(), jsonEncode(state));

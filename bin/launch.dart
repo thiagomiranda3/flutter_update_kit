@@ -11,10 +11,12 @@ import 'package:path/path.dart' as p;
 Future<void> main(List<String> args) async {
   final rollback = args.length == 2 && args.first == '--rollback-confirmed';
   final preview = args.length == 2 && args.first == '--check-rollback';
+  final inventory = args.length == 2 && args.first == '--list-profiles';
   final estimate = args.length == 2 && args.first == '--check-profile';
-  if (!rollback && !preview && !estimate && args.length != 1) {
+  final launch = args.length == 1 && !args.single.startsWith('--');
+  if (!rollback && !preview && !estimate && !inventory && !launch) {
     stderr.writeln(
-      'launch [--check-profile|--check-rollback|--rollback-confirmed] trusted-local-config.json',
+      'launch [--list-profiles|--check-profile|--check-rollback|--rollback-confirmed] trusted-local-config.json',
     );
     exitCode = 64;
     return;
@@ -86,6 +88,19 @@ Future<void> main(List<String> args) async {
     },
   );
   try {
+    if (inventory) {
+      if (profile == null) {
+        throw const RecoveryRequired('Missing profile configuration');
+      }
+      final items = await supervisor.listProfiles();
+      stdout.writeln(
+        jsonEncode([
+          for (final item in items)
+            {'name': item.name, 'role': item.role.name, 'bytes': item.bytes},
+        ]),
+      );
+      return;
+    }
     if (estimate) {
       if (profile == null) {
         throw const RecoveryRequired('Missing profile configuration');

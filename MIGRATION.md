@@ -553,6 +553,23 @@ reads the entire profile tree even on a full volume. It neither creates a
 snapshot nor changes the journal. It does not check the executable or
 account for filesystem overhead. The actual trial rechecks available space.
 
+Use `await supervisor.listProfiles()` or
+`launch --list-profiles trusted-local-config.json` with the app closed to
+review local copies under the same lock. Each JSON row gives the directory
+`name`, its `role` and logical file size in `bytes`. The launcher checks
+the journal and walks only `original` and its reserved `trial-*` directories.
+It reads file sizes without opening profile contents. Missing selected
+directories, symbolic links inside profiles or an interrupted trial block
+the report. Roles reflect the current journal, without verifying executables.
+
+* `active` holds the selected data.
+* `previous` is the recorded predecessor's data.
+* `retained` covers all other copies, including incomplete migrations and
+  edits made after an upgrade. Preserve them until you reconcile those edits.
+
+The command never switches profiles or deletes files. Use `--check-rollback`
+to verify a rollback target separately.
+
 Create its original subdirectory with the quiescent pre-upgrade data. The
 child must use UPDATE_PROFILE for every migrated store and call reportHealthy()
 after restoring state. The launcher copies files into a fresh profile and

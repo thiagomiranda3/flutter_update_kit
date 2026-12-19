@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Inspect active, previous and retained profile sizes under the launcher
+  lock with `BundleSupervisor.listProfiles()` or `launch --list-profiles`.
+
 * Separate Windows and Linux download and restart decisions in the shared
   API with `PlatformUpdates.stage` and `UpdatePrompt.separateDownload`.
 

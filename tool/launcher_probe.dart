@@ -49,6 +49,7 @@ Future<void> main(List<String> args) async {
     );
 
     Future<String> invoke({
+      bool inventory = false,
       bool estimate = false,
       bool preview = false,
       bool rollback = false,
@@ -58,6 +59,7 @@ Future<void> main(List<String> args) async {
       final result = await Process.run(
         launcher,
         [
+          if (inventory) '--list-profiles',
           if (estimate) '--check-profile',
           if (preview) '--check-rollback',
           if (rollback) '--rollback-confirmed',
@@ -77,6 +79,7 @@ Future<void> main(List<String> args) async {
     final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
+      await invoke(inventory: true, expected: 78, reason: 'launcher lock');
       await invoke(estimate: true, expected: 78, reason: 'launcher lock');
       await invoke(rollback: true, expected: 78, reason: 'launcher lock');
       await invoke(preview: true, expected: 78, reason: 'launcher lock');
@@ -92,6 +95,12 @@ Future<void> main(List<String> args) async {
     stdout.writeln(
       'Compiled launcher refused concurrent and unconfirmed rollback',
     );
+    final snapshot = jsonDecode(await invoke(inventory: true)) as List;
+    if (snapshot.single['role'] != 'active' ||
+        snapshot.single['name'] != 'original' ||
+        snapshot.single['bytes'] != 8) {
+      throw StateError('Unexpected initial profile inventory');
+    }
     final estimate = jsonDecode(await invoke(estimate: true));
     if (estimate['requiredBytes'] != 8 ||
         estimate['reserveBytes'] != 10 ||
@@ -127,6 +136,13 @@ Future<void> main(List<String> args) async {
       expected: 78,
       reason: 'No matching confirmed upgrade',
     );
+    final kept = jsonDecode(await invoke(inventory: true)) as List;
+    if (kept.length != 2 ||
+        kept.first['role'] != 'active' ||
+        kept.last['role'] != 'retained' ||
+        kept.last['name'] != accepted['profile']) {
+      throw StateError('Lost migrated profile in inventory');
+    }
     final state = jsonDecode(await journal.readAsString());
     if (state['active'] != base['signature'] ||
         state['rejected'] != candidate['signature'] ||
