@@ -185,7 +185,7 @@ void main() {
                     (node) =>
                         node is File &&
                         node.path.endsWith('.overlay') &&
-                        node.path != file.path,
+                        !FileSystemEntity.identicalSync(node.path, file.path),
                   )
                   .where(
                     (node) =>
@@ -193,7 +193,9 @@ void main() {
                         file.readAsStringSync(),
                   )
                   .single;
+              final original = await file.readAsString();
               await (staged as File).writeAsString('changed');
+              expect(await file.readAsString(), original);
             }
           },
           restore: () async {
