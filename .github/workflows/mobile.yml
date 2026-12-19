@@ -111,4 +111,4 @@ jobs:
             sleep 2
           done
           if [[ "$state" != 1 ]]; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
-          dart pub global run fvm:main flutter test --no-pub -d emulator-5554 integration_test/mobile_test.dart -r expanded
+          dart pub global run fvm:main flutter test --no-pub --no-dds -d emulator-5554 integration_test/mobile_test.dart -r expanded
