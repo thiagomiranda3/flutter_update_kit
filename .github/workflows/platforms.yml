@@ -38,6 +38,7 @@ jobs:
       - name: Full points, SDK support and runtime-only export
         if: matrix.platform == 'web'
         run: |
+          sudo apt-get update && sudo apt-get install -y webp
           dart pub global run fvm:main dart pub global activate pana 0.23.20
           dart pub global run fvm:main dart pub global run pana --flutter-sdk "${FVM_CACHE_PATH:-$HOME/fvm/versions}/3.50.3" --json . > "$RUNNER_TEMP/score.json"
           dart pub global run fvm:main dart run tool/check_score.dart "$RUNNER_TEMP/score.json"
