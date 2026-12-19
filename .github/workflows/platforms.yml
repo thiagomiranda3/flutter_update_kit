@@ -56,6 +56,9 @@ jobs:
       - name: Linux build prerequisites
         if: matrix.platform == 'linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev xvfb xauth libgl1-mesa-dri rpm desktop-file-utils xdg-utils libglib2.0-bin shared-mime-info dbus-daemon
+      - name: Prepare Android NDK with bounded download retries
+        if: matrix.platform == 'apk'
+        run: bash .github/probes/android_ndk.sh
       - name: Generate host and compile live adapter
         working-directory: example
         env:
