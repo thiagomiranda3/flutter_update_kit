@@ -118,6 +118,7 @@ Future<void> main() async {
           target: target,
           version: offer.release.version,
           patch: bytes,
+          reuseStaged: true,
           freeBytes: availableBytes,
         );
       },
@@ -142,6 +143,20 @@ Future<void> main() async {
     kit.dispose();
     transport.close();
   }
+  final retry = await stageRunnerPatch(
+    supervisor: supervisor,
+    base: BundleSlot(base, '1.0.0', signature),
+    staging: staging,
+    target: target,
+    version: '2.0.0',
+    patch: patch,
+    reuseStaged: true,
+    freeBytes: (_) async => 0,
+  );
+  if (!p.equals(retry.root.path, staged.root.path)) {
+    throw StateError('Retry created a duplicate runner');
+  }
+  stdout.writeln('$target verified the reusable runner without another copy');
   final process = await Process.start(
     p.join(staged.root.path, entry),
     const [],

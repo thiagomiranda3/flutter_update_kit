@@ -176,6 +176,16 @@ callback configured on the supervisor. Keep both slots available and call
 Production validation on signed Windows and Linux distribution builds
 and long-term cleanup of application slots remain open.
 
+Pass `reuseStaged: true` on the first call and on retries under the same
+private staging parent to avoid repeating reconstruction. Keep one writer
+and treat published directories as immutable. The directory name derives
+from the signed header, including the base seal and payload digest. Only
+a completed tree is renamed into that location. The caller still supplies
+the patch and checks current release policy. A retry verifies the payload,
+both installations, configured native trust and any disk reserve. A damaged
+or linked directory is rejected and left for inspection. The default
+continues to produce a separate directory per attempt.
+
 ### Recover a confirmed Flutter runner
 
 The [Windows job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50547686561/job/155969478664)

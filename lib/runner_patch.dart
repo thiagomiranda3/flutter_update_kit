@@ -127,12 +127,16 @@ Future<Uint8List> buildRunnerPatch({
       .takeBytes();
 }
 
-/// Rebuilds a fresh candidate in a private staging directory on the launcher's
+/// Rebuilds a candidate in a private staging directory on the launcher's
 /// filesystem. Supply the exact expected version from trusted release policy.
 /// Both complete bundle signatures are verified. No code is launched here.
 /// Supply [freeBytes] to check the staging volume against the full copy size
 /// before decoding. [reserveBytes] leaves additional space on this volume
 /// and requires [freeBytes] when nonzero. The original code stays in the base slot.
+/// With [reuseStaged], a retry under the same private staging parent can
+/// reuse a complete immutable candidate for this signed patch. This verifies
+/// the patch payload, both trees and native trust again. Damaged or linked
+/// destinations fail closed. Serialize staging under one launcher owner.
 Future<BundleSlot> stageRunnerPatch({
   required BundleSupervisor supervisor,
   required BundleSlot base,
@@ -142,6 +146,7 @@ Future<BundleSlot> stageRunnerPatch({
   required Uint8List patch,
   Future<int> Function(Directory directory)? freeBytes,
   int reserveBytes = 0,
+  bool reuseStaged = false,
 }) async {
   if (Platform.isIOS || Platform.isAndroid) {
     throw UnsupportedError('Desktop only');
@@ -227,6 +232,40 @@ Future<BundleSlot> stageRunnerPatch({
   if (reserveBytes < 0 || (reserveBytes > 0 && freeBytes == null)) {
     throw ArgumentError('Invalid runner space reserve or missing probe');
   }
+  // The bounded signed header binds app, platform, both versions, seals and
+  // payload digest. A version alone cannot identify a reusable installation.
+  final reusable = reuseStaged
+      ? Directory(p.join(parent, 'runner-${sha256.convert(header)}'))
+      : null;
+  if (reusable != null) {
+    final kind = await FileSystemEntity.type(reusable.path, followLinks: false);
+    if (kind != FileSystemEntityType.notFound) {
+      if (kind != FileSystemEntityType.directory ||
+          !p.equals(reusable.path, await reusable.resolveSymbolicLinks()) ||
+          p.equals(source, reusable.path) ||
+          p.isWithin(reusable.path, source)) {
+        throw const FormatException('Invalid reusable runner directory');
+      }
+      if (freeBytes != null) {
+        requireUpdateSpace(
+          UpdateSpacePhase.runnerStaging,
+          requiredBytes: 0,
+          availableBytes: await freeBytes(staging),
+          reserveBytes: reserveBytes,
+        );
+      }
+      await _verifyPayload(
+        TransferableTypedData.fromList([Uint8List.sublistView(patch, end + 1)]),
+        digest,
+      );
+      final candidate = BundleSlot(reusable, version, signature);
+      await supervisor.verifySlot(candidate);
+      if (!p.equals(reusable.path, await reusable.resolveSymbolicLinks())) {
+        throw const FormatException('Reusable runner directory changed');
+      }
+      return candidate;
+    }
+  }
   if (freeBytes != null) {
     final available = await freeBytes(staging);
     var requiredBytes = 0;
@@ -249,6 +288,7 @@ Future<BundleSlot> stageRunnerPatch({
     );
   }
   final root = await staging.createTemp('trial-');
+  final Directory published;
   try {
     final image = File(p.join(root.path, name));
     await image.parent.create(recursive: true);
@@ -295,10 +335,33 @@ Future<BundleSlot> stageRunnerPatch({
     }
     final result = BundleSlot(root, version, signature);
     await supervisor.verifySlot(result);
-    return result;
+    if (reusable == null) return result;
+    // Never expose a partially decoded tree at the reusable path.
+    published = await root.rename(reusable.path);
   } catch (_) {
-    await root.delete(recursive: true);
+    try {
+      await root.delete(recursive: true);
+    } on FileSystemException {
+      // Preserve the original error if a locked scratch tree survives.
+    }
     rethrow;
+  }
+  final candidate = BundleSlot(published, version, signature);
+  // Native trust policies can depend on the final executable path.
+  if (supervisor.platformCheck != null) {
+    await supervisor.verifySlot(candidate);
+  }
+  return candidate;
+}
+
+Future<void> _verifyPayload(TransferableTypedData transfer, String digest) =>
+    Isolate.run(
+      () => _checkDigest(transfer.materialize().asUint8List(), digest),
+    );
+
+void _checkDigest(Uint8List payload, String digest) {
+  if (sha256.convert(payload).toString() != digest) {
+    throw const FormatException('Mismatched or corrupt patch');
   }
 }
 
@@ -315,9 +378,7 @@ Future<void> _decodeRunner(
   int offset,
 ) => Isolate.run(() async {
   final payload = transfer.materialize().asUint8List();
-  if (sha256.convert(payload).toString() != digest) {
-    throw const FormatException('Mismatched or corrupt patch');
-  }
+  _checkDigest(payload, digest);
   final input = File(p.join(basePath, name)).openSync();
   try {
     if (input.lengthSync() <= 0 || input.lengthSync() > _limit) {

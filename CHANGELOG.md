@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Reuse verified, immutable Windows and Linux AOT candidates on request
+  without another full tree copy. Retain the separate staging default.
+
 * Refresh deferred desktop offers at the signed deadline before showing
   a required prompt, including when periodic polling is disabled.
 

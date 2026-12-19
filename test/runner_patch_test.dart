@@ -142,6 +142,53 @@ void main() {
           throwsFormatException,
         );
         expect(await root.list().length, originalCount);
+        final reusableRoot = await root.createTemp('reuse-');
+        Future<BundleSlot> reuse(
+          Uint8List patch, {
+          int free = 1048576,
+          bool trust = true,
+        }) => stageRunnerPatch(
+          supervisor: BundleSupervisor(
+            app: 'demo',
+            entry: entry,
+            journal: supervisor.journal,
+            key: supervisor.key,
+            platformCheck: (candidate) async =>
+                candidate.signature == slot.signature || trust,
+          ),
+          base: slot,
+          staging: reusableRoot,
+          target: target,
+          version: '1.0.1',
+          patch: patch,
+          reuseStaged: true,
+          reserveBytes: 4096,
+          freeBytes: (_) async => free,
+        );
+        final cached = await reuse(bytes);
+        final reused = await reuse(bytes, free: 4096);
+        expect(reused.root.path, cached.root.path);
+        expect(await reusableRoot.list().length, 1);
+        await expectLater(
+          reuse(bytes, free: 4095),
+          throwsA(isA<UpdateSpaceException>()),
+        );
+        await expectLater(reuse(bytes, trust: false), throwsFormatException);
+        final corrupt = Uint8List.fromList(bytes);
+        corrupt.last ^= 1;
+        await expectLater(reuse(corrupt), throwsFormatException);
+        final damaged = File(p.join(cached.root.path, entry));
+        await damaged.writeAsString('damaged');
+        await expectLater(reuse(bytes), throwsFormatException);
+        expect(await damaged.readAsString(), 'damaged');
+        expect(await reusableRoot.list().length, 1);
+        if (!Platform.isWindows) {
+          final old = await cached.root.rename(
+            p.join(reusableRoot.path, 'old'),
+          );
+          await Link(cached.root.path).create(old.path);
+          await expectLater(reuse(bytes), throwsFormatException);
+        }
         final requiredSpace = source.length + 'identical native runner'.length;
         Future<BundleSlot> limited(int available) => stageRunnerPatch(
           supervisor: supervisor,
@@ -173,6 +220,9 @@ void main() {
         final small = source.take(1024).toList();
         File(p.join(next.path, name)).writeAsBytesSync(small);
         final smaller = await build();
+        // A second signed payload for the same version has a distinct key.
+        final replacement = await reuse(smaller);
+        expect(replacement.root.path, isNot(cached.root.path));
         final exact = 'identical native runner'.length + small.length;
         final shrunk = await stageRunnerPatch(
           supervisor: supervisor,
