@@ -111,6 +111,20 @@ class AutoUpdater {
         });
   }
 
+  /// True if a resumable prefix can be retained when stopping this download.
+  bool get canPauseDownload => _download != null && kit.canPauseDownload;
+
+  /// Requests a pause. Await the current operation before [downloadUpdate].
+  bool pauseDownload() => canPauseDownload && kit.pauseDownload();
+
+  /// Whether the latest pause still refers to the current approved offer.
+  bool get canResumeDownload {
+    final paused = kit.lastEvent?.error;
+    return paused is DownloadPaused &&
+        _offer?.kind == paused.update.kind &&
+        _offer?.release._sameRelease(paused.update.release) == true;
+  }
+
   /// Cancels the current transfer.
   void cancel() => kit.cancel();
 

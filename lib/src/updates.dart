@@ -41,6 +41,19 @@ enum Phase {
   failed,
 }
 
+/// A user-requested pause with a resumable prefix on disk. Check the feed
+/// again before resuming after a restart. [UpdateKit.download] revalidates
+/// the response and restarts at zero if the server cannot resume safely.
+class DownloadPaused extends http.RequestAbortedException {
+  /// The approved offer whose transfer was paused.
+  final Update update;
+
+  /// Logical size of the incomplete file.
+  final int received;
+
+  DownloadPaused._(this.update, this.received) : super();
+}
+
 /// Progress sample with assembled and transferred bytes tracked separately.
 typedef UpdateEvent = ({
   Phase phase,
@@ -119,6 +132,8 @@ class UpdateKit {
   Timer? _timer;
   Completer<void>? _abort;
   bool _cancelled = false;
+  bool _canPause = false;
+  bool _pauseRequested = false;
   bool _closed = false;
   bool _busy = false;
   String? _trial;
@@ -324,6 +339,16 @@ class UpdateKit {
       await _root.create(recursive: true);
       await _requireDirectory(_root);
       return await body();
+    } on DownloadPaused catch (pause) {
+      _emit(
+        Phase.cancelled,
+        error: pause,
+        update: pause.update,
+        version: pause.update.release.version,
+        received: pause.received,
+        total: pause.update.artifact!.size,
+      );
+      rethrow;
     } catch (e) {
       _emit(
         e is http.RequestAbortedException ? Phase.cancelled : Phase.failed,
@@ -332,8 +357,25 @@ class UpdateKit {
       rethrow;
     } finally {
       _abort = null;
+      _pauseRequested = false;
+      _canPause = false;
       _busy = false;
     }
+  }
+
+  /// True for a partial ordinary transfer with a strong ETag or HTTP date.
+  /// Locally reconstructed chunks and native store flows cannot be paused.
+  bool get canPauseDownload => _canPause && !_closed && !_cancelled;
+
+  /// Stops the active download while retaining a validated resume marker.
+  /// False leaves the operation unchanged. On success the download future
+  /// throws [DownloadPaused] and emits [Phase.cancelled] with that error.
+  /// The next download of the same asset, even if scheduled, can resume.
+  bool pauseDownload() {
+    if (!canPauseDownload) return false;
+    _pauseRequested = true;
+    cancel();
+    return true;
   }
 
   /// Requests cancellation of active transfers without closing the client.

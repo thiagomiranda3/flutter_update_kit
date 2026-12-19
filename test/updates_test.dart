@@ -673,6 +673,90 @@ void main() {
     },
   );
 
+  for (final resume in ['resume', 'changed', 'unsupported', 'cancel']) {
+    test(
+      'pause a full download across clients and verify the result ($resume)',
+      () async {
+        await publish('2.0.0');
+        final body = StreamController<List<int>>();
+        addTearDown(body.close);
+        final ranges = <String?>[];
+        final adapter = MockClient.streaming((request, _) async {
+          final name = request.url.pathSegments.last;
+          final bytes = server[name]!;
+          if (name.endsWith('.json')) {
+            return http.StreamedResponse(Stream.value(bytes), 200);
+          }
+          ranges.add(request.headers['range']);
+          if (ranges.length == 1) {
+            body.add(bytes.sublist(0, 2));
+            return http.StreamedResponse(
+              body.stream,
+              200,
+              headers: {
+                'etag': resume == 'unsupported' ? 'W/"weak"' : '"file"',
+              },
+            );
+          }
+          if (ranges.last != null) {
+            expect(request.headers['if-range'], '"file"');
+            return http.StreamedResponse(
+              Stream.value(bytes.sublist(2)),
+              206,
+              headers: {
+                'etag': resume == 'changed' ? '"new"' : '"file"',
+                'content-range': 'bytes 2-4/5',
+              },
+            );
+          }
+          return http.StreamedResponse(Stream.value(bytes), 200);
+        });
+        final client = host(client: adapter);
+        final updater = AutoUpdater(
+          client,
+          autoDownload: false,
+          prepareToQuit: () async => false,
+          quit: () async {},
+        );
+        expect(updater.pauseDownload(), isFalse);
+        await updater.checkForUpdates();
+        final progress = client.events.firstWhere(
+          (event) => event.phase == Phase.downloading,
+        );
+        final active = updater.downloadUpdate();
+        await progress;
+        expect(updater.canPauseDownload, resume != 'unsupported');
+        if (resume == 'unsupported' || resume == 'cancel') {
+          if (resume == 'unsupported') expect(updater.pauseDownload(), isFalse);
+          updater.cancel();
+          await expectLater(
+            active,
+            throwsA(isA<http.RequestAbortedException>()),
+          );
+          expect((await client.downloadCacheUsage()).temporaryFiles, 0);
+        } else {
+          expect(updater.pauseDownload(), isTrue);
+          expect(updater.pauseDownload(), isFalse);
+          await expectLater(active, throwsA(isA<DownloadPaused>()));
+          expect(client.lastEvent!.phase, Phase.cancelled);
+          expect(client.lastEvent!.received, 2);
+          expect(updater.canResumeDownload, isTrue);
+          expect((await client.downloadCacheUsage()).temporaryFiles, 2);
+        }
+        expect(body.hasListener, isFalse);
+        final fresh = host(client: adapter);
+        expect((await fresh.recoveryStatus()).pending, isNull);
+        await stage(fresh);
+        expect(await boot(fresh), '2.0.0');
+        expect(ranges, switch (resume) {
+          'resume' => [null, 'bytes=2-4'],
+          'changed' => [null, 'bytes=2-4', null],
+          _ => [null, null],
+        });
+      },
+    );
+  }
+
   test('cancel while obtaining private feed access never dispatches the late token', () async {
     final started = Completer<void>();
     final token = Completer<String>();

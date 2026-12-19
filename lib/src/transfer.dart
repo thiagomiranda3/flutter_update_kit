@@ -185,8 +185,10 @@ extension _Transfer on UpdateKit {
       }) async {
         if (_cancelled) throw http.RequestAbortedException(url);
         _require(count + bytes.length <= asset.size, 'Excess artifact bytes');
+        if (count + bytes.length == asset.size) _canPause = false;
         await output.writeFrom(bytes);
         count += bytes.length;
+        _canPause = alternate == null && tag != null && count < asset.size;
         if (!local) transferred += wireBytes ?? bytes.length;
         final elapsed = clock.elapsedMicroseconds;
         _emit(
@@ -220,6 +222,7 @@ extension _Transfer on UpdateKit {
           }
         } on _RangeUnavailable {
           if (await marker.exists()) await marker.delete();
+          tag = null;
           await output.truncate(0);
           await output.setPosition(0);
           count = 0;
@@ -234,7 +237,7 @@ extension _Transfer on UpdateKit {
               // A mirror may take over after headers but before any bytes.
               // Only its validator can describe the data about to be written.
               if (await _regularOrAbsent(marker)) await marker.delete();
-              final validator = _validator(headers);
+              final validator = tag = _validator(headers);
               if (validator != null) {
                 await marker.create(exclusive: true);
                 await marker.writeAsString(validator, flush: true);
@@ -244,6 +247,7 @@ extension _Transfer on UpdateKit {
         }
         await output.flush();
       } finally {
+        _canPause = false;
         await output.close();
       }
       if (_cancelled) throw http.RequestAbortedException(url);
@@ -274,6 +278,15 @@ extension _Transfer on UpdateKit {
     try {
       await _retry(attempt, url);
     } catch (error) {
+      if (_pauseRequested &&
+          error is http.RequestAbortedException &&
+          await _regularOrAbsent(marker) &&
+          await _regularOrAbsent(partial)) {
+        final received = await partial.length();
+        if (received > 0 && received < asset.size) {
+          throw DownloadPaused._(update, received);
+        }
+      }
       if (!_temporary(error) || !await marker.exists()) await erase();
       rethrow;
     }

@@ -105,6 +105,16 @@ A malformed or contradictory activation journal raises `FormatException` before 
 
 Use `kit.events` for progress and status. The available and ready events include the signed offer in `event.update`. Use `kit.schedule(autoDownload: true)` for an immediate check and six-hour polling, `stop()` to stop polling, `cancel()` to abort a transfer, `skip(version)` to suppress one automatic offer and `dispose()` on shutdown. A manual check still respects compatibility, rollout and version rules. Network failures leave confirmed modules usable. Keep an embedded fallback for the first boot and any unusable cache.
 
+For a resumable full transfer, call `updater.pauseDownload()` while
+`updater.canPauseDownload` is true. A false result leaves the transfer
+running. An accepted pause keeps the partial bytes and validator. The
+current download future reports `DownloadPaused` and the cancellation
+event carries that error and the saved byte count. Once it settles, call
+`updater.downloadUpdate()` again, or check the feed after a restart.
+A later scheduled download can resume too. Disable periodic checks if
+the app should wait for explicit approval. The server may require a full
+download. An ordinary cancel discards the partial file.
+
 For Windows and Linux, check `await kit.pendingInstaller()` on launch or after download. Save the returned release as `approved`, obtain consent for that release, persist app state and call `await kit.launchInstaller(expected: approved)`. Exit the old app only after successful handoff. Windows relies on the EXE's own signing, user interaction, process coordination and relaunch policy. For AppImage updates, Linux requires an APPIMAGE environment path to a writable regular .AppImage file. The Linux adapter restores the old file if spawning fails. It cannot detect a crash after successful spawning. DEB and RPM updates open the desktop package handler, which manages approval and installation. The library does not elevate privileges.
 
 ### Desktop app lifecycle
