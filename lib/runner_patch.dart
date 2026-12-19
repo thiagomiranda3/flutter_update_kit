@@ -119,27 +119,6 @@ Future<Uint8List> buildRunnerPatch({
       .takeBytes();
 }
 
-class _Bounded implements Sink<List<int>> {
-  final Uint8List bytes;
-  int written = 0;
-  _Bounded(int size) : bytes = Uint8List(size);
-  @override
-  void add(List<int> data) {
-    if (written + data.length > bytes.length) {
-      throw const FormatException('Oversized AOT output');
-    }
-    bytes.setRange(written, written + data.length, data);
-    written += data.length;
-  }
-
-  @override
-  void close() {
-    if (written != bytes.length) {
-      throw const FormatException('Truncated AOT output');
-    }
-  }
-}
-
 /// Rebuilds a fresh candidate in a private staging directory on the launcher's
 /// filesystem. Supply the exact expected version from trusted release policy.
 /// Both complete bundle signatures are verified. No code is launched here.
@@ -223,17 +202,21 @@ Future<BundleSlot> stageRunnerPatch({
       }
     }
   }
-  final code = await _decodeRunner(
-    TransferableTypedData.fromList([Uint8List.sublistView(patch, end + 1)]),
-    info['digest'],
-    base.root.absolute.path,
-    name,
-    info['codec'],
-    size,
-    offset,
-  );
   final root = await staging.createTemp('trial-');
   try {
+    final image = File(p.join(root.path, name));
+    await image.parent.create(recursive: true);
+    await File(p.join(base.root.path, name)).copy(image.path);
+    await _decodeRunner(
+      TransferableTypedData.fromList([Uint8List.sublistView(patch, end + 1)]),
+      info['digest'],
+      base.root.absolute.path,
+      name,
+      image.absolute.path,
+      info['codec'],
+      size,
+      offset,
+    );
     await for (final node in base.root.list(
       recursive: true,
       followLinks: false,
@@ -244,8 +227,7 @@ Future<BundleSlot> stageRunnerPatch({
         await Directory(destination).create(recursive: true);
       } else if (node is File) {
         await File(destination).parent.create(recursive: true);
-        final copy = await node.copy(destination);
-        if (path == name) await copy.writeAsBytes(code, flush: true);
+        if (path != name) await node.copy(destination);
       } else {
         throw const FormatException('Unsupported link in base');
       }
@@ -260,12 +242,13 @@ Future<BundleSlot> stageRunnerPatch({
 }
 
 // Keep callbacks, open handles and the supervisor out of the worker isolate.
-// Isolate.run transfers its resulting byte buffer back when the worker exits.
-Future<Uint8List> _decodeRunner(
+// Write directly into the private candidate. Never modify the base slot.
+Future<void> _decodeRunner(
   TransferableTypedData transfer,
   String digest,
   String basePath,
   String name,
+  String destination,
   String codec,
   int size,
   int offset,
@@ -274,21 +257,18 @@ Future<Uint8List> _decodeRunner(
   if (sha256.convert(payload).toString() != digest) {
     throw const FormatException('Mismatched or corrupt patch');
   }
-  final old = await _code(Directory(basePath), name);
-  final blocks = codec == 'blocks';
-  final out = _Bounded(blocks ? blockStreamSize(size) : size);
-  ZLibDecoder(raw: true).startChunkedConversion(out)
-    ..add(payload)
-    ..close();
-  out.close();
-  final code = blocks ? decodeAotBlocks(old, out.bytes, size) : out.bytes;
-  if (!blocks && codec != 'full') {
-    for (var i = 0; i < size; i++) {
-      final j = i < offset ? i : i - (size - old.length);
-      if (j >= 0 && j < old.length && (i < offset || j >= offset)) {
-        out.bytes[i] ^= old[j];
-      }
+  final input = File(p.join(basePath, name)).openSync();
+  try {
+    if (input.lengthSync() <= 0 || input.lengthSync() > _limit) {
+      throw const FormatException('Unsupported AOT image size');
     }
+    final output = File(destination).openSync(mode: FileMode.write);
+    try {
+      writeRunnerImage(input, output, payload, codec, size, offset);
+    } finally {
+      output.closeSync();
+    }
+  } finally {
+    input.closeSync();
   }
-  return code;
 });

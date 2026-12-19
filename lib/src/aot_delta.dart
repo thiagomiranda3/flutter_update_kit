@@ -1,5 +1,6 @@
 // Prefer a full compressed image if code relocation makes an XOR delta larger.
 import 'dart:io';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 /// Encodes a signed payload candidate. Only the publisher chooses the codec.
@@ -177,4 +178,129 @@ Uint8List decodeAotBlocks(Uint8List base, Uint8List stream, int size) {
     }
   }
   return output;
+}
+
+// Inflate only into a bounded output window. Run on a worker isolate with
+// separate handles for a verified base image and a disposable local copy.
+class _RunnerOutput implements Sink<List<int>> {
+  static const _page = 64 * 1024;
+  final RandomAccessFile input, output;
+  final String codec;
+  final int size, offset, baseSize;
+  final Uint8List _buffer = Uint8List(256 * 1024);
+  final _pages = <int, Uint8List>{};
+  final ByteData _table;
+  int _header = 0, _written = 0, _used = 0;
+
+  _RunnerOutput(this.input, this.output, this.codec, this.size, this.offset)
+    : baseSize = input.lengthSync(),
+      _table = ByteData(codec == 'blocks' ? blockStreamSize(size) - size : 0);
+
+  void _xor(int source, int start, int count) {
+    if (source < 0 || source + count > baseSize) {
+      throw const FormatException('Invalid AOT source block');
+    }
+    while (count > 0) {
+      final address = source & ~(_page - 1);
+      var bytes = _pages[address];
+      if (bytes == null) {
+        bytes = _pages.length < 8
+            ? Uint8List(_page)
+            : _pages.remove(_pages.keys.first)!;
+        input.setPositionSync(address);
+        final length = (baseSize - address).clamp(0, _page);
+        var read = 0;
+        while (read < length) {
+          final n = input.readIntoSync(bytes, read, length);
+          if (n == 0) throw const FormatException('Truncated base image');
+          read += n;
+        }
+        _pages[address] = bytes;
+      }
+      final from = source - address;
+      final run = count.clamp(0, _page - from);
+      for (var i = 0; i < run; i++) {
+        _buffer[start + i] ^= bytes[from + i];
+      }
+      start += run;
+      source += run;
+      count -= run;
+    }
+  }
+
+  void _flush() {
+    if (_used == 0) return;
+    if (codec == 'blocks') {
+      for (int i = 0; i < _used; i += _block) {
+        final source = _table.getUint32(((_written + i) ~/ _block) * 4);
+        if (source != _literal) _xor(source, i, (_used - i).clamp(0, _block));
+      }
+    } else if (codec != 'full') {
+      // Bytes before the split retain their positions. Any gap at the
+      // split consists of literals, then the suffix aligns with the end.
+      final prefix = (min(offset, baseSize) - _written).clamp(0, _used);
+      if (prefix != 0) _xor(_written, 0, prefix);
+      final shift = size - baseSize;
+      final suffix = (offset + (shift > 0 ? shift : 0) - _written).clamp(
+        0,
+        _used,
+      );
+      if (suffix < _used) {
+        _xor(_written + suffix - shift, suffix, _used - suffix);
+      }
+    }
+    output.writeFromSync(_buffer, 0, _used);
+    _written += _used;
+    _used = 0;
+  }
+
+  @override
+  void add(List<int> data) {
+    if (data.length >
+        _table.lengthInBytes - _header + size - _written - _used) {
+      throw const FormatException('Oversized AOT output');
+    }
+    var pos = 0;
+    if (_header < _table.lengthInBytes) {
+      pos = data.length.clamp(0, _table.lengthInBytes - _header);
+      _table.buffer.asUint8List().setRange(_header, _header + pos, data);
+      _header += pos;
+    }
+    while (pos < data.length) {
+      final count = (data.length - pos).clamp(0, _buffer.length - _used);
+      _buffer.setRange(_used, _used + count, data, pos);
+      _used += count;
+      pos += count;
+      if (_used == _buffer.length) _flush();
+    }
+  }
+
+  @override
+  void close() {
+    if (_header != _table.lengthInBytes || _written + _used != size) {
+      throw const FormatException('Truncated AOT output');
+    }
+    _flush();
+  }
+}
+
+/// Reconstruct a runner in a private copy without holding two complete
+/// images in memory. The caller authenticates the inputs and final bundle.
+void writeRunnerImage(
+  RandomAccessFile input,
+  RandomAccessFile output,
+  Uint8List payload,
+  String codec,
+  int size,
+  int offset,
+) {
+  final target = _RunnerOutput(input, output, codec, size, offset);
+  final inflate = ZLibDecoder(raw: true).startChunkedConversion(target);
+  for (var pos = 0; pos < payload.length; pos += 65536) {
+    final end = (pos + 65536).clamp(0, payload.length);
+    inflate.add(Uint8List.sublistView(payload, pos, end));
+  }
+  inflate.close();
+  target.close();
+  output.flushSync();
 }

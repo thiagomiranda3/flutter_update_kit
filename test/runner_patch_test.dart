@@ -79,8 +79,10 @@ void main() {
             content,
           );
           await expectLater(stage(data, '1.0.2'), throwsFormatException);
+          final count = await root.list().length;
           data.last ^= 1;
           await expectLater(stage(data), throwsFormatException);
+          expect(await root.list().length, count);
           data.last ^= 1;
           data[0] ^= 1;
           await expectLater(stage(data), throwsFormatException);
