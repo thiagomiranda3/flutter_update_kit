@@ -86,6 +86,7 @@ class UpdatePanel extends StatefulWidget {
 class _UpdatePanelState extends State<UpdatePanel> {
   StreamSubscription<UpdateEvent>? _events;
   UpdateEvent? _last;
+  int _generation = 0;
   bool _busy = false;
 
   @override
@@ -95,9 +96,11 @@ class _UpdatePanelState extends State<UpdatePanel> {
   }
 
   void _listen() {
+    final generation = ++_generation;
+    _busy = false;
     _last = widget.updater.kit.lastEvent;
     _events = widget.updater.events.listen((event) {
-      if (mounted) setState(() => _last = event);
+      if (mounted && generation == _generation) setState(() => _last = event);
     });
   }
 
@@ -140,18 +143,19 @@ class _UpdatePanelState extends State<UpdatePanel> {
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
+    final generation = _generation;
     setState(() => _busy = true);
     try {
       await action();
     } on RequestAbortedException {
       // User cancellation and pause are already reflected by the event stream.
     } on Object {
-      if (mounted) {
+      if (mounted && generation == _generation) {
         ScaffoldMessenger.maybeOf(context)
             ?.showSnackBar(SnackBar(content: Text(_label('Update failed'))));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted && generation == _generation) setState(() => _busy = false);
     }
   }
 

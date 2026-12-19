@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Show determinate progress in the accessible update prompt. Add desktop
+  transfer details and a custom formatter to UpdatePanel. Keep late results
+  from a previous controller out of a replacement panel.
+
 * Preserve byte and speed counters on pause and completion. Count discarded
   ranges and compressed frames consumed before a full transfer.
 

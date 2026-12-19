@@ -171,6 +171,48 @@ void main() {
     },
   );
 
+  testWidgets(
+    'changing updater isolates busy state and late activation errors',
+    (tester) async {
+      Future<AutoUpdater> session() async {
+        final host = await _Host.create();
+        await host.stage('1.2.0');
+        return AutoUpdater(
+          host.kit,
+          prepareToQuit: () async => false,
+          quit: () async {},
+        );
+      }
+
+      final first = (await tester.runAsync(session))!;
+      final second = (await tester.runAsync(session))!;
+      final pending = Completer<void>();
+      final active = Completer<void>();
+      Widget panel(AutoUpdater updater, Completer<void> gate) => MaterialApp(
+        home: Scaffold(
+          body: UpdatePanel(updater: updater, activate: () => gate.future),
+        ),
+      );
+      final apply = find.widgetWithText(FilledButton, 'Apply update');
+      bool enabled() => tester.widget<FilledButton>(apply).onPressed != null;
+      await tester.pumpWidget(panel(first, pending));
+      await tester.tap(apply);
+      await tester.pump();
+      expect(enabled(), isFalse);
+      await tester.pumpWidget(panel(second, active));
+      expect(enabled(), isTrue);
+      await tester.tap(apply);
+      await tester.pump();
+      pending.completeError(StateError('stale'));
+      await tester.pumpAndSettle();
+      expect(enabled(), isFalse);
+      expect(find.text('Update failed'), findsNothing);
+      active.complete();
+      await tester.pumpAndSettle();
+      expect(enabled(), isTrue);
+    },
+  );
+
   testWidgets('pause and resume without failure feedback or asking to quit', (
     tester,
   ) async {
