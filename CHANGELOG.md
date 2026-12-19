@@ -1,5 +1,11 @@
 ## Unreleased
 
+* Add opt-in paginated GitHub release selection and cancellable server
+  backoff for busy feeds and downloads.
+* Add foreground scheduling, desktop installer progress and download
+  cancellation to the cross-platform prompt.
+* Verify the private runtime dependency graph and use it for the Wasm demo.
+
 * Add adaptive AOT transfer with relocated blocks, independent runner and
   feed signing keys, measured native fallback and signed delivery checks.
 * Retain the last good macOS image, expose loader status and allow rollback.

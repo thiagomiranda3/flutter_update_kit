@@ -53,6 +53,24 @@ class _ProgressDriver extends _Driver {
   void dispose() => unawaited(events.close());
 }
 
+class _Controlled extends _ProgressDriver implements DownloadControl {
+  final done = Completer<bool>();
+  @override
+  bool get canCancelDownload => starts == 1 && !done.isCompleted;
+  @override
+  bool cancelDownload() {
+    if (!canCancelDownload) return false;
+    done.complete(false);
+    return true;
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) {
+    starts++;
+    return done.future;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger =
@@ -253,6 +271,48 @@ void main() {
     expect(driver.starts, 1);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'a mandatory desktop download can stop without bypassing the prompt',
+    (tester) async {
+      final driver = _Controlled()..phase = 'idle';
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              updates: session,
+              labels: UpdatePromptLabels.ptBR,
+              child: const Text('Workspace'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.text('Atualizar'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Cancelar download'), findsOneWidget);
+      driver.emit('downloading', 4, 8);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.5,
+      );
+      await tester.tap(find.text('Cancelar download'));
+      await tester.pumpAndSettle();
+      expect(find.text('Cancelar download'), findsNothing);
+      expect(find.text('Mais tarde'), findsNothing);
+      expect(find.text('Atualizar'), findsOneWidget);
+      expect(driver.starts, 1);
+    },
+  );
 
   testWidgets('a concurrent refresh during save requires a new tap', (
     tester,

@@ -1,0 +1,97 @@
+// Desktop adapter for manual, cancellable installer downloads.
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+
+import '../flutter_update_kit.dart';
+import 'platform_contract.dart';
+
+/// Bridges a dedicated signed installer updater to PlatformUpdates.
+/// The session owns the updater, including disposal of its kit.
+class InstallerDriver extends PlatformDriver implements DownloadControl {
+  final AutoUpdater _updater;
+
+  /// Optional reference file for differential transfer.
+  final File? reuseFrom;
+  bool _downloading = false;
+  bool _cancelled = false;
+  PlatformOffer? _checked;
+
+  /// Takes an idle, manual-only updater. Provide a previous installer or
+  /// AppImage as [reuseFrom] to reuse matching blocks during download.
+  InstallerDriver(this._updater, {this.reuseFrom}) {
+    if (_updater.autoDownload || _updater.autoInstallOnAppQuit) {
+      throw ArgumentError(
+        'InstallerDriver requires manual download and install',
+      );
+    }
+  }
+
+  @override
+  Stream<StoreProgress> get progress => _updater.events
+      .where(
+        (event) =>
+            event.phase == Phase.downloading || event.phase == Phase.ready,
+      )
+      .map(
+        (event) => (
+          phase: event.phase == Phase.ready ? 'staged' : 'downloading',
+          bytes: event.received,
+          total: event.total,
+          error: 0,
+        ),
+      );
+
+  @override
+  bool get canCancelDownload => _downloading && !_cancelled;
+
+  @override
+  bool cancelDownload() {
+    if (!canCancelDownload) return false;
+    _cancelled = true;
+    _updater.cancel();
+    return true;
+  }
+
+  @override
+  Future<PlatformOffer?> check() async {
+    _checked = null;
+    final value = await _updater.checkForUpdates();
+    if (value == null) return null;
+    if (value.kind != UpdateKind.installer) {
+      throw StateError('Expected an installer feed');
+    }
+    final r = value.release;
+    return _checked = PlatformOffer(
+      r.version,
+      notes: r.notes,
+      mandatory: r.requiredAt(DateTime.now()),
+    );
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    if (!identical(_checked, offer) ||
+        _updater.available?.release.version != offer.version) {
+      throw StateError('Stale installer');
+    }
+    _downloading = true;
+    _cancelled = false;
+    try {
+      await _updater.downloadUpdate(reuseFrom: reuseFrom);
+    } on http.RequestAbortedException {
+      if (!_cancelled) rethrow;
+      return false;
+    } finally {
+      _downloading = false;
+    }
+    if (_cancelled) return false;
+    return _updater.quitAndInstall();
+  }
+
+  @override
+  void dispose() {
+    cancelDownload();
+    _updater.kit.dispose();
+  }
+}

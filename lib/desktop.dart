@@ -8,6 +8,8 @@ import 'dart:io';
 import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+export 'src/installer_driver.dart' show InstallerDriver;
+
 /// Owns the check timer and diagnostics for one updater.
 class FlutterUpdateKit {
   /// Use for explicit checks, downloads and installation after user consent.

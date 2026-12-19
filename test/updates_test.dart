@@ -6,11 +6,13 @@ import 'dart:io';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/desktop.dart';
 import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/eval.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/logic.dart';
 import 'package:flutter_update_kit/pack.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
 import 'package:flutter_update_kit/preflight.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -296,6 +298,49 @@ void main() {
       await stage(kit);
       expect(await kit.boot<String>((_) => throw FormatException()), isNull);
       expect(await boot(kit), isNull);
+    },
+  );
+
+  test(
+    'desktop transfer can be cancelled, retried and vetoed before handoff',
+    () async {
+      const target = 'windows-x64';
+      await publish('2.0.0', target: target, installer: 'test.exe');
+      var prepares = 0;
+      final kit = host(abi: 'B', target: target);
+      final updater = AutoUpdater(
+        kit,
+        autoDownload: false,
+        prepareToQuit: () async {
+          prepares++;
+          return false;
+        },
+        quit: () async => fail('Must not quit'),
+      );
+      final session = PlatformUpdates.withDriver(InstallerDriver(updater));
+      addTearDown(session.dispose);
+      final offer = (await session.check())!;
+      final events = <StoreProgress>[];
+      var stop = true;
+      session.progress.listen((event) {
+        events.add(event);
+        if (stop && event.phase == 'downloading') {
+          expect(session.cancelDownload(), isTrue);
+          expect(session.cancelDownload(), isFalse);
+        }
+      });
+      expect(await session.apply(expected: offer), isFalse);
+      expect(prepares, 0);
+      expect(await kit.pendingInstaller(), isNull);
+      expect(events.single.bytes, 3);
+      expect(events.single.total, 3);
+      expect(session.canCancelDownload, isFalse);
+      stop = false;
+      expect(await session.apply(expected: offer), isFalse);
+      expect(prepares, 1);
+      expect((await kit.pendingInstaller())?.version, '2.0.0');
+      expect(events.last.phase, 'staged');
+      expect(session.cancelDownload(), isFalse);
     },
   );
 

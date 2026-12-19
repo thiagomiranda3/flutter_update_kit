@@ -8,7 +8,12 @@ import 'src/native_driver.dart'
 import 'src/platform_contract.dart';
 
 export 'src/platform_contract.dart'
-    show DesktopFeed, PlatformDriver, PlatformOffer, StoreProgress;
+    show
+        DesktopFeed,
+        DownloadControl,
+        PlatformDriver,
+        PlatformOffer,
+        StoreProgress;
 
 /// One update session per application. Dispose it when its owning host exits.
 ///
@@ -38,8 +43,22 @@ class PlatformUpdates {
   /// Last verified offer, cleared on refresh or accepted handoff.
   PlatformOffer? get available => _offer;
 
-  /// Native Play progress, including ready, cancelled and failed states.
+  /// Native Play progress or assembled bytes for desktop installer downloads.
   Stream<StoreProgress> get progress => _driver.progress;
+
+  /// True while a cancellable adapter is downloading an approved update.
+  bool get canCancelDownload {
+    final driver = _driver;
+    return !_disposed &&
+        _applying != null &&
+        driver is DownloadControl &&
+        (driver as DownloadControl).canCancelDownload;
+  }
+
+  /// Stop the current desktop transfer. A cancelled apply resolves to false.
+  /// Store-managed installs stay under the control of the operating system.
+  bool cancelDownload() =>
+      canCancelDownload && (_driver as DownloadControl).cancelDownload();
 
   /// Coalesces concurrent checks and discards stale results on disposal.
   Future<PlatformOffer?> check() {

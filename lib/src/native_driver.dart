@@ -5,6 +5,7 @@ import 'dart:io';
 import '../flutter_update_kit.dart';
 import '../macos.dart';
 import '../preflight.dart';
+import 'installer_driver.dart';
 import 'platform_contract.dart';
 import 'store_driver.dart';
 
@@ -38,15 +39,9 @@ PlatformDriver createDriver(
         throw ArgumentError('Expected a Windows Authenticode thumbprint');
       }
     }
-    return _Desktop(version, desktop);
-  }
-  throw UnsupportedError('Configure a matching signed feed for $platform');
-}
-
-class _Desktop extends PlatformDriver {
-  final AutoUpdater updater;
-  _Desktop(String version, DesktopFeed config)
-    : updater = AutoUpdater(
+    final config = desktop;
+    return InstallerDriver(
+      AutoUpdater(
         UpdateKit(
           app: config.app,
           channel: config.channel,
@@ -70,34 +65,10 @@ class _Desktop extends PlatformDriver {
         prepareToQuit: config.prepareToQuit,
         quit: config.quit,
         autoDownload: false,
-      );
-
-  @override
-  Future<PlatformOffer?> check() async {
-    final value = await updater.checkForUpdates();
-    if (value == null) return null;
-    if (value.kind != UpdateKind.installer) {
-      throw StateError('Expected an installer feed');
-    }
-    final r = value.release;
-    return PlatformOffer(
-      r.version,
-      notes: r.notes,
-      mandatory: r.requiredAt(DateTime.now()),
+      ),
     );
   }
-
-  @override
-  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
-    if (updater.available?.release.version != offer.version) {
-      throw StateError('Stale installer');
-    }
-    await updater.downloadUpdate();
-    return updater.quitAndInstall();
-  }
-
-  @override
-  void dispose() => updater.kit.dispose();
+  throw UnsupportedError('Configure a matching signed feed for $platform');
 }
 
 class _Sparkle extends PlatformDriver {

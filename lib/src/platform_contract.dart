@@ -44,8 +44,17 @@ class PlatformOffer {
   });
 }
 
-/// Progress from the Google Play download listener.
+/// Progress from Play or a signed desktop installer download.
 typedef StoreProgress = ({String phase, int bytes, int total, int error});
+
+/// Optional capability for stopping an application-owned transfer.
+abstract interface class DownloadControl {
+  /// True only while the adapter can prevent installer handoff.
+  bool get canCancelDownload;
+
+  /// Requests cancellation and returns false if handoff has already begun.
+  bool cancelDownload();
+}
 
 /// Host implementations must revalidate offers before crossing an install boundary.
 abstract class PlatformDriver {

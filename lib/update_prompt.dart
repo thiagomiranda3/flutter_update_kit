@@ -24,6 +24,9 @@ class UpdatePromptLabels {
   /// Labels for deferral, consent, restart and recovering a failed check.
   final String later, update, restart, retry;
 
+  /// Action to stop an application-owned desktop download.
+  final String cancel;
+
   /// Constructs a set of prompt strings. English labels are the default.
   const UpdatePromptLabels({
     this.title,
@@ -33,6 +36,7 @@ class UpdatePromptLabels {
     this.update = 'Update',
     this.restart = 'Restart',
     this.retry = 'Check again',
+    this.cancel = 'Cancel download',
   });
 
   /// Brazilian Portuguese labels.
@@ -44,6 +48,7 @@ class UpdatePromptLabels {
     update: 'Atualizar',
     restart: 'Reiniciar',
     retry: 'Verificar novamente',
+    cancel: 'Cancelar download',
   );
   static String _portugueseTitle(String version) => 'Atualização $version';
 }
@@ -156,9 +161,15 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         final value = event.total <= 0
             ? null
             : (event.bytes / event.total).clamp(0.0, 1.0);
-        if (_fraction != value && _offer?.phase == 'downloading') {
+        if (_fraction != value &&
+            (_offer?.phase == 'downloading' ||
+                widget.updates.canCancelDownload)) {
           setState(() => _fraction = value);
         }
+        return;
+      }
+      if (event.phase == 'staged') {
+        setState(() => _fraction = null);
         return;
       }
       if (event.phase == 'installed' ||
@@ -241,10 +252,12 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         _refresh = true;
         return;
       }
-      final accepted = await widget.updates.apply(
+      final applying = widget.updates.apply(
         expected: offer,
         immediate: _required(offer) && offer.immediate,
       );
+      if (widget.updates.canCancelDownload) setState(() => _fraction = null);
+      final accepted = await applying;
       if (!mounted || generation != _generation) return;
       if (accepted) {
         if (_required(offer)) {
@@ -277,8 +290,11 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     final offer = _offer;
     final required = offer != null && _required(offer);
     final visible = offer != null && (required || _dismissed != offer.version);
+    final cancellable = widget.updates.canCancelDownload;
     final pending =
-        offer?.phase == 'downloading' || offer?.phase == 'installing';
+        cancellable ||
+        offer?.phase == 'downloading' ||
+        offer?.phase == 'installing';
     return PopScope(
       canPop: !required,
       child: Stack(
@@ -306,7 +322,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                           Text(labels.inProgress),
                           LinearProgressIndicator(
                             semanticsLabel: labels.inProgress,
-                            value: offer.phase == 'downloading'
+                            value: cancellable || offer.phase == 'downloading'
                                 ? _fraction
                                 : null,
                           ),
@@ -316,7 +332,16 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                         offer.notes.isEmpty ? labels.available : offer.notes,
                       ),
                 actions: [
-                  if (!required)
+                  if (cancellable)
+                    TextButton(
+                      onPressed: () {
+                        if (widget.updates.cancelDownload()) {
+                          setState(() => _fraction = null);
+                        }
+                      },
+                      child: Text(labels.cancel),
+                    )
+                  else if (!required)
                     TextButton(
                       onPressed: _busy
                           ? null

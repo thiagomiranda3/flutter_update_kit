@@ -37,6 +37,39 @@ counts and an indeterminate indicator otherwise. A failed refresh offers
 a new check, including when updating is required. The user still chooses
 whether to restart after the download completes.
 
+## Desktop progress and cancellation
+
+For Windows and Linux, the prompt shows assembled installer bytes and lets
+the user cancel while the transfer is active. This also works when the
+offer is mandatory. Cancelling leaves that offer visible and prevents
+handoff. Once shutdown preparation starts, cancellation is unavailable.
+A host with custom UI can check `updates.canCancelDownload`, call
+`updates.cancelDownload()` and observe a false result from the pending
+`apply`. Listen to `updates.progress` for `downloading` and `staged`.
+Staging confirms the download. The application can still veto shutdown.
+
+For an authenticated feed, mirrors or differential transfer, create an
+`UpdateKit` for installers and dedicate it to one session. Supply your own
+free space and trust callbacks for this custom configuration.
+
+```dart
+final updates = PlatformUpdates.withDriver(
+  InstallerDriver(
+    AutoUpdater(
+      kit,
+      autoDownload: false,
+      prepareToQuit: saveWork,
+      quit: quitApp,
+    ),
+    reuseFrom: previousInstaller,
+  ),
+);
+```
+
+Import `desktop.dart`, `flutter_update_kit.dart` and `platform_updates.dart`
+from this package on desktop. Keep automatic installation on quit disabled
+for this adapter. The session owns and disposes the kit.
+
 ## Android
 
 The plugin uses the Kotlin Android library template for Flutter 3.50,
