@@ -7,7 +7,23 @@ import 'package:flutter_update_kit/supervisor.dart';
 Future<void> main() async {
   final profile = Platform.environment['UPDATE_PROFILE'];
   final data = profile == null ? null : File('$profile/data');
-  if (Platform.environment['GETMAN_TRIAL'] == 'both') exit(22);
+  final scenario = Platform.environment['GETMAN_TRIAL'];
+  if (scenario == 'both') exit(22);
+  if (scenario == 'upgradeAgain') {
+    if (await data!.readAsString() != 'saved-v2') exit(24);
+    await data.writeAsString('migrated-v3', flush: true);
+    await reportHealthy();
+    return;
+  }
+  if (scenario == 'failedAfterConfirm') {
+    final restored = Platform.resolvedExecutable.contains('candidate-slot');
+    if (await data!.readAsString() != (restored ? 'saved-v2' : 'migrated-v3')) {
+      exit(25);
+    }
+    await reportHealthy();
+    if (!restored) exit(26);
+    return;
+  }
   if (Platform.resolvedExecutable.contains('candidate-slot')) {
     if (data != null) await data.writeAsString('migrated', flush: true);
     if (Platform.environment['GETMAN_TRIAL'] == 'crash') exit(17);

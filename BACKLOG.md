@@ -110,6 +110,9 @@ The Getman reference app lives on its dev branch.
   snapshot. Both start the verified base, retain the original data and
   allow a later retry. Six malformed journals stop before process launch.
   The probe also runs a hung child and errors before and after readiness.
+  Its three-version rotation writes a new edit in v2, migrates v3, then
+  crashes the confirmed v3 and checks that v2 gets its own saved data back.
+  The original profile and v3 snapshot are retained separately.
   Test real power loss and distribution signatures separately.
 - A private runtime build resolves independently and drives the example's
   Wasm build. The publisher probe exercises two temporary keys, failed

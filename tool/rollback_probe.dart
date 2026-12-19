@@ -51,6 +51,63 @@ Future<void> main(List<String> args) async {
   }
 
   if (!first.contains('base-slot')) return;
+  // Rotate back to the first physical slot for the third signed build.
+  // The middle build must recover its own data after a confirmed crash.
+  final chain = Directory('$storage/chain');
+  final profiles = MigrationProfiles(chain);
+  await profiles.original.create(recursive: true);
+  final original = await File('${profiles.original.path}/data')
+      .writeAsString('original');
+  final journal = File('${chain.path}/state.json');
+  final manager = BundleSupervisor(
+    app: 'probe',
+    entry: entry,
+    journal: journal,
+    key: await key.extractPublicKey(),
+    profiles: profiles,
+  );
+  Future<File> selected() async {
+    final state = jsonDecode(await journal.readAsString());
+    return File('${chain.path}/${state['profile']}/data');
+  }
+
+  final middle = await manager.run(
+    base,
+    candidate,
+    environment: {'GETMAN_TRIAL': 'healthy'},
+  );
+  if (middle.rolledBack) throw StateError('First migration failed');
+  final saved = await selected();
+  if (await saved.readAsString() != 'migrated') {
+    throw StateError('Missing first migration');
+  }
+  await saved.writeAsString('saved-v2', flush: true);
+  final third = await seal(first, '1.0.2');
+  final newest = await manager.run(
+    candidate,
+    third,
+    environment: {'GETMAN_TRIAL': 'upgradeAgain'},
+  );
+  final latest = await selected();
+  if (newest.rolledBack || await latest.readAsString() != 'migrated-v3') {
+    throw StateError('Second migration failed');
+  }
+  final restored = await manager.run(
+    candidate,
+    third,
+    environment: {'GETMAN_TRIAL': 'failedAfterConfirm'},
+  );
+  if (!restored.rolledBack ||
+      restored.version != candidate.version ||
+      (await selected()).path != saved.path ||
+      await saved.readAsString() != 'saved-v2' ||
+      await original.readAsString() != 'original' ||
+      await latest.readAsString() != 'migrated-v3') {
+    throw StateError('Recovery selected the wrong profile after two upgrades');
+  }
+  stdout.writeln(
+    'Restored the second version and its saved work after a third-version crash',
+  );
   final damaged = File('$storage/unusable.json');
   final guarded = BundleSupervisor(
     app: 'probe',
