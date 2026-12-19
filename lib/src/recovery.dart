@@ -1,0 +1,86 @@
+// Public recovery operations mutate one journal under the ordinary kit lock.
+// Cached descriptors are authenticated again and never authorize execution.
+part of 'core.dart';
+
+/// Snapshot of local module and installer choices, excluding native AOT slots.
+/// These are signed descriptors. Boot and installation still revalidate the
+/// bytes and current policy. [floor] is the highest confirmed module version.
+typedef RecoveryStatus = ({
+  String floor,
+  Release? pending,
+  Release? trial,
+  Release? active,
+  Release? previous,
+  Release? installer,
+});
+
+/// Explicit offline recovery for data overlays, Dart modules and installers.
+extension UpdateRecovery on UpdateKit {
+  /// Reads signed local selections. Does not consume a trial or access the network.
+  Future<RecoveryStatus> recoveryStatus() => _run(() async {
+    final state = await _read();
+    Future<Release?> read(String name) async {
+      final id = state[name];
+      return id == null ? null : await _cached(id);
+    }
+
+    return (
+      floor: state['floor'] ?? current,
+      pending: await read('pending'),
+      trial: await read('trial'),
+      active: await read('active'),
+      previous: await read('previous'),
+      installer: await read('installer'),
+    );
+  });
+
+  Future<String> _selection(
+    Map<String, String> state,
+    String slot,
+    Release expected,
+  ) async {
+    final id = state[slot];
+    if (id == null || state.containsKey('trial') || _trial != null) {
+      throw StateError('Missing selection or trial in progress');
+    }
+    final release = await _cached(id);
+    if (_id(expected) != id ||
+        expected.sequence != release.sequence ||
+        expected.channel != channel ||
+        expected.target != target ||
+        expected.app != app) {
+      throw StateError('Selection changed after approval');
+    }
+    return id;
+  }
+
+  /// Discards the exact staged module or installer, without modifying the
+  /// active module. A later check may still offer it. This cannot cancel a
+  /// handoff already accepted by the OS. Use [UpdateKit.reject] for trials.
+  Future<void> discardStaged(Release expected) => _run(() async {
+    final state = await _read();
+    final slot = state.containsKey('pending') ? 'pending' : 'installer';
+    await _selection(state, slot, expected);
+    state.remove(slot);
+    await _write(state);
+    _emit(Phase.rollback, version: expected.version);
+  });
+
+  /// Withdraws an already confirmed module for the next boot. Requires the
+  /// snapshot's active release. The version floor remains intact to prevent
+  /// replay. Boot verifies the preceding module or uses the bundled host.
+  /// The application owns live state and data migration.
+  Future<void> rollbackModule(Release expected) => _run(() async {
+    final state = await _read();
+    if (state.containsKey('pending') || state.containsKey('installer')) {
+      throw StateError('Discard the staged update first');
+    }
+    final id = await _selection(state, 'active', expected);
+    state.remove('active');
+    state['rejected'] = id;
+    final previous = state.remove('previous');
+    if (previous != null) state['active'] = previous;
+    await _write(state);
+    _emit(Phase.rollback, version: expected.version);
+  });
+}

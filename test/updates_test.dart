@@ -121,6 +121,93 @@ void main() {
     expect(await boot(host()), '1.2.0');
   });
 
+  test('offline rollback preserves the floor and requires an exact active selection', () async {
+    await publish('1.1.0');
+    await stage(kit);
+    expect(await boot(kit), '1.1.0');
+    final trial = (await kit.recoveryStatus()).trial!;
+    await expectLater(kit.rollbackModule(trial), throwsStateError);
+    await kit.confirm();
+    final first = (await kit.recoveryStatus()).active!;
+    await publish('1.2.0');
+    await stage(kit);
+    final pending = (await kit.recoveryStatus()).pending!;
+    await expectLater(kit.rollbackModule(first), throwsStateError);
+    await expectLater(kit.discardStaged(first), throwsStateError);
+    await kit.discardStaged(pending);
+    expect(await boot(kit), '1.1.0');
+    await stage(kit);
+    expect(await boot(kit), '1.2.0');
+    await kit.confirm();
+    await expectLater(kit.rollbackModule(first), throwsStateError);
+    final snapshot = await kit.recoveryStatus();
+    expect(snapshot.previous!.version, '1.1.0');
+    final requests = hits.length;
+    await kit.rollbackModule(snapshot.active!);
+    final restored = host();
+    expect(await boot(restored), '1.1.0');
+    expect((await restored.recoveryStatus()).floor, '1.2.0');
+    expect(hits.length, requests);
+    expect(await restored.check(), isNull);
+    await restored.rollbackModule(first);
+    expect(await boot(host()), isNull);
+    await publish('1.3.0');
+    expect((await restored.check())!.release.version, '1.3.0');
+  });
+
+  test('withdrawn or modified trials cannot be confirmed', () async {
+    await publish('1.2.0');
+    await stage(kit);
+    await boot(kit);
+    final module = (await kit.recoveryStatus()).trial!.module!;
+    final withdrawn = Release(
+      app: 'demo',
+      target: 'macos-arm64',
+      channel: 'stable',
+      abi: 'A',
+      version: '1.2.0',
+      module: module,
+      sequence: 4,
+      revoked: {'1.2.0'},
+    );
+    server['update.json'] = utf8.encode(await withdrawn.sign(key));
+    expect(await kit.check(), isNull);
+    await expectLater(kit.confirm(), throwsFormatException);
+    await kit.reject();
+    expect(await boot(host()), isNull);
+  });
+
+  test(
+    'a damaged trial stays unconfirmed even after a successful boot',
+    () async {
+      await publish('1.2.0');
+      await stage(kit);
+      expect(await boot(kit), '1.2.0');
+      final file = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .singleWhere(
+            (item) =>
+                item.parent.path != dir.path && item.path.endsWith('.evc'),
+          );
+      await file.writeAsString('1.2.1');
+      await expectLater(kit.confirm(), throwsFormatException);
+      await kit.reject();
+      expect((await kit.recoveryStatus()).active, isNull);
+      expect(await boot(host()), isNull);
+    },
+  );
+
+  test('discard a staged installer without launching it', () async {
+    final installer = host(abi: 'native', target: 'windows-x64');
+    await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');
+    await stage(installer);
+    final release = (await installer.recoveryStatus()).installer!;
+    await installer.discardStaged(release);
+    expect(await installer.pendingInstaller(), isNull);
+    await expectLater(installer.discardStaged(release), throwsStateError);
+  });
+
   test(
     'previous confirmed release survives corruption, then host fallback',
     () async {

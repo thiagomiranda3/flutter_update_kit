@@ -19,6 +19,7 @@ import 'package:pub_semver/pub_semver.dart';
 part 'manifest.dart';
 part 'aot_feed.dart';
 part 'updates.dart';
+part 'recovery.dart';
 part 'install.dart';
 part 'transfer.dart';
 part 'lifecycle.dart';

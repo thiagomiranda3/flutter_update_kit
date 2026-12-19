@@ -9,7 +9,9 @@ Check for Flutter updates with one API. Let users review a release, save
 their work and approve installation or reload. Keep your own desktop feed
 and signing keys. Mobile apps use the official stores for code delivery.
 
-**0.3.0-dev.1 is a preview.** See [migration](MIGRATION.md),
+**0.3.0-dev.1 is a preview.** The main branch also contains
+[unreleased changes](CHANGELOG.md), including adaptive AOT transfer,
+offline recovery controls and localized prompts. See [migration](MIGRATION.md),
 [platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart)
 and [release readiness](BACKLOG.md).
 
@@ -259,6 +261,29 @@ python3 tool/pack_macos.py SDK_BIN KEY OLD.app NEW.app NEW_DIRECTORY https://hos
 * To run the demo in a fresh copy of example, use
   `fvm flutter create --platforms=macos,linux,windows .` and
   `fvm flutter run -d macos` with the path dependency pointing to the kit.
+
+## Offline recovery controls on main
+
+Use a signed snapshot when displaying a recovery choice. For a staged
+module or installer, call `discardStaged` before installer handoff. To
+reject a running trial use `reject()`. For a confirmed module or data
+overlay, first save user work and ask for explicit approval.
+
+```dart
+final snapshot = await kit.recoveryStatus();
+final active = snapshot.active;
+if (active != null && await approveRollback(active.version)) {
+  await kit.rollbackModule(active);
+  await offerRestart();
+}
+```
+
+Discard pending updates first. A changed selection fails the operation.
+The next boot rechecks the previous module against the stored policy,
+or falls back to the bundled application. The highest confirmed version
+remains the floor for new downloads. The kit does not revert user data or
+mutate an already mounted widget tree. For the separate native AOT journal
+see [macOS code recovery](AOT.md#recovering-a-macos-code-revision).
 
 ## Whole application recovery
 

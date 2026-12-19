@@ -800,7 +800,12 @@ class UpdateKit {
           'Invalid cached module',
         );
         final file = _file('$id${p.extension(asset.name)}');
-        _require(await file.length() == asset.size, 'Invalid module length');
+        _require(
+          await FileSystemEntity.type(file.path, followLinks: false) ==
+                  FileSystemEntityType.file &&
+              await file.length() == asset.size,
+          'Invalid module length',
+        );
         final bytes = await file.readAsBytes();
         _require(
           sha256.convert(bytes).toString() == asset.digest,
@@ -839,7 +844,14 @@ class UpdateKit {
     }
     final release = accept ? await _cached(id) : null;
     if (release != null) {
-      _require(release.module != null && _compatible(release), 'Changed trial');
+      final asset = release.module;
+      _require(
+        asset != null &&
+            _compatible(release) &&
+            await _permitted(release, activating: true) &&
+            await _valid(_file('$id${p.extension(asset.name)}'), asset),
+        'Trial changed or was withdrawn before confirmation',
+      );
       if (state.containsKey('active')) state['previous'] = state['active']!;
       state['active'] = id;
       state['floor'] = release.version;
