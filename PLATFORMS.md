@@ -160,6 +160,17 @@ Only temporary transport failures use mirrors. An invalid signature stops
 the check. The live example accepts `PREVIOUS_INSTALLER` and
 `UPDATE_CACHE_BYTES` as additional Dart defines.
 
+For automatic setup file reuse set `reusePreviousInstaller: true` on
+`DesktopFeed` or `GitHubDesktopFeed`. The example uses
+`--dart-define=REUSE_PREVIOUS_INSTALLER=true`. Enable it in both versions
+and keep the same private storage directory. Each staged release adds a
+128-byte reference to the existing installer. This makes no second copy.
+The kit checks the previous signature, app, channel, target and running
+version before considering any blocks. Discarding that installer or
+retiring its signing key prevents reuse. An explicit `previousInstaller`
+overrides lookup. The final download still requires verification and
+the complete amount of staging space.
+
 ### GitHub Releases and authenticated feeds
 
 Use `GitHubDesktopFeed` with `PlatformUpdates` to select a release by tag on

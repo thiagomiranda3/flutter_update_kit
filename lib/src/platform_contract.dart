@@ -168,6 +168,10 @@ class DesktopFeed {
   /// Only matching blocks contribute to a signed transfer.
   final String? previousInstaller;
 
+  /// Locate a setup file staged for the running version by an earlier host
+  /// with this option enabled. [previousInstaller] takes precedence.
+  final bool reusePreviousInstaller;
+
   /// Optional trusted, absolute local Zstandard executable for signed frames.
   final String? zstdPath;
 
@@ -228,6 +232,7 @@ class DesktopFeed {
     required this.quit,
     this.channel = 'stable',
     this.previousInstaller,
+    this.reusePreviousInstaller = false,
     this.zstdPath,
     this.retries = 2,
     this.parallelism = 3,
@@ -266,6 +271,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     super.channel,
     super.accessToken,
     super.previousInstaller,
+    super.reusePreviousInstaller,
     super.zstdPath,
     super.retries,
     super.parallelism,

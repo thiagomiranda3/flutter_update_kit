@@ -1,4 +1,4 @@
-// Exercise a real restart with distinct installation roots and no host paths.
+// Exercise successive clients with distinct installation roots and no host paths.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,6 +7,9 @@ import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/src/native_driver.dart'
+    show createInstallerDriver;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -91,14 +94,38 @@ void main() {
         return kit;
       }
 
-      final first = open();
-      try {
-        await first.download((await first.check())!);
-        if (variant == 'discard') {
-          await first.discardStaged((await first.pendingInstaller())!);
+      if (variant == 'blocks') {
+        final config = DesktopFeed(
+          app: 'app',
+          target: 'windows-x64',
+          publicKey: pub,
+          directory: dir.path,
+          url: Uri.https('update.invalid', '/feed'),
+          reusePreviousInstaller: true,
+          prepareToQuit: () async => false,
+          quit: () async => fail('Unexpected quit'),
+        );
+        final host = http.runWithClient(
+          () => PlatformUpdates.withDriver(
+            createInstallerDriver(current, config),
+          ),
+          () => transport,
+        );
+        try {
+          expect(await host.apply(expected: (await host.check())!), isFalse);
+        } finally {
+          host.dispose();
         }
-      } finally {
-        first.dispose();
+      } else {
+        final first = open();
+        try {
+          await first.download((await first.check())!);
+          if (variant == 'discard') {
+            await first.discardStaged((await first.pendingInstaller())!);
+          }
+        } finally {
+          first.dispose();
+        }
       }
       expect(ranges, [null]);
       ranges.clear();

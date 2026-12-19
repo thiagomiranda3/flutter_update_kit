@@ -81,6 +81,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         parallelism: config.parallelism,
         timeout: config.timeout,
         cacheBytes: config.cacheBytes,
+        reusePreviousInstaller: config.reusePreviousInstaller,
         zstdPath: config.zstdPath,
         mirrors: config.mirrors,
         presign: config.presign,

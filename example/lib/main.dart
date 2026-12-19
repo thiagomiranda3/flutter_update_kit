@@ -82,6 +82,9 @@ class _ConsoleState extends State<Console> {
                     directory: const String.fromEnvironment('STORAGE'),
                     target: const String.fromEnvironment('TARGET'),
                     previousInstaller: previous.isEmpty ? null : previous,
+                    reusePreviousInstaller: const bool.fromEnvironment(
+                      'REUSE_PREVIOUS_INSTALLER',
+                    ),
                     cacheBytes: const int.fromEnvironment('UPDATE_CACHE_BYTES'),
                     prepareToQuit: () async => true,
                     quit: () async {
