@@ -65,3 +65,171 @@ class ContentChunk {
     }
   }
 }
+
+extension _ChunkTransfer on UpdateKit {
+  Directory get _cache => Directory(
+    p.join(
+      _root.parent.path,
+      'chunks-${sha256.convert(utf8.encode(jsonEncode([app, target])))}',
+    ),
+  );
+
+  Future<Map<String, File>> _entries() async {
+    if (cacheBytes == 0) return {};
+    final dir = _cache;
+    if (!await dir.exists()) return {};
+    return {
+      await for (final node in dir.list(followLinks: false))
+        if (node is File && _digest.hasMatch(p.basename(node.path)))
+          p.basename(node.path): node,
+    };
+  }
+
+  Future<void> _remember(Artifact asset, File file) async {
+    final dir = await _cache.create(recursive: true);
+    final files = await _entries();
+    final lengths = <String, int>{};
+    final dates = <String, DateTime>{};
+    var used = 0;
+    for (final e in files.entries) {
+      final stat = await e.value.stat();
+      used += stat.size;
+      lengths[e.key] = stat.size;
+      dates[e.key] = stat.modified;
+    }
+    final order = files.keys.toList()
+      ..sort((a, b) => dates[a]!.compareTo(dates[b]!));
+    while (used > cacheBytes && order.isNotEmpty) {
+      final oldest = order.removeAt(0);
+      await files.remove(oldest)!.delete();
+      used -= lengths.remove(oldest)!;
+    }
+    final input = await file.open();
+    try {
+      int position = 0;
+      for (final c in asset.chunks) {
+        if (_cancelled) return;
+        final start = position;
+        position += c.size;
+        if (c.size > cacheBytes) continue;
+        final existing = files[c.digest];
+        if (existing != null) {
+          if (lengths[c.digest] == c.size &&
+              await _hashFile(existing.path, c.digest)) {
+            order.remove(c.digest);
+            order.add(c.digest);
+            await existing.setLastModified(DateTime.now());
+            continue;
+          }
+          used -= lengths[c.digest]!;
+          order.remove(c.digest);
+          await existing.delete();
+        }
+        while (used + c.size > cacheBytes && order.isNotEmpty) {
+          final oldest = order.removeAt(0);
+          await files.remove(oldest)!.delete();
+          used -= lengths.remove(oldest)!;
+        }
+        await input.setPosition(start);
+        final bytes = await input.read(c.size);
+        final temp = File(p.join(dir.path, '.${c.digest}.tmp'));
+        await temp.writeAsBytes(bytes, flush: true);
+        files[c.digest] = await temp.rename(p.join(dir.path, c.digest));
+        lengths[c.digest] = c.size;
+        used += c.size;
+        order.add(c.digest);
+      }
+    } finally {
+      await input.close();
+    }
+  }
+
+  Future<void> _rebuildChunks(
+    Artifact asset,
+    Uri url,
+    File? seed,
+    Future<void> Function(List<int>, {bool local}) append,
+  ) async {
+    final positions = <String, int>{};
+    if (seed != null &&
+        await seed.exists() &&
+        await seed.length() <= _installerLimit) {
+      try {
+        var position = 0;
+        for (final c in await ContentChunk.scan(seed)) {
+          positions[c.digest] = position;
+          position += c.size;
+        }
+      } on FileSystemException {
+        positions.clear();
+      }
+    }
+    var cached = <String, File>{};
+    try {
+      cached = await _entries();
+    } on FileSystemException {
+      /* unreachable cache */
+    }
+    int cost = 0;
+    final offsets = <int>[];
+    var cursor = 0;
+    for (final c in asset.chunks) {
+      offsets.add(cursor);
+      cursor += c.size;
+      if (!positions.containsKey(c.digest) && !cached.containsKey(c.digest)) {
+        cost += c.size + 16384;
+      }
+    }
+    if (cost >= asset.size) return;
+    Future<({Uint8List bytes, bool local})> load(int i) async {
+      if (_cancelled) throw http.RequestAbortedException(url);
+      final c = asset.chunks[i];
+      final offset = positions[c.digest];
+      final cache = cached[c.digest];
+      if (offset != null || cache != null) {
+        try {
+          final input = await (offset != null ? seed! : cache!).open();
+          try {
+            await input.setPosition(offset ?? 0);
+            final data = await input.read(c.size);
+            if (data.length == c.size &&
+                sha256.convert(data).toString() == c.digest) {
+              return (bytes: data, local: true);
+            }
+          } finally {
+            await input.close();
+          }
+        } on FileSystemException {
+          /* Re-fetch missing data. */
+        }
+      }
+      final builder = BytesBuilder(copy: false);
+      await _fetch(
+        url,
+        c.size,
+        builder.add,
+        offset: offsets[i],
+        size: asset.size,
+      );
+      final data = builder.takeBytes();
+      if (sha256.convert(data).toString() != c.digest) {
+        throw const _RangeUnavailable();
+      }
+      return (bytes: data, local: false);
+    }
+
+    for (int start = 0; start < asset.chunks.length; start += parallelism) {
+      final group = await Future.wait([
+        for (
+          int i = start;
+          i < min(start + parallelism, asset.chunks.length);
+          i++
+        )
+          load(i),
+      ]);
+      for (final piece in group) {
+        await append(piece.bytes, local: piece.local);
+      }
+    }
+  }
+}

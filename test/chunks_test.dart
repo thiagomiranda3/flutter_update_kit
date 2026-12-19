@@ -1,9 +1,13 @@
 // A shifted file must converge again at content-dependent boundaries.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
@@ -50,5 +54,94 @@ void main() {
       ),
       throwsFormatException,
     );
+  });
+  test('range cost, parallel download, corrupt cache repair and eviction across versions', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    final public = base64Encode((await key.extractPublicKey()).bytes);
+    const size = ContentChunk.minimum;
+    int inFlight = 0, peak = 0;
+    final ranges = <String?>[];
+    late Uint8List data;
+    late String wire;
+    final client = MockClient((r) async {
+      if (r.url.path.endsWith('json')) return http.Response(wire, 200);
+      final range = r.headers['range'];
+      ranges.add(range);
+      if (range == null) return http.Response.bytes(data, 200);
+      final start = int.parse(range.substring(6).split('-').first);
+      peak = max(peak, ++inFlight);
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+      inFlight--;
+      return http.Response.bytes(
+        Uint8List.sublistView(data, start, start + size),
+        206,
+        headers: {
+          'Content-Range': 'bytes $start-${start + size - 1}/${data.length}',
+        },
+      );
+    });
+    final host = UpdateKit(
+      app: 'demo',
+      channel: 'stable',
+      target: 'linux-x64',
+      current: '1.0.0',
+      abi: 'v1',
+      storage: dir,
+      publicKey: public,
+      client: client,
+      feed: Uri.https('example.org', '/feed.json'),
+      cacheBytes: 4 * size,
+      parallelism: 2,
+    );
+    addTearDown(host.dispose);
+    Future<void> stage(String version, List<int> values) async {
+      ranges.clear();
+      data = Uint8List(values.length * size);
+      final chunks = <ContentChunk>[];
+      for (int i = 0; i < values.length; i++) {
+        data.fillRange(i * size, (i + 1) * size, values[i]);
+        chunks.add(
+          ContentChunk(
+            size,
+            sha256
+                .convert(Uint8List.sublistView(data, i * size, (i + 1) * size))
+                .toString(),
+          ),
+        );
+      }
+      final asset = Artifact(
+        'app.AppImage',
+        data.length,
+        sha256.convert(data).toString(),
+        chunks: chunks,
+      );
+      wire = await Release(
+        app: 'demo',
+        channel: 'stable',
+        target: 'linux-x64',
+        version: version,
+        installer: asset,
+      ).sign(key);
+      await host.download((await host.check())!);
+      expect((await host.pendingInstaller())!.version, version);
+    }
+
+    await stage('1.1.0', [1, 2, 3, 4]);
+    expect(ranges, [null]);
+    await stage('1.4.0', [5, 6, 3, 4]);
+    expect(peak, 2);
+    expect(ranges.toSet(), {'bytes=0-262143', 'bytes=262144-524287'});
+    final cache = dir.listSync().whereType<Directory>().firstWhere(
+      (d) => d.path.contains('chunks-'),
+    );
+    final files = cache.listSync().whereType<File>();
+    expect(files.length, 4);
+    await files.first.writeAsBytes([0]);
+    await stage('1.5.0', [6, 4, 5, 3]);
+    expect(ranges.length, 1);
+    await stage('1.6.0', [4, 6, 3, 5]);
+    expect(ranges, isEmpty);
   });
 }

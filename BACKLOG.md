@@ -17,12 +17,12 @@ The Getman reference app lives on its dev branch.
 ## 0.4 — Differential transfer
 
 - [x] Content-defined FastCDC boundaries for insertions and moved blocks.
-- [ ] Choose delta or full download by estimated bytes and request cost.
-- [ ] Bounded parallel range requests, progress and cancellation.
-- [ ] Reuse verified content across versions, including skipped releases.
-- [ ] Bounded persistent chunk cache with eviction and corruption recovery.
+- [x] Choose delta or full download by estimated bytes and request cost.
+- [x] Bounded parallel range requests, progress and cancellation.
+- [x] Reuse verified content across versions, including skipped releases.
+- [x] Bounded persistent chunk cache with eviction and corruption recovery.
 - [ ] Optional per-chunk Zstandard with bounded decompression.
-- [ ] Preserve legacy manifests, full-file SHA-256 and full download fallback.
+- [x] Preserve legacy manifests, full-file SHA-256 and full download fallback.
 
 ## 0.5 — Build and publish
 

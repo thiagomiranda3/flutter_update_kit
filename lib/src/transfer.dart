@@ -144,6 +144,8 @@ extension _Transfer on UpdateKit {
               size: asset.size,
               ifRange: tag,
             );
+          } else if (asset.chunks.isNotEmpty) {
+            await _rebuildChunks(asset, url, seed, append);
           } else if (seed != null &&
               asset.blocks.isNotEmpty &&
               await seed.exists()) {
@@ -179,6 +181,13 @@ extension _Transfer on UpdateKit {
       _require(await _valid(partial, asset), 'Artifact integrity failure');
       if (_cancelled) throw http.RequestAbortedException(url);
       await partial.rename(destination.path);
+      if (asset.chunks.isNotEmpty && cacheBytes > 0) {
+        try {
+          await _remember(asset, destination);
+        } on FileSystemException {
+          // A cache failure cannot invalidate the verified installer.
+        }
+      }
       if (await marker.exists()) await marker.delete();
     }
 

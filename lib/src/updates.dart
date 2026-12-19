@@ -41,7 +41,8 @@ class UpdateKit {
   final http.Client _client;
   final bool _ownsClient;
   final int? cohort;
-  final int retries;
+  final int retries, parallelism, cacheBytes;
+  final _requests = <Completer<void>>{};
   final Duration timeout;
   final _events = StreamController<UpdateEvent>.broadcast();
   Timer? _timer;
@@ -66,6 +67,8 @@ class UpdateKit {
     this.accessToken,
     this.cohort,
     this.retries = 2,
+    this.parallelism = 3,
+    this.cacheBytes = 0,
     this.timeout = const Duration(seconds: 30),
     http.Client? client,
   }) : feed =
@@ -107,6 +110,9 @@ class UpdateKit {
       _key.bytes.length == 32 &&
           _additional.length <= 4 &&
           _additional.every((k) => k.bytes.length == 32) &&
+          parallelism >= 1 &&
+          parallelism <= 8 &&
+          cacheBytes >= 0 &&
           retries >= 0 &&
           retries <= 5 &&
           (cohort == null || (cohort! >= 0 && cohort! < 100)) &&
@@ -192,6 +198,9 @@ class UpdateKit {
 
   void cancel() {
     _cancelled = true;
+    for (final request in _requests) {
+      if (!request.isCompleted) request.complete();
+    }
     final abort = _abort;
     if (abort != null && !abort.isCompleted) abort.complete();
   }
@@ -385,7 +394,8 @@ class UpdateKit {
     Future<void> Function(Map<String, String>)? onHeaders,
   }) async {
     if (_cancelled) throw http.RequestAbortedException(url);
-    final abort = _abort = Completer<void>();
+    final abort = Completer<void>();
+    _requests.add(abort);
     try {
       final request = http.AbortableRequest(
         'GET',
@@ -428,6 +438,9 @@ class UpdateKit {
         if (ifRange != null) asset.headers['If-Range'] = ifRange;
         response = await _client.send(asset).timeout(timeout);
       }
+      final headers = {
+        for (final e in response.headers.entries) e.key.toLowerCase(): e.value,
+      };
       final code = response.statusCode;
       if (code == 408 ||
           code == 502 ||
@@ -439,8 +452,8 @@ class UpdateKit {
       }
       if (offset != null &&
           (response.statusCode != 206 ||
-              (ifRange != null && _validator(response.headers) != ifRange) ||
-              response.headers['content-range'] != 'bytes $range/$size')) {
+              (ifRange != null && _validator(headers) != ifRange) ||
+              headers['content-range'] != 'bytes $range/$size')) {
         await response.stream.listen(null).cancel();
         throw const _RangeUnavailable();
       }
@@ -452,7 +465,7 @@ class UpdateKit {
           uri: url,
         );
       }
-      await onHeaders?.call(response.headers);
+      await onHeaders?.call(headers);
       int count = 0;
       await for (final chunk in response.stream.timeout(timeout)) {
         if (abort.isCompleted) throw http.RequestAbortedException(url);
@@ -464,7 +477,7 @@ class UpdateKit {
       if (offset != null) _require(count == limit, 'Truncated range response');
     } finally {
       if (!abort.isCompleted) abort.complete();
-      _abort = null;
+      _requests.remove(abort);
     }
   }
 
