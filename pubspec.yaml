@@ -1,6 +1,6 @@
 name: flutter_update_kit
 description: Desktop app updates and signed, restartable Dart module updates for Flutter.
-version: 0.2.0-dev.1
+version: 0.3.0-dev.1
 repository: https://github.com/thiagomiranda3/flutter_update_kit
 executables:
   update_kit:

@@ -1,3 +1,15 @@
+## 0.3.0-dev.1
+
+Development preview. See MIGRATION.md before enabling automatic deployment.
+
+* Add external supervised launch, profile copies and startup probation.
+* Add content-defined installer maps, verified chunk reuse, parallel requests
+  and optional bounded Zstandard frames.
+* Follow supported imports in the release planner and generate typed Dart
+  service adapters with AOT fallbacks.
+* Add sequenced release policies, promotion, health gates and mirror fallback.
+* Add the desktop session API, optional controls and a signed offline demo.
+
 ## 0.2.0-dev.1
 
 * Add signed whole-bundle supervision and recovery, baseline-aware packaging,
