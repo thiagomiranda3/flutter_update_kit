@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - .github/probes/getman.dart.in
+      - .github/probes/runner.dart
+      - tool/compare_installers.dart
       - .github/workflows/getman.yml
 permissions:
   contents: read
@@ -46,7 +48,7 @@ jobs:
         if: matrix.target == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libgtk-3-dev clang cmake pkg-config libmpv-dev mpv xvfb xauth libgl1-mesa-dri dbus-daemon
+          sudo apt-get install -y ninja-build libgtk-3-dev clang cmake pkg-config libmpv-dev mpv xvfb xauth libgl1-mesa-dri dbus-daemon rpm
       - name: Prepare the kit with its pinned SDK
         working-directory: kit
         run: |
@@ -101,3 +103,39 @@ jobs:
           display=()
           if [[ "$TARGET" == linux ]]; then display=(dbus-run-session -- xvfb-run -a); fi
           "${display[@]}" dart pub global run fvm:main dart run .github/probes/runner.dart --getman
+      - name: Measure both signed maps against Getman Inno Setup packages
+        if: matrix.target == 'windows'
+        shell: pwsh
+        working-directory: getman
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $images = @{'1.0.0' = 'probe-base'; '2.0.0' = 'probe-next'}
+          foreach ($v in @('1.0.0', '2.0.0')) {
+            Copy-Item "..\kit\build\$($images[$v])\data\app.so" "build\windows\x64\runner\Release\data\app.so" -Force
+            & $iscc "/DMyAppVersion=$v" windows\installer.iss
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          Set-Location ..\kit
+          dart pub global run fvm:main dart run tool/compare_installers.dart ..\getman\build\installer\getman-1.0.0-windows-x64-setup.exe ..\getman\build\installer\getman-2.0.0-windows-x64-setup.exe
+          exit $LASTEXITCODE
+      - name: Measure both signed maps against disposable Getman DEB and RPM packages
+        if: matrix.target == 'linux'
+        working-directory: kit
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import subprocess
+          from tool.verify_linux_packages import packages
+          root = Path('build').resolve()
+          before = packages(root / 'before', '1.0.0', root / 'probe-base')
+          after = packages(root / 'after', '2.0.0', root / 'probe-next')
+          for old, new in zip(before, after, strict=True):
+              subprocess.run(['dart', 'pub', 'global', 'run', 'fvm:main', 'dart', 'run',
+                              'tool/compare_installers.dart', old, new], check=True)
+          PY

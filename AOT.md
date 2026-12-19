@@ -220,9 +220,17 @@ directories, keys and application profiles. No artifact is published.
    in the preserved profile. The test uses an isolated direct inspection
    of the newer tree after the supervised rollback.
 
-The [first Linux run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50549243008/job/155974350894)
-rendered a 749,022-byte patch and recovered both records after exit 17.
-Patch size depends on the toolchain and the actual change.
+The [Windows run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50549982001/job/155976692938)
+rendered a 1,000,343-byte patch and the
+[Linux run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50549982001/job/155976693201)
+rendered a 749,022-byte patch. Both recovered the original records after
+exit 17 and verified the newer edits separately. Patch size depends on
+the toolchain and the actual change.
+
+The workflow also measures transfer between the two Getman builds using
+the repository's Inno Setup script on Windows and disposable DEB and RPM
+fixtures on Linux. It exercises [installer reuse](MIGRATION.md#measure-two-installer-builds-offline)
+and verifies the assembled bytes without launching an installer.
 
 The pilot uses a simulated feed and an instrumented entry point. It
 neither updates an installed Getman nor changes its distribution feed.
