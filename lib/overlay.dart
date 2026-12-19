@@ -8,6 +8,18 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+// Keep source snippets out of diagnostic events even for invalid UTF-8,
+// malformed base64 and non-object JSON documents.
+Map<String, dynamic> _document(Uint8List bytes) {
+  try {
+    final document = jsonDecode(utf8.decode(bytes));
+    if (document is Map<String, dynamic>) return document;
+  } on FormatException {
+    throw const FormatException('Malformed overlay document');
+  }
+  throw const FormatException('Expected an overlay object');
+}
+
 /// A decoded overlay that falls back to the original bundle for missing keys.
 class OverlayAssets extends CachingAssetBundle {
   /// Fallback for resources outside the overlay.
@@ -24,11 +36,21 @@ class OverlayAssets extends CachingAssetBundle {
     required Set<String> allowed,
     AssetBundle? parent,
   }) {
-    final map = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    final map = _document(bytes);
     if (!allowed.containsAll(map.keys)) {
       throw const FormatException('Unexpected asset keys');
     }
-    final data = {for (final e in map.entries) e.key: base64Decode(e.value)};
+    if (map.values.any((value) => value is! String)) {
+      throw const FormatException('Expected encoded overlay resources');
+    }
+    final data = <String, Uint8List>{};
+    try {
+      for (final entry in map.entries) {
+        data[entry.key] = base64Decode(entry.value);
+      }
+    } on FormatException {
+      throw const FormatException('Invalid overlay encoding');
+    }
     return OverlayAssets._(
       parent ?? rootBundle,
       data,
@@ -39,13 +61,18 @@ class OverlayAssets extends CachingAssetBundle {
   /// Whether this key is overridden by the current payload.
   bool contains(String key) => _data.containsKey(key);
 
+  Future<Map<String, dynamic>> _resource(String key) async {
+    final data = await load(key);
+    return _document(Uint8List.sublistView(data));
+  }
+
   /// Read plain ARB strings. Keep message interpolation and plurals in the host.
   Future<Map<String, String>> translations(
     String key,
     Set<String> labels,
   ) async {
     if (!key.endsWith('.arb')) throw ArgumentError('Expected an ARB resource');
-    final document = jsonDecode(await loadString(key)) as Map<String, dynamic>;
+    final document = await _resource(key);
     final result = <String, String>{};
     for (final name in labels) {
       final value = document[name];
@@ -60,7 +87,7 @@ class OverlayAssets extends CachingAssetBundle {
   /// Decodes only host-defined boolean switches. Unknown names fail validation.
   Future<Map<String, bool>> flags(String key, Set<String> allowed) async {
     if (!key.endsWith('.json')) throw ArgumentError('Expected JSON flags');
-    final data = jsonDecode(await loadString(key)) as Map<String, dynamic>;
+    final data = await _resource(key);
     if (!allowed.containsAll(data.keys) || data.values.any((v) => v is! bool)) {
       throw const FormatException('Invalid feature flags');
     }
@@ -70,7 +97,7 @@ class OverlayAssets extends CachingAssetBundle {
   /// Only the host maps a validated object into a ThemeData or app tokens.
   Future<T> theme<T>(String key, T Function(Map<String, dynamic>) parse) async {
     if (!key.endsWith('.json')) throw ArgumentError('Expected a JSON theme');
-    return parse(jsonDecode(await loadString(key)) as Map<String, dynamic>);
+    return parse(await _resource(key));
   }
 
   @override

@@ -344,6 +344,49 @@ void main() {
       );
     },
   );
+  test('malformed resources fail without echoing private content', () async {
+    const keys = {'flags.json', 'pt.arb'};
+    final failure = throwsA(
+      isA<FormatException>().having(
+        (e) => e.toString(),
+        'safe message',
+        isNot(contains('private')),
+      ),
+    );
+    for (final encoded in [
+      'null',
+      '["private"]',
+      '{"private"',
+      '{"flags.json":42}',
+      '{"flags.json":"private!"}',
+      '{"flags.json":null}',
+    ]) {
+      expect(
+        () => OverlayAssets.decode(utf8.encode(encoded), allowed: keys),
+        failure,
+      );
+    }
+    for (final raw in [
+      utf8.encode('["private"]'),
+      utf8.encode('{"private"'),
+      utf8.encode('null'),
+      [255],
+    ]) {
+      final bundle = OverlayAssets.decode(
+        utf8.encode(
+          jsonEncode({for (final key in keys) key: base64Encode(raw)}),
+        ),
+        allowed: keys,
+      );
+      await expectLater(bundle.flags('flags.json', {}), failure);
+      await expectLater(bundle.translations('pt.arb', {'title'}), failure);
+      await expectLater(
+        bundle.theme('flags.json', (_) => fail('invalid theme')),
+        failure,
+      );
+    }
+  });
+
   testWidgets('screen actions use only callbacks provided by the host', (
     tester,
   ) async {
