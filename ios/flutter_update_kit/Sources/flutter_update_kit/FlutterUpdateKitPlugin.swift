@@ -57,7 +57,9 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SKStoreProdu
                 result(FlutterError(code: "identity", message: "Missing bundle metadata", details: nil))
                 return
             }
-            result(["bundle": bundle, "version": version])
+            let os = ProcessInfo.processInfo.operatingSystemVersion
+            let system = "\(os.majorVersion).\(os.minorVersion).\(os.patchVersion)"
+            result(["bundle": bundle, "version": version, "systemVersion": system])
         case "cancelOpen":
             if let args = call.arguments as? [String: Any],
                let request = args["request"] as? Int, request == pending?.request {

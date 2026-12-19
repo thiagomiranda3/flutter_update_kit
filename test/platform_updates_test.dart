@@ -122,7 +122,11 @@ void main() {
       calls.add(call);
       if (call.method == 'check') return info;
       if (call.method == 'identity') {
-        return {'bundle': 'com.example.app', 'version': '1.9'};
+        return {
+          'bundle': 'com.example.app',
+          'version': '1.9',
+          'systemVersion': '17.10.1',
+        };
       }
       return true;
     });
@@ -641,6 +645,49 @@ void main() {
     expect(driver.starts, 1);
   });
 
+  test(
+    'iOS rechecks system compatibility before presenting a product',
+    () async {
+      var minimum = '17.9';
+      final session = PlatformUpdates.withDriver(
+        StoreDriver(
+          false,
+          'BR',
+          httpClient: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'results': [
+                  {
+                    'kind': 'software',
+                    'bundleId': 'com.example.app',
+                    'version': '2.0',
+                    'trackId': 456,
+                    'minimumOsVersion': minimum,
+                  },
+                ],
+              }),
+              200,
+            ),
+          ),
+        ),
+      );
+      addTearDown(session.dispose);
+      expect((await session.check())?.version, '2.0');
+      minimum = '17.10.1';
+      final offer = (await session.check())!;
+      minimum = '17.10.2';
+      await expectLater(session.apply(expected: offer), throwsStateError);
+      expect(await session.check(), isNull);
+      minimum = '18';
+      expect(await session.check(), isNull);
+      expect(calls.where((event) => event.method == 'open'), isEmpty);
+      minimum = '17.10';
+      final supported = (await session.check())!;
+      expect(await session.apply(expected: supported), isTrue);
+      expect(calls.where((event) => event.method == 'open'), hasLength(1));
+    },
+  );
+
   test('iOS rejects malformed listings without retaining product approval or raw data', () async {
     const valid = {
       'kind': 'software',
@@ -677,6 +724,8 @@ void main() {
         },
         {'version': '9' * 200},
         {'version': '2.0.1.5'},
+        {'minimumOsVersion': marker},
+        {'minimumOsVersion': 17},
         {'trackId': marker},
         {'trackId': -1},
         {'trackId': null, 'version': '1.9'},

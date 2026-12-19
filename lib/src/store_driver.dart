@@ -109,7 +109,18 @@ class StoreDriver extends PlatformDriver {
     if (version is! String || id is! int || id <= 0 || notes is! String) {
       throw const FormatException('Invalid App Store product');
     }
-    if (marketingVersion(version) <= installed) return null;
+    final proposed = marketingVersion(version);
+    final minimum = item['minimumOsVersion'];
+    if (minimum != null) {
+      if (minimum is! String) {
+        throw const FormatException('Invalid minimum iOS version');
+      }
+      final required = marketingVersion(minimum);
+      // Previous native plugins only reported bundle and marketing version.
+      final system = local['systemVersion'];
+      if (system != null && marketingVersion(system) < required) return null;
+    }
+    if (proposed <= installed) return null;
     _id = id;
     return PlatformOffer(version, notes: notes);
   }

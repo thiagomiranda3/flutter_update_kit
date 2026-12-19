@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Compare the App Store minimum OS with the device version before showing
+  an offer and again before opening StoreKit.
+
 * Fit large signed envelopes and withdrawal lists by falling back to a
   complete installer when optional range metadata exceeds the wire limit.
 

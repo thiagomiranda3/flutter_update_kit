@@ -150,7 +150,11 @@ to the session. The default is US. The sample selects BR unless overridden
 with `--dart-define=COUNTRY=US`. Lookup compares the installed short version
 to the App Store listing, not TestFlight build numbers. Missing products
 and network failures are reported as errors. The matching numeric product
-ID opens StoreKit. The adapter looks up the listing again on approval.
+ID opens StoreKit. When the listing supplies `minimumOsVersion`, the
+Swift plugin reports the numeric [system version](https://developer.apple.com/documentation/foundation/operatingsystemversion)
+and the adapter skips releases requiring a newer OS. Older native plugins
+without that field retain the marketing version check. The adapter looks
+up the listing again on approval and rechecks compatibility.
 A change in product ID, marketing version or displayed release notes
 requires a fresh check and new approval. An ambiguous listing or malformed
 product metadata fails the check, even when the version looks current. The native adapter loads the
