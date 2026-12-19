@@ -69,6 +69,16 @@ approval from initiating transfer. A probe error or timeout stops automatic
 download and reports the error to the caller or session error handler.
 The host must stop any external work its probe starts.
 
+Pass `maxAutoDownloadBytes` to the same constructors to limit automatic
+transfers. The updater estimates larger files after the host allows them.
+An over-budget estimate leaves the offer available for manual download.
+Zero permits a fully local reconstruction. The limit still applies to
+actual range requests and retries if the preview was optimistic.
+Sparkle keeps control over network usage, so setting a limit leaves
+Sparkle handoff manual. A separate `downloadUpdate()` uses the allowance
+you pass as `maxTransferBytes` or no limit if omitted. Concurrent callers
+share the first download and its original limit.
+
 Call session.onExitRequested() in the application's final cancellable exit
 guard. Respect its result. Call session.close() at shutdown. Supply onSparkle
 for Sparkle releases. Use session.diagnostics.exportJson() for user-approved

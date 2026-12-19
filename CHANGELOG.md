@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Set `maxAutoDownloadBytes` to defer larger automatic downloads while
+  retaining manual approval and local reconstruction.
+
 * Limit planned payload GETs with `maxTransferBytes` on `kit.download`,
   accounting for simultaneous ranges, retries and full-file fallback.
 

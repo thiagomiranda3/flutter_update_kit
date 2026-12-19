@@ -17,6 +17,10 @@ class AutoUpdater {
   /// [downloadUpdate]. The decision is bounded by [UpdateKit.timeout].
   final FutureOr<bool> Function(Update)? allowAutoDownload;
 
+  /// Optional per-attempt limit for automatic payload requests. Offers
+  /// estimated above this limit and Sparkle handoffs stay manual.
+  final int? maxAutoDownloadBytes;
+
   /// Hands off a staged installer at the final exit guard.
   final bool autoInstallOnAppQuit;
 
@@ -33,6 +37,7 @@ class AutoUpdater {
   final Future<void> Function(Update update)? onSparkle;
   Future<Update?>? _check;
   Future<void>? _download;
+  Future<TransferEstimate>? _planning;
   Completer<void>? _decision;
   Future<bool>? _install;
   Release? _expected;
@@ -48,10 +53,15 @@ class AutoUpdater {
     required this.quit,
     this.autoDownload = true,
     this.allowAutoDownload,
+    this.maxAutoDownloadBytes,
     this.autoInstallOnAppQuit = false,
     this.windowsInstaller = WindowsInstaller.interactive,
     this.onSparkle,
-  });
+  }) {
+    if (maxAutoDownloadBytes != null && maxAutoDownloadBytes! < 0) {
+      throw ArgumentError.value(maxAutoDownloadBytes, 'maxAutoDownloadBytes');
+    }
+  }
 
   /// Events emitted by the underlying kit.
   Stream<UpdateEvent> get events => kit.events;
@@ -112,12 +122,36 @@ class AutoUpdater {
         _decision = null;
       }
     }
-    await downloadUpdate(reuseFrom: reuseFrom);
+    final limit = maxAutoDownloadBytes;
+    if (limit != null) {
+      if (update.kind == UpdateKind.sparkle) return update;
+      if (update.artifact!.size > limit) {
+        final TransferEstimate estimate;
+        try {
+          final planning = kit.estimateDownload(update, reuseFrom: reuseFrom);
+          _planning = planning;
+          estimate = await planning;
+        } finally {
+          _planning = null;
+        }
+        final requested = _download;
+        if (requested != null) {
+          await requested;
+          return update;
+        }
+        if (kit._closed || kit._cancelled || estimate.bytes > limit) {
+          return update;
+        }
+      }
+    }
+    await downloadUpdate(reuseFrom: reuseFrom, maxTransferBytes: limit);
     return update;
   }
 
   /// Downloads the current offer once, sharing concurrent calls.
-  Future<void> downloadUpdate({File? reuseFrom}) {
+  /// The first caller sets [maxTransferBytes] for the shared attempt.
+  /// Explicit requests do not inherit [maxAutoDownloadBytes].
+  Future<void> downloadUpdate({File? reuseFrom, int? maxTransferBytes}) {
     final offer = _offer;
     if (offer == null || _install != null || _handedOff) {
       return Future.error(StateError('No available update'));
@@ -125,12 +159,26 @@ class AutoUpdater {
     if (_download != null && _downloading != offer.release.version) {
       return Future.error(StateError('Another download is in progress'));
     }
+    if (maxTransferBytes != null &&
+        (maxTransferBytes < 0 || offer.kind == UpdateKind.sparkle)) {
+      return Future.error(
+        ArgumentError.value(maxTransferBytes, 'maxTransferBytes'),
+      );
+    }
     // An explicit request supersedes a pending background decision.
     final decision = _decision;
     if (decision != null && !decision.isCompleted) decision.complete();
     _downloading = offer.release.version;
     return _download ??=
         Future<void>.sync(() async {
+          final planning = _planning;
+          if (planning != null) {
+            final epoch = kit._cancelEpoch;
+            await planning;
+            if (kit._closed || kit._cancelEpoch != epoch) {
+              throw http.RequestAbortedException(kit.feed);
+            }
+          }
           if (offer.kind == UpdateKind.sparkle) {
             final dispatch = onSparkle;
             if (dispatch == null) {
@@ -138,7 +186,11 @@ class AutoUpdater {
             }
             await dispatch(offer);
           } else {
-            await kit.download(offer, reuseFrom: reuseFrom);
+            await kit.download(
+              offer,
+              reuseFrom: reuseFrom,
+              maxTransferBytes: maxTransferBytes,
+            );
           }
         }).whenComplete(() {
           _download = null;

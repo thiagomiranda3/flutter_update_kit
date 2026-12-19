@@ -385,6 +385,108 @@ void main() {
     },
   );
 
+  for (final limit in [0, 4, 5]) {
+    test(
+      'automatic budget defers without failing the offer at $limit bytes',
+      () async {
+        await publish('2.0.0');
+        final session = await FlutterUpdateKit.initialize(
+          kit: kit,
+          prepareToQuit: () async => false,
+          quit: () async {},
+          checkInterval: null,
+          maxAutoDownloadBytes: limit,
+          onError: (error) => fail('$error'),
+        );
+        addTearDown(session.close);
+        expect(session.updater.available?.release.version, '2.0.0');
+        expect(hits, ['update.json', if (limit == 5) 'main.evc']);
+        expect(
+          kit.lastEvent?.phase,
+          limit == 5 ? Phase.ready : Phase.available,
+        );
+        if (limit < 5) {
+          await expectLater(
+            session.updater.downloadUpdate(maxTransferBytes: 4),
+            throwsA(isA<TransferLimitException>()),
+          );
+          await session.updater.downloadUpdate();
+        }
+        expect(hits, ['update.json', 'main.evc']);
+        expect(await boot(kit), '2.0.0');
+      },
+    );
+  }
+
+  for (final mode in ['automatic', 'explicit', 'cancel']) {
+    test('automatic planning shares local inspection with $mode', () async {
+      final bytes = Uint8List(ContentChunk.minimum);
+      final name = 'app.AppImage';
+      final seed = _WaitingSeed(
+        (await File('${dir.path}/prior').writeAsBytes(bytes)).path,
+      );
+      server[name] = bytes;
+      server['update.json'] = utf8.encode(
+        await Release(
+          app: 'demo',
+          channel: 'stable',
+          target: 'linux-x64',
+          version: '2.0.0',
+          installer: await Artifact.fromFile(
+            await File('${dir.path}/$name').writeAsBytes(bytes),
+            fastCdc: true,
+          ),
+        ).sign(key),
+      );
+      final client = host(target: 'linux-x64');
+      final updater = AutoUpdater(
+        client,
+        prepareToQuit: () async => false,
+        quit: () async {},
+        maxAutoDownloadBytes: 0,
+      );
+      final check = updater.checkForUpdates(reuseFrom: seed);
+      await seed.reading.future;
+      final explicit = mode == 'automatic' ? null : updater.downloadUpdate();
+      if (mode == 'cancel') updater.cancel();
+      seed.resume.complete();
+      if (mode == 'cancel') {
+        await Future.wait([
+          for (final pending in <Future<dynamic>>[check, explicit!])
+            expectLater(pending, throwsA(isA<http.RequestAbortedException>())),
+        ]);
+        expect(await client.pendingInstaller(), isNull);
+      } else {
+        await check;
+        await explicit;
+        expect((await client.pendingInstaller())?.version, '2.0.0');
+      }
+      expect(hits, ['update.json', if (mode == 'explicit') name]);
+    });
+  }
+
+  test('a payload allowance leaves Sparkle for explicit approval', () async {
+    await publish('2.0.0', sparkle: true);
+    var launches = 0;
+    final updater = AutoUpdater(
+      host(abi: 'native'),
+      prepareToQuit: () async => false,
+      quit: () async {},
+      maxAutoDownloadBytes: 1024,
+      onSparkle: (_) async {
+        launches++;
+      },
+    );
+    expect((await updater.checkForUpdates())?.kind, UpdateKind.sparkle);
+    expect(launches, 0);
+    await expectLater(
+      updater.downloadUpdate(maxTransferBytes: 1),
+      throwsArgumentError,
+    );
+    await updater.downloadUpdate();
+    expect(launches, 1);
+  });
+
   test(
     'immediate cancellation prevents a queued check and allows a retry',
     () async {
@@ -2906,4 +3008,19 @@ Future<T> _failReads<T>(String suffix, Future<T> Function() body) {
       return parent.run(() => File(path));
     },
   );
+}
+
+class _WaitingSeed extends _Unreadable {
+  _WaitingSeed(super.path);
+  final reading = Completer<void>();
+  final resume = Completer<void>();
+  @override
+  Future<bool> exists() => File(path).exists();
+
+  @override
+  Future<int> length() async {
+    if (!reading.isCompleted) reading.complete();
+    await resume.future;
+    return File(path).length();
+  }
 }
