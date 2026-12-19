@@ -1,0 +1,26 @@
+name: Desktop checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+      - run: dart pub global activate fvm 4.3.2
+      - run: dart pub global run fvm:main install
+      - run: dart pub global run fvm:main flutter pub get
+      - run: dart pub global run fvm:main flutter analyze --no-pub
+      - run: dart pub global run fvm:main dart format --output=none --set-exit-if-changed lib bin test
+      - run: dart pub global run fvm:main flutter test --no-pub

@@ -1,0 +1,456 @@
+// One instance per app process. A private, per-contract directory holds
+// immutable signed content and a small atomically replaced activation journal.
+part of '../flutter_update_kit.dart';
+
+enum Phase {
+  checking,
+  current,
+  available,
+  downloading,
+  ready,
+  trial,
+  active,
+  rollback,
+  installing,
+  cancelled,
+  failed,
+}
+
+typedef UpdateEvent = ({
+  Phase phase,
+  String? version,
+  int received,
+  int total,
+  Object? error,
+});
+typedef LoadedModule<T> = ({T value, String version, bool trial});
+
+class UpdateKit {
+  final String app, channel, target, current, abi;
+  final Uri feed;
+  final Directory _root;
+  final SimplePublicKey _key;
+  final http.Client _client;
+  final bool _ownsClient;
+  final int cohort;
+  final Duration timeout;
+  final _events = StreamController<UpdateEvent>.broadcast();
+  Timer? _timer;
+  Completer<void>? _abort;
+  bool _closed = false;
+  bool _busy = false;
+  String? _trial;
+
+  UpdateKit({
+    required this.app,
+    required this.channel,
+    required this.target,
+    required this.current,
+    required this.abi,
+    required this.feed,
+    required Directory storage,
+    required String publicKey,
+    this.cohort = 0,
+    this.timeout = const Duration(seconds: 30),
+    http.Client? client,
+  }) : _key = SimplePublicKey(
+         base64Decode(publicKey),
+         type: KeyPairType.ed25519,
+       ),
+       _root = Directory(
+         p.join(
+           storage.path,
+           sha256
+               .convert(
+                 utf8.encode(
+                   jsonEncode([app, channel, target, current, abi, publicKey]),
+                 ),
+               )
+               .toString(),
+         ),
+       ),
+       _client = client ?? http.Client(),
+       _ownsClient = client == null {
+    _version(current);
+    _require(
+      _key.bytes.length == 32 && cohort >= 0 && cohort < 100,
+      'Invalid key or cohort',
+    );
+    _require(
+      feed.scheme == 'https' &&
+          feed.host.isNotEmpty &&
+          feed.userInfo.isEmpty &&
+          !feed.hasFragment &&
+          !feed.hasQuery &&
+          feed.pathSegments.isNotEmpty &&
+          _filename.hasMatch(feed.pathSegments.last),
+      'Use an HTTPS feed file',
+    );
+  }
+
+  Stream<UpdateEvent> get events => _events.stream;
+
+  void _emit(
+    Phase phase, {
+    String? version,
+    int received = 0,
+    int total = 0,
+    Object? error,
+  }) {
+    if (!_closed) {
+      _events.add((
+        phase: phase,
+        version: version,
+        received: received,
+        total: total,
+        error: error,
+      ));
+    }
+  }
+
+  Future<T> _run<T>(Future<T> Function() body) async {
+    if (_closed || _busy) throw StateError('Updater closed or busy');
+    _busy = true;
+    try {
+      await _root.create(recursive: true);
+      return await body();
+    } catch (e) {
+      _emit(
+        e is http.RequestAbortedException ? Phase.cancelled : Phase.failed,
+        error: e,
+      );
+      rethrow;
+    } finally {
+      _abort = null;
+      _busy = false;
+    }
+  }
+
+  void cancel() {
+    final abort = _abort;
+    if (abort != null && !abort.isCompleted) abort.complete();
+  }
+
+  void dispose() {
+    _closed = true;
+    _timer?.cancel();
+    cancel();
+    if (_ownsClient) _client.close();
+    unawaited(_events.close());
+  }
+
+  /// Periodic failures go to events. Manual checks still throw to the caller.
+  void schedule({
+    Duration every = const Duration(hours: 6),
+    bool immediately = true,
+    bool autoDownload = false,
+  }) {
+    if (_closed || every <= Duration.zero) throw StateError('Invalid schedule');
+    stop();
+    Future<void> tick() async {
+      if (_busy || _closed || _trial != null) return;
+      try {
+        final update = await check();
+        if (autoDownload &&
+            update != null &&
+            update.kind != UpdateKind.sparkle) {
+          await download(update);
+        }
+      } catch (_) {
+        /* reported by _run */
+      }
+    }
+
+    _timer = Timer.periodic(every, (_) => unawaited(tick()));
+    if (immediately) unawaited(tick());
+  }
+
+  void stop() => _timer?.cancel();
+
+  File _file(String name) => File(p.join(_root.path, name));
+  File get _state => _file('state.json');
+  Future<Map<String, String>> _read() async {
+    if (!await _state.exists()) return {};
+    final state = Map<String, String>.from(
+      jsonDecode(await _state.readAsString()),
+    );
+    for (final entry in state.entries) {
+      if (['floor', 'skip', 'staged'].contains(entry.key)) {
+        _version(entry.value);
+      } else {
+        _require(_digest.hasMatch(entry.value), 'Invalid journal');
+      }
+    }
+    return state;
+  }
+
+  Future<void> _write(Map<String, String> state) async {
+    final staged = await _file('state.tmp')
+        .writeAsString(jsonEncode(state), flush: true);
+    await staged.rename(_state.path);
+    // Only remove immutable objects after publishing the replacement journal.
+    try {
+      await for (final item in _root.list(followLinks: false)) {
+        if (item is! File) continue;
+        final id = p.basenameWithoutExtension(item.path);
+        if (_digest.hasMatch(id) && !state.containsValue(id)) {
+          await item.delete();
+        }
+      }
+    } on FileSystemException {
+      // A busy file can be collected on the next transition.
+    }
+  }
+
+  Future<void> skip(String version) => _run(() async {
+    _version(version);
+    await _write(
+      await _read()
+        ..['skip'] = version,
+    );
+  });
+
+  Future<Release> _verify(String envelope) async {
+    final release = await Release.verify(envelope, _key);
+    _require(
+      release.app == app &&
+          release.channel == channel &&
+          release.target == target &&
+          _version(release.version) > _version(current),
+      'Release is not for this host',
+    );
+    return release;
+  }
+
+  String _id(Release release) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode([
+            release.version,
+            release.module?.digest,
+            release.installer?.digest,
+            release.abi,
+          ]),
+        ),
+      )
+      .toString();
+
+  Future<Release> _cached(String id) async {
+    final file = _file('$id.json');
+    _require(await file.length() <= _manifestLimit, 'Oversized cached release');
+    final release = await _verify(await file.readAsString());
+    _require(_id(release) == id, 'Wrong cached release');
+    return release;
+  }
+
+  UpdateKind? _select(Release release, Map<String, String> state) {
+    if (release.module != null &&
+        release.abi == abi &&
+        _id(release) != state['rejected']) {
+      return UpdateKind.module;
+    }
+    if (release.sparkle) return UpdateKind.sparkle;
+    if (release.installer != null) return UpdateKind.installer;
+    return null;
+  }
+
+  Future<Update?> check({bool manual = false}) => _run(() async {
+    _emit(Phase.checking);
+    final builder = BytesBuilder(copy: false);
+    await _fetch(feed, _manifestLimit, builder.add);
+    final envelope = utf8.decode(builder.takeBytes());
+    final release = await Release.verify(envelope, _key);
+    _require(
+      release.app == app &&
+          release.channel == channel &&
+          release.target == target,
+      'Wrong feed',
+    );
+    final state = await _read();
+    final kind = _select(release, state);
+    if (_version(release.version) <= _version(state['floor'] ?? current) ||
+        _version(release.version) < _version(state['staged'] ?? current) ||
+        cohort >= release.rollout ||
+        (!manual && state['skip'] == release.version) ||
+        kind == null) {
+      _emit(Phase.current);
+      return null;
+    }
+    _emit(Phase.available, version: release.version);
+    return Update._(release, kind, envelope);
+  });
+
+  Future<void> _fetch(
+    Uri url,
+    int limit,
+    void Function(List<int>) consume,
+  ) async {
+    final abort = _abort = Completer<void>();
+    try {
+      final request = http.AbortableRequest(
+        'GET',
+        url,
+        abortTrigger: abort.future,
+      );
+      final response = await _client.send(request).timeout(timeout);
+      if (response.statusCode != 200 || (response.contentLength ?? 0) > limit) {
+        await response.stream.listen(null).cancel();
+        throw HttpException(
+          'HTTP ${response.statusCode} or oversized response',
+          uri: url,
+        );
+      }
+      int count = 0;
+      await for (final chunk in response.stream.timeout(timeout)) {
+        if (abort.isCompleted) throw http.RequestAbortedException(url);
+        count += chunk.length;
+        _require(count <= limit, 'Download too large');
+        consume(chunk);
+      }
+      if (abort.isCompleted) throw http.RequestAbortedException(url);
+    } finally {
+      if (!abort.isCompleted) abort.complete();
+      _abort = null;
+    }
+  }
+
+  Future<bool> _valid(File file, Artifact asset) async =>
+      await file.exists() &&
+      await file.length() == asset.size &&
+      (await sha256.bind(file.openRead()).first).toString() == asset.digest;
+
+  Future<void> download(Update update) => _run(() async {
+    final release = await _verify(update._envelope);
+    final state = await _read();
+    _require(
+      _select(release, state) == update.kind &&
+          update.kind != UpdateKind.sparkle &&
+          release.rollout > cohort &&
+          _trial == null &&
+          !state.containsKey('trial') &&
+          _version(release.version) >= _version(state['staged'] ?? current) &&
+          _version(release.version) > _version(state['floor'] ?? current),
+      'Stale or incompatible update',
+    );
+    final asset = update.artifact!;
+    final id = _id(release);
+    final destination = _file('$id${p.extension(asset.name)}');
+    if (!await _valid(destination, asset)) {
+      final partial = _file('$id.part');
+      try {
+        final output = await partial.open(mode: FileMode.write);
+        try {
+          var count = 0;
+          await _fetch(feed.resolve(asset.name), asset.size, (chunk) {
+            output.writeFromSync(chunk);
+            count += chunk.length;
+            _emit(
+              Phase.downloading,
+              version: release.version,
+              received: count,
+              total: asset.size,
+            );
+          });
+          await output.flush();
+        } finally {
+          await output.close();
+        }
+        _require(await _valid(partial, asset), 'Artifact integrity failure');
+        await partial.rename(destination.path);
+      } finally {
+        if (await partial.exists()) await partial.delete();
+      }
+    }
+    await (await _file('$id.tmp').writeAsString(
+      update._envelope,
+      flush: true,
+    )).rename(_file('$id.json').path);
+    state.remove('pending');
+    state.remove('installer');
+    state['staged'] = release.version;
+    state[update.kind == UpdateKind.module ? 'pending' : 'installer'] = id;
+    await _write(state);
+    _emit(Phase.ready, version: release.version);
+  });
+
+  Future<LoadedModule<T>?> boot<T>(
+    FutureOr<T> Function(Uint8List bytes) decode,
+  ) => _run(() async {
+    if (_trial != null) {
+      throw StateError('Confirm or reject the running trial first');
+    }
+    final state = await _read();
+    if (state.containsKey('trial')) {
+      state['rejected'] = state.remove('trial')!;
+      await _write(state);
+      _emit(Phase.rollback);
+    }
+    for (final slot in ['pending', 'active', 'previous']) {
+      final id = state[slot];
+      if (id == null) continue;
+      final trial = slot == 'pending';
+      if (trial) {
+        state['trial'] = state.remove(slot)!;
+        await _write(state);
+      }
+      late Release release;
+      late T value;
+      try {
+        release = await _cached(id);
+        final asset = release.module!;
+        _require(
+          release.abi == abi &&
+              (!trial ||
+                  _version(release.version) >
+                      _version(state['floor'] ?? current)),
+          'Invalid cached module',
+        );
+        final file = _file('$id.evc');
+        _require(await file.length() == asset.size, 'Invalid module length');
+        final bytes = await file.readAsBytes();
+        _require(
+          sha256.convert(bytes).toString() == asset.digest,
+          'Damaged module',
+        );
+        value = await decode(bytes);
+      } catch (e) {
+        state.remove(trial ? 'trial' : slot);
+        state['rejected'] = id;
+        await _write(state);
+        _emit(Phase.rollback, error: e);
+        continue;
+      }
+      if (trial) {
+        _trial = id;
+      } else if (slot == 'previous') {
+        state['active'] = state.remove(slot)!;
+        await _write(state);
+      }
+      _emit(trial ? Phase.trial : Phase.active, version: release.version);
+      return (value: value, version: release.version, trial: trial);
+    }
+    return null;
+  });
+
+  Future<void> confirm() => _finish(true);
+  Future<void> reject() => _finish(false);
+  Future<void> _finish(bool accept) => _run(() async {
+    final state = await _read();
+    final id = _trial;
+    if (id == null || state.remove('trial') != id) {
+      throw StateError('No matching trial');
+    }
+    final release = accept ? await _cached(id) : null;
+    if (release != null) {
+      _require(release.module != null && release.abi == abi, 'Changed trial');
+      if (state.containsKey('active')) state['previous'] = state['active']!;
+      state['active'] = id;
+      state['floor'] = release.version;
+    } else {
+      state['rejected'] = id;
+    }
+    await _write(state);
+    _trial = null;
+    _emit(accept ? Phase.active : Phase.rollback, version: release?.version);
+  });
+}

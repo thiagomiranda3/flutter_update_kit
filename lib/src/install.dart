@@ -1,0 +1,81 @@
+// Host chooses when to close. Never execute installer arguments from a feed.
+part of '../flutter_update_kit.dart';
+
+extension DesktopInstallation on UpdateKit {
+  /// Restores a downloaded installer after restart, checking its signature
+  /// and its bytes again before handing it to the platform.
+  Future<Release?> pendingInstaller() =>
+      _run(() async => (await _installer())?.release);
+
+  Future<({File file, Release release})?> _installer() async {
+    final state = await _read();
+    final id = state['installer'];
+    if (id == null) return null;
+    final release = await _cached(id);
+    final asset = release.installer!;
+    final file = _file('$id${p.extension(asset.name)}');
+    _require(
+      _version(release.version) > _version(state['floor'] ?? current) &&
+          await _valid(file, asset),
+      'Invalid staged installer',
+    );
+    return (file: file, release: release);
+  }
+
+  /// Call only after consent. Save the session and exit after this returns.
+  /// For Linux, the host must have been launched from a writable AppImage.
+  Future<void> launchInstaller({bool restart = true}) => _run(() async {
+    final staged = await _installer();
+    if (staged == null) throw StateError('No staged installer');
+    _emit(Phase.installing, version: staged.release.version);
+    if (Platform.isWindows && target.startsWith('windows-')) {
+      await Process.start(
+        staged.file.absolute.path,
+        const [],
+        mode: ProcessStartMode.detached,
+      );
+    } else if (Platform.isLinux && target.startsWith('linux-')) {
+      final path = Platform.environment['APPIMAGE'];
+      if (path == null ||
+          !p.isAbsolute(path) ||
+          !path.endsWith('.AppImage') ||
+          await FileSystemEntity.type(path, followLinks: false) !=
+              FileSystemEntityType.file) {
+        throw UnsupportedError('Requires a regular AppImage');
+      }
+      final current = File(path);
+      final dir = await current.parent.createTemp('.update-');
+      final replacement = File(p.join(dir.path, 'next.AppImage'));
+      final backup = File(p.join(dir.path, 'previous.AppImage'));
+      try {
+        await staged.file.copy(replacement.path);
+        _require(
+          await _valid(replacement, staged.release.installer!),
+          'Damaged copy',
+        );
+        final mode = await Process.run('/bin/chmod', ['755', replacement.path]);
+        if (mode.exitCode != 0) {
+          throw FileSystemException('Cannot make AppImage executable');
+        }
+        await current.copy(backup.path);
+        await replacement.rename(path);
+        try {
+          if (restart) {
+            await Process.start(
+              path,
+              const [],
+              mode: ProcessStartMode.detached,
+            );
+          }
+        } catch (_) {
+          await backup.rename(path);
+          rethrow;
+        }
+      } finally {
+        await dir.delete(recursive: true);
+      }
+    } else {
+      throw UnsupportedError('Installer does not match running platform');
+    }
+  });
+}

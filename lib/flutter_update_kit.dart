@@ -1,0 +1,16 @@
+// Desktop update protocol. The host controls the feed, trust anchor, user
+// consent and when to restart. No downloaded text is used as a command.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:pub_semver/pub_semver.dart';
+
+part 'src/manifest.dart';
+part 'src/updates.dart';
+part 'src/install.dart';

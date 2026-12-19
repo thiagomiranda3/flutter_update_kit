@@ -1,0 +1,14 @@
+.dart_tool/
+.packages
+.fvm/
+.flutter-plugins*
+build/
+.build/
+.swiftpm/
+.DS_Store
+*.key
+*.pem
+.env*
+*.evc
+*.sig
+pubspec.lock

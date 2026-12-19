@@ -1,0 +1,172 @@
+// Sign the exact wire bytes. Parsing untrusted JSON never selects a key.
+part of '../flutter_update_kit.dart';
+
+enum UpdateKind { module, installer, sparkle }
+
+final _filename = RegExp(r'^[A-Za-z0-9][A-Za-z0-9._+-]{0,179}$');
+final _digest = RegExp(r'^[a-f0-9]{64}$');
+const _manifestLimit = 128 * 1024;
+const _moduleLimit = 32 * 1024 * 1024;
+const _installerLimit = 2 * 1024 * 1024 * 1024;
+final _prefix = utf8.encode('flutter_update_kit/v1\x00');
+
+void _require(bool valid, String reason) {
+  if (!valid) throw FormatException(reason);
+}
+
+Version _version(String value) {
+  final version = Version.parse(value);
+  _require(
+    version.build.isEmpty,
+    'Use a release version without build metadata',
+  );
+  return version;
+}
+
+class Artifact {
+  final String name;
+  final int size;
+  final String digest;
+
+  Artifact(this.name, this.size, this.digest) {
+    _require(
+      _filename.hasMatch(name) &&
+          _digest.hasMatch(digest) &&
+          size > 0 &&
+          size <= _installerLimit,
+      'Invalid artifact',
+    );
+  }
+
+  static Future<Artifact> fromFile(File file) async => Artifact(
+    p.basename(file.path),
+    await file.length(),
+    (await sha256.bind(file.openRead()).first).toString(),
+  );
+
+  Artifact._parse(Map<String, dynamic> map)
+    : this(map['name'], map['size'], map['sha256']);
+
+  Map<String, Object> toJson() => {
+    'name': name,
+    'size': size,
+    'sha256': digest,
+  };
+}
+
+class Release {
+  final String app, channel, target, version, notes;
+  final int rollout;
+  final String? abi;
+  final Artifact? module, installer;
+  final bool sparkle;
+
+  Release({
+    required this.app,
+    required this.channel,
+    required this.target,
+    required this.version,
+    this.notes = '',
+    this.rollout = 100,
+    this.abi,
+    this.module,
+    this.installer,
+    this.sparkle = false,
+  }) {
+    final parsed = _version(version);
+    _require(
+      app.isNotEmpty &&
+          channel.isNotEmpty &&
+          target.isNotEmpty &&
+          rollout >= 0 &&
+          rollout <= 100 &&
+          (channel != 'stable' || !parsed.isPreRelease),
+      'Invalid release',
+    );
+    _require(module != null || installer != null || sparkle, 'Empty release');
+    if (module != null) {
+      _require(
+        module!.size <= _moduleLimit &&
+            abi != null &&
+            abi!.isNotEmpty &&
+            module!.name.endsWith('.evc'),
+        'Invalid module',
+      );
+    }
+    if (installer != null) {
+      _require(
+        (target.startsWith('windows-') && installer!.name.endsWith('.exe')) ||
+            (target.startsWith('linux-') &&
+                installer!.name.endsWith('.AppImage')),
+        'Unsupported installer',
+      );
+    }
+    _require(!sparkle || target.startsWith('macos-'), 'Sparkle requires macOS');
+  }
+
+  Future<String> sign(KeyPair key) async {
+    final payload = utf8.encode(
+      jsonEncode({
+        'app': app,
+        'channel': channel,
+        'target': target,
+        'version': version,
+        'notes': notes,
+        'rollout': rollout,
+        'abi': abi,
+        'module': module,
+        'installer': installer,
+        'sparkle': sparkle,
+      }),
+    );
+    final signature = await Ed25519().sign([
+      ..._prefix,
+      ...payload,
+    ], keyPair: key);
+    final envelope = jsonEncode({
+      'data': base64Encode(payload),
+      'signature': base64Encode(signature.bytes),
+    });
+    _require(envelope.length <= _manifestLimit, 'Manifest too large');
+    return envelope;
+  }
+
+  static Future<Release> verify(String envelope, SimplePublicKey key) async {
+    _require(envelope.length <= _manifestLimit, 'Manifest too large');
+    final outer = jsonDecode(envelope) as Map<String, dynamic>;
+    final bytes = base64Decode(outer['data']);
+    final signature = base64Decode(outer['signature']);
+    _require(
+      signature.length == 64 &&
+          await Ed25519().verify([
+            ..._prefix,
+            ...bytes,
+          ], signature: Signature(signature, publicKey: key)),
+      'Invalid manifest signature',
+    );
+    final fields = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    Artifact? read(String key) =>
+        fields[key] == null ? null : Artifact._parse(fields[key]);
+    return Release(
+      app: fields['app'],
+      channel: fields['channel'],
+      target: fields['target'],
+      version: fields['version'],
+      notes: fields['notes'],
+      rollout: fields['rollout'],
+      abi: fields['abi'],
+      module: read('module'),
+      installer: read('installer'),
+      sparkle: fields['sparkle'],
+    );
+  }
+}
+
+class Update {
+  final Release release;
+  final UpdateKind kind;
+  final String _envelope;
+  Update._(this.release, this.kind, this._envelope);
+  Artifact? get artifact =>
+      kind == UpdateKind.module ? release.module : release.installer;
+}

@@ -1,0 +1,303 @@
+// Exercise the public API against an in-memory release server and real disk.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/eval.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+void main() {
+  late SimpleKeyPair key;
+  late String public;
+  late Directory dir;
+  late UpdateKit kit;
+  late Map<String, List<int>> server;
+  late List<String> hits;
+  const base = 'https://github.com/example/app/releases/latest/download/';
+  UpdateKit host({
+    String abi = 'A',
+    String target = 'macos-arm64',
+    String channel = 'stable',
+    int cohort = 0,
+    http.Client? client,
+  }) {
+    final instance = UpdateKit(
+      app: 'demo',
+      channel: channel,
+      target: target,
+      current: '1.0.0',
+      abi: abi,
+      feed: Uri.parse('${base}update.json'),
+      storage: dir,
+      publicKey: public,
+      cohort: cohort,
+      client:
+          client ??
+          MockClient((r) async {
+            expect(r.url.toString(), startsWith(base));
+            final name = r.url.pathSegments.last;
+            hits.add(name);
+            return http.Response.bytes(
+              server[name] ?? [],
+              server.containsKey(name) ? 200 : 404,
+            );
+          }),
+    );
+    addTearDown(instance.dispose);
+    return instance;
+  }
+
+  Future<void> publish(
+    String version, {
+    String? installer,
+    String target = 'macos-arm64',
+    List<int>? bytes,
+    int rollout = 100,
+    String app = 'demo',
+    bool sparkle = false,
+    String channel = 'stable',
+    KeyPair? signer,
+  }) async {
+    Future<Artifact> put(String name, List<int> data) async {
+      server[name] = data;
+      return Artifact.fromFile(
+        await File('${dir.path}/$name').writeAsBytes(data),
+      );
+    }
+
+    final release = Release(
+      app: app,
+      channel: channel,
+      version: version,
+      target: target,
+      abi: 'A',
+      rollout: rollout,
+      module: await put('main.evc', bytes ?? utf8.encode(version)),
+      sparkle: sparkle,
+      installer: installer == null ? null : await put(installer, [1, 2, 3]),
+    );
+    server['update.json'] = utf8.encode(await release.sign(signer ?? key));
+  }
+
+  Future<void> stage(UpdateKit k) async => k.download((await k.check())!);
+  Future<String?> boot(UpdateKit k) async => (await k.boot(utf8.decode))?.value;
+  setUp(() async {
+    key = await Ed25519().newKeyPair();
+    public = base64Encode((await key.extractPublicKey()).bytes);
+    dir = await Directory.systemTemp.createTemp('updates-');
+    addTearDown(() => dir.delete(recursive: true));
+    server = {};
+    hits = [];
+    kit = host();
+  });
+
+  test('activate, re-open offline, reject replay and recover after a crashed trial', () async {
+    expect(await boot(kit), isNull);
+    await publish('1.2.0');
+    await stage(kit);
+    expect(await boot(kit), '1.2.0');
+    await kit.confirm();
+    expect(await kit.check(), isNull);
+    await publish('1.1.0');
+    expect(await kit.check(), isNull);
+    await publish('1.3.0', sparkle: true);
+    await stage(kit);
+    expect(await boot(kit), '1.3.0');
+    final next = host();
+    expect(await boot(next), '1.2.0');
+    expect((await next.check())!.kind, UpdateKind.sparkle);
+    server.clear();
+    expect(await boot(host()), '1.2.0');
+  });
+
+  test(
+    'previous confirmed release survives corruption, then host fallback',
+    () async {
+      for (final version in ['2.0.0', '3.0.0']) {
+        await publish(version);
+        await stage(kit);
+        expect(await boot(kit), version);
+        await kit.confirm();
+      }
+      final files = dir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.parent.path != dir.path && f.path.endsWith('.evc'));
+      await files
+          .singleWhere((f) => f.readAsStringSync() == '3.0.0')
+          .writeAsString('3.0.1');
+      expect(await boot(host()), '2.0.0');
+      await files
+          .singleWhere((f) => f.readAsStringSync() == '2.0.0')
+          .writeAsString('2.0.1');
+      expect(await boot(host()), isNull);
+    },
+  );
+
+  test('wrong signer, app, channel and platform never fetch assets', () async {
+    await publish('2.0.0', signer: await Ed25519().newKeyPair());
+    await expectLater(kit.check(), throwsFormatException);
+    await publish('2.0.0', app: 'wrong');
+    await expectLater(kit.check(), throwsFormatException);
+    await publish('2.0.0');
+    await expectLater(host(channel: 'beta').check(), throwsFormatException);
+    await expectLater(
+      host(target: 'windows-x64').check(),
+      throwsFormatException,
+    );
+    expect(hits, everyElement('update.json'));
+  });
+
+  test(
+    'signed metadata cannot be modified or mixed with another payload',
+    () async {
+      await publish('2.0.0');
+      final offer = (await kit.check())!;
+      final outer = jsonDecode(utf8.decode(server['update.json']!));
+      outer['data'] = base64Encode(utf8.encode('{}'));
+      server['update.json'] = utf8.encode(jsonEncode(outer));
+      await expectLater(kit.check(), throwsFormatException);
+      server['main.evc'] = utf8.encode('9.0.0');
+      await expectLater(kit.download(offer), throwsFormatException);
+      expect(await boot(kit), isNull);
+      expect(
+        dir.listSync(recursive: true).where((e) => e.path.endsWith('.part')),
+        isEmpty,
+      );
+    },
+  );
+
+  test('rollout, exact-version skip, manual check, incompatible ABI and prerelease', () async {
+    await publish('2.0.0', rollout: 10);
+    expect(await host(cohort: 10).check(manual: true), isNull);
+    await kit.skip('2.0.0');
+    expect(await kit.check(), isNull);
+    expect(await kit.check(manual: true), isNotNull);
+    expect(await host(abi: 'B').check(), isNull);
+    await publish('2.0.1', sparkle: true);
+    expect((await kit.check())!.kind, UpdateKind.module);
+    expect((await host(abi: 'B').check())!.kind, UpdateKind.sparkle);
+    await publish('2.1.0-beta.2', channel: 'beta');
+    expect(await host(channel: 'beta').check(), isNotNull);
+    await expectLater(publish('2.1.0-beta.2'), throwsFormatException);
+  });
+
+  test(
+    'trial rejection, decoder failure, stale stage and concurrent activation',
+    () async {
+      await publish('2.0.0');
+      final stale = (await kit.check())!;
+      await publish('2.1.0');
+      await stage(kit);
+      await expectLater(kit.download(stale), throwsFormatException);
+      expect(await boot(kit), '2.1.0');
+      await expectLater(boot(kit), throwsStateError);
+      await kit.reject();
+      expect(await kit.check(), isNull);
+      await publish('2.2.0');
+      await stage(kit);
+      expect(await kit.boot<String>((_) => throw FormatException()), isNull);
+      expect(await boot(kit), isNull);
+    },
+  );
+
+  for (final target in ['windows-x64', 'linux-x64']) {
+    test(
+      '$target restores and re-verifies the full installer without executing it',
+      () async {
+        final ext = target.startsWith('linux') ? 'AppImage' : 'exe';
+        await publish('2.0.0', target: target, installer: 'setup.$ext');
+        final k = host(abi: 'B', target: target);
+        final events = <UpdateEvent>[];
+        k.events.listen(events.add);
+        await stage(k);
+        final fresh = host(abi: 'B', target: target);
+        expect((await fresh.pendingInstaller())!.version, '2.0.0');
+        expect(
+          events.map((e) => e.phase),
+          containsAllInOrder([
+            Phase.checking,
+            Phase.available,
+            Phase.downloading,
+            Phase.ready,
+          ]),
+        );
+        await dir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .singleWhere(
+              (f) => f.parent.path != dir.path && f.path.endsWith('.$ext'),
+            )
+            .writeAsBytes([1, 2, 4]);
+        await expectLater(fresh.pendingInstaller(), throwsFormatException);
+      },
+    );
+  }
+  test(
+    'cancel, serialize, retry, report errors and reject oversized downloads',
+    () async {
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      final slow = host(
+        client: MockClient((r) async {
+          started.complete();
+          await gate.future;
+          return http.Response('{}', 200);
+        }),
+      );
+      final first = slow.check();
+      await started.future;
+      await expectLater(slow.check(), throwsStateError);
+      slow.cancel();
+      gate.complete();
+      await expectLater(first, throwsA(isA<http.RequestAbortedException>()));
+      await expectLater(kit.check(), throwsA(isA<HttpException>()));
+      await publish('1.1.0');
+      final offer = (await kit.check())!;
+      server['main.evc'] = List.filled(100, 1);
+      await expectLater(kit.download(offer), throwsA(isA<HttpException>()));
+    },
+  );
+
+  test('auto download, no duplicate bytes and offline EVC execution', () async {
+    final bytes = compileModule({
+      'patch': {
+        'main.dart': "import 'package:flutter/widgets.dart'; Widget main()=> Text('hello');",
+      },
+    });
+    await publish('2.0.0', bytes: bytes);
+    final ready = kit.events.firstWhere((e) => e.phase == Phase.ready);
+    kit.schedule(autoDownload: true);
+    await ready.timeout(const Duration(seconds: 10));
+    kit.stop();
+    await stage(kit);
+    expect(hits.where((n) => n.endsWith('.evc')), hasLength(1));
+    server.clear();
+    final module = await kit.bootDart<Widget>();
+    expect((module!.value as Text).data, 'hello');
+    await kit.confirm();
+    expect((await host().bootDart<Widget>())!.trial, isFalse);
+  });
+
+  test('reject path traversal, non HTTPS and unusable metadata', () {
+    expect(() => Artifact('../app.exe', 5, 'a' * 64), throwsFormatException);
+    expect(
+      () => UpdateKit(
+        app: 'test',
+        channel: 'stable',
+        target: 'linux-x64',
+        current: '1.0.0',
+        abi: 'A',
+        feed: Uri.parse('http://example.com/update.json'),
+        storage: dir,
+        publicKey: public,
+      ),
+      throwsFormatException,
+    );
+  });
+}
