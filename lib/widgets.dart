@@ -8,6 +8,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
+export 'recovery_panel.dart';
+
 /// Keeps the original child mounted while applying an optional screen and assets.
 class UpdateSurface extends StatelessWidget {
   /// Host subtree whose navigation and form state should survive.

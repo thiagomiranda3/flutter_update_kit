@@ -1,0 +1,217 @@
+// Exercise the settings controls with real signed descriptors on local disk.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+class _Host {
+  final Directory root;
+  final SimpleKeyPair key;
+  late final UpdateKit kit;
+  final server = <String, List<int>>{};
+  int requests = 0;
+
+  _Host(this.root, this.key);
+
+  static Future<_Host> create() async {
+    final host = _Host(
+      await Directory.systemTemp.createTemp('panel-'),
+      await Ed25519().newKeyPair(),
+    );
+    host.kit = UpdateKit(
+      app: 'demo',
+      channel: 'stable',
+      target: 'linux-x64',
+      current: '1.0.0',
+      abi: 'test',
+      cohort: 0,
+      feed: Uri.https('example.invalid', '/index.json'),
+      storage: host.root,
+      publicKey: base64Encode((await host.key.extractPublicKey()).bytes),
+      client: MockClient((req) async {
+        host.requests++;
+        return http.Response.bytes(
+          host.server[req.url.pathSegments.last]!,
+          200,
+        );
+      }),
+    );
+    addTearDown(() async {
+      host.kit.dispose();
+      await host.root.delete(recursive: true);
+    });
+    return host;
+  }
+
+  Future<void> stage(
+    String version, {
+    bool installer = false,
+    String notes = '',
+  }) async {
+    final bytes = utf8.encode(version);
+    final name = installer ? 'demo.deb' : 'main.evc';
+    server[name] = bytes;
+    final asset = Artifact(
+      name,
+      bytes.length,
+      sha256.convert(bytes).toString(),
+    );
+    final release = Release(
+      app: kit.app,
+      channel: kit.channel,
+      version: version,
+      target: kit.target,
+      abi: kit.abi,
+      notes: notes,
+      installer: installer ? asset : null,
+      module: installer ? null : asset,
+    );
+    server['index.json'] = utf8.encode(await release.sign(key));
+    await kit.download((await kit.check())!);
+  }
+}
+
+Widget _page(
+  _Host host, [
+  Future<bool> Function(RecoveryAction, Release)? confirm,
+]) => MaterialApp(
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: RecoveryPanel(
+        kit: host.kit,
+        confirm: confirm,
+        labels: RecoveryLabels.ptBR,
+      ),
+    ),
+  ),
+);
+
+// Wait for real filesystem operations while advancing the widget clock.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 1000; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    if (find.byType(LinearProgressIndicator).evaluate().isEmpty) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  fail('Local journal did not settle');
+}
+
+void main() {
+  const labels = RecoveryLabels.ptBR;
+  testWidgets('approve an offline rollback after veto and staged discard', (
+    tester,
+  ) async {
+    final host = (await tester.runAsync(() async {
+      final h = await _Host.create();
+      for (final version in ['1.1.0', '1.2.0']) {
+        await h.stage(version);
+        await h.kit.boot(utf8.decode);
+        await h.kit.confirm();
+      }
+      await h.stage('1.3.0', installer: true);
+      return h;
+    }))!;
+    final requests = host.requests;
+    final actions = <(RecoveryAction, String)>[];
+    await tester.pumpWidget(
+      _page(host, (action, release) async {
+        actions.add((action, release.version));
+        return actions.length > 1;
+      }),
+    );
+    await settle(tester);
+    expect(find.text('Instalador baixado · 1.3.0'), findsOneWidget);
+    expect(find.text(labels.rollback), findsNothing);
+    await tester.tap(find.text(labels.discard));
+    await settle(tester);
+    expect(find.text(labels.discard), findsOneWidget);
+    await tester.tap(find.text(labels.discard));
+    await settle(tester);
+    expect(find.text(labels.discarded), findsOneWidget);
+    expect(find.text('Módulo anterior · 1.1.0'), findsOneWidget);
+    await tester.tap(find.text(labels.rollback));
+    await settle(tester);
+    expect(find.text(labels.restart), findsOneWidget);
+    expect(find.text('Módulo selecionado · 1.1.0'), findsOneWidget);
+    expect(find.text('Maior versão confirmada · 1.2.0'), findsOneWidget);
+    expect(host.requests, requests);
+    expect(actions, [
+      (RecoveryAction.discard, '1.3.0'),
+      (RecoveryAction.discard, '1.3.0'),
+      (RecoveryAction.rollback, '1.2.0'),
+    ]);
+  });
+  testWidgets(
+    'block a changed release, refresh, and leave trial decisions to boot',
+    (tester) async {
+      final host = (await tester.runAsync(() async {
+        final h = await _Host.create();
+        await h.stage('1.1.0');
+        return h;
+      }))!;
+      final consent = Completer<bool>();
+      await tester.pumpWidget(_page(host, (_, _) => consent.future));
+      await settle(tester);
+      await tester.tap(find.text(labels.discard));
+      await tester.pump();
+      expect(
+        tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed,
+        isNull,
+      );
+      await tester.runAsync(() => host.stage('1.1.0', notes: 'Changed terms'));
+      consent.complete(true);
+      await settle(tester);
+      expect(find.text(labels.failed), findsOneWidget);
+      expect(find.text(labels.discard), findsNothing);
+      await tester.tap(find.text(labels.refresh));
+      await settle(tester);
+      expect(find.text(labels.discard), findsOneWidget);
+      await tester.runAsync(() => host.kit.boot(utf8.decode));
+      await tester.tap(find.text(labels.refresh));
+      await settle(tester);
+      expect(
+        find.text('Versão em teste aguardando confirmação · 1.1.0'),
+        findsOneWidget,
+      );
+      expect(find.byType(OutlinedButton), findsNothing);
+    },
+  );
+  testWidgets('an approval cannot outlive the selected host or the panel', (
+    tester,
+  ) async {
+    final host = (await tester.runAsync(_Host.create))!;
+    final other = (await tester.runAsync(_Host.create))!;
+    for (final h in [host, other]) {
+      await tester.runAsync(() => h.stage('1.1.0'));
+    }
+    final first = Completer<bool>();
+    final second = Completer<bool>();
+    await tester.pumpWidget(_page(host));
+    await settle(tester);
+    expect(find.byType(OutlinedButton), findsNothing);
+    await tester.pumpWidget(_page(host, (_, _) => first.future));
+    await tester.tap(find.text(labels.discard));
+    await tester.pumpWidget(_page(other, (_, _) => second.future));
+    await settle(tester);
+    first.complete(true);
+    await tester.pump();
+    await tester.tap(find.text(labels.discard));
+    await tester.pumpWidget(const SizedBox());
+    second.complete(true);
+    await tester.pump();
+    for (final h in [host, other]) {
+      expect((await tester.runAsync(h.kit.recoveryStatus))!.pending, isNotNull);
+    }
+  });
+}
