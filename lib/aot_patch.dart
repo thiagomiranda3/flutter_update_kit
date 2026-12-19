@@ -20,7 +20,9 @@ const _limit = 128 * 1024 * 1024;
 Map<String, String> _inventory(Directory root) {
   final entries = <String, String>{};
   for (final entity in root.listSync(recursive: true, followLinks: false)) {
-    final name = p.relative(entity.path, from: root.path);
+    // The macOS bundle format uses POSIX names even on a Windows publisher.
+    final relative = p.relative(entity.path, from: root.path);
+    final name = p.posix.joinAll(p.split(relative));
     if (name == _app || name == '_CodeSignature/CodeResources') continue;
     entries[name] = switch (entity) {
       Link link => 'link:${link.targetSync()}',
@@ -59,8 +61,8 @@ Future<Uint8List> buildMacAotPatch({
   var verified = false;
   for (final name in {...before.keys, ...after.keys}) {
     if (before[name] != after[name]) {
-      final runner = p.dirname(name) == 'MacOS';
-      final leaf = p.basename(name);
+      final runner = p.posix.dirname(name) == 'MacOS';
+      final leaf = p.posix.basename(name);
       final binary =
           runner ||
           (name != _engine &&
@@ -97,7 +99,7 @@ Future<Uint8List> buildMacAotPatch({
     }
   }
   final runner = before.keys.singleWhere(
-    (name) => p.dirname(name) == 'MacOS' && name != 'MacOS/.DS_Store',
+    (name) => p.posix.dirname(name) == 'MacOS' && name != 'MacOS/.DS_Store',
   );
   final original = _read(base, _app);
   final target = _read(next, _app);
