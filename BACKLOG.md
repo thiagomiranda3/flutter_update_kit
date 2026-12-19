@@ -57,7 +57,13 @@ The Getman reference app lives on its dev branch.
   and stop an unsigned MSIX before installer handoff in the
   [Windows SDK probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50533301961/job/155924467485).
 - [ ] Exercise a trusted MSIX with App Installer and confirm the installed version.
-- [ ] Verify DEB and RPM installation and subsequent launch with real package managers.
+- [x] Verify DEB and RPM installation and subsequent launch with real package managers.
+  [Ubuntu package test](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50534081350/job/155926904621)
+  installed a minimal 1.0.0 fixture, launched it, delivered 2.0.0 via the
+  private desktop handler and checked both the package database and launch
+  after upgrading. Each manager used disposable storage as a regular user.
+- [ ] Validate distribution packages in interactive software centers with
+  platform signature prompts and an actual Flutter app.
 
 ## 0.8 — Developer experience
 
