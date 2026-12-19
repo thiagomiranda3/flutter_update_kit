@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Measure and clear interrupted transfers with `downloadCacheUsage()` and
+  `clearDownloadCache()`. Shared chunks are opt-in.
+
 * Sign cumulative withdrawals with `withdraw` and inspect local policy
   with `revokedVersions()`. Preserve healthy modules and policy copies
   across transient storage errors before decoder entry.

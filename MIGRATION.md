@@ -227,6 +227,21 @@ If ranges are unavailable or the estimated cost
 is too high, the client uses the complete artifact. Large maps fall back to
 the fixed 2 MiB format. Old clients ignore the new map and use the full file.
 
+Use the same client for cache maintenance while transfers are idle.
+
+```dart
+final usage = await kit.downloadCacheUsage();
+if (usage.temporaryBytes > 50 * 1024 * 1024) {
+  await kit.clearDownloadCache();
+}
+```
+
+Both calls return file counts and logical byte sizes. They leave installed
+modules, fallback versions, staged installers and local policies intact.
+Pass `includeSharedChunks: true` to both calls to include the chunk cache
+shared by channels and ABIs for this app and target. Coordinate that cleanup
+across app processes. The next transfer may need to start over.
+
 To enable optional compression, configure zstdPath with an absolute trusted
 Zstandard executable on publisher and client. Publish the generated .zst
 sidecar alongside the original installer. Signed frame hashes are checked

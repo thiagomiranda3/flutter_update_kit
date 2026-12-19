@@ -160,6 +160,16 @@ void main() {
     await stage('1.9.0', [...unique.map((n) => n + 40), 70, 70, 70]);
     expect(ranges, hasLength(18));
     expect(ranges.last, 'bytes=4456448-4718591');
+    final retained = await host.downloadCacheUsage(includeSharedChunks: true);
+    expect(retained.chunkBytes, 4 * size);
+    expect(retained.chunkFiles, 4);
+    expect((await host.clearDownloadCache()).chunkFiles, 0);
+    expect(await host.clearDownloadCache(includeSharedChunks: true), retained);
+    expect(
+      (await host.downloadCacheUsage(includeSharedChunks: true)).chunkBytes,
+      0,
+    );
+    expect((await host.pendingInstaller())!.version, '1.9.0');
   });
   final zstd = Platform.environment['KIT_TEST_ZSTD'];
   test('signed Zstandard frame downloads only compressed bytes and recovers if corrupt', () async {

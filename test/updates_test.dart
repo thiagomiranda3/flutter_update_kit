@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -922,6 +923,80 @@ void main() {
       },
     );
   }
+
+  test(
+    'clearing a resumable transfer preserves confirmed and staged releases',
+    () async {
+      await publish('1.1.0');
+      await stage(kit);
+      await boot(kit);
+      await kit.confirm();
+      await publish('1.2.0');
+      await stage(kit);
+      await publish('1.3.0');
+      final client = host(
+        retries: 0,
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('.json')) {
+            return http.Response.bytes(server['update.json']!, 200);
+          }
+          return http.Response.bytes([1, 2], 200, headers: {'etag': '"a"'});
+        }),
+      );
+      await expectLater(stage(client), throwsA(isA<http.ClientException>()));
+      final partial = await dir
+          .list(recursive: true)
+          .firstWhere((e) => e.path.endsWith('.part'));
+      final folder = partial.parent;
+      final unrelated = await File('${folder.path}/other.part')
+          .writeAsString('keep');
+      final abandoned = await File('${folder.path}/aot-${'d' * 64}.aot')
+          .writeAsBytes([1]);
+      final usage = await kit.downloadCacheUsage();
+      expect(usage, (
+        temporaryFiles: 3,
+        temporaryBytes: 6,
+        chunkFiles: 0,
+        chunkBytes: 0,
+      ));
+      expect(await kit.clearDownloadCache(), usage);
+      expect(await unrelated.readAsString(), 'keep');
+      expect(await partial.exists(), isFalse);
+      expect(await abandoned.exists(), isFalse);
+      expect((await kit.clearDownloadCache()).temporaryFiles, 0);
+      final status = await kit.recoveryStatus();
+      expect(status.pending!.version, '1.2.0');
+      expect(status.active!.version, '1.1.0');
+      expect(await boot(kit), '1.2.0');
+      await kit.reject();
+      expect(await boot(kit), '1.1.0');
+    },
+  );
+
+  test(
+    'cache cleanup skips linked files and refuses a linked chunk directory',
+    () async {
+      await kit.skip('1.1.0');
+      final root = dir.listSync().whereType<Directory>().single;
+      final other = await dir.createTemp('external');
+      final actual = await File('${other.path}/${'d' * 64}')
+          .writeAsString('keep');
+      final link = await Link('${root.path}/${'e' * 64}.part')
+          .create(actual.path);
+      final cacheName = sha256.convert(
+        utf8.encode(jsonEncode([kit.app, kit.target])),
+      );
+      await Link('${dir.path}/chunks-$cacheName').create(other.path);
+      expect((await kit.clearDownloadCache()).temporaryFiles, 0);
+      await expectLater(
+        kit.clearDownloadCache(includeSharedChunks: true),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await link.exists(), isTrue);
+      expect(await actual.readAsString(), 'keep');
+    },
+    skip: Platform.isWindows,
+  );
 
   test('a linked storage namespace cannot redirect app writes', () async {
     await kit.skip('1.1.0');

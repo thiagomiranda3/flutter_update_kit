@@ -28,4 +28,5 @@ part 'transfer.dart';
 part 'lifecycle.dart';
 part 'github.dart';
 part 'chunks.dart';
+part 'download_cache.dart';
 part 'zstandard.dart';
