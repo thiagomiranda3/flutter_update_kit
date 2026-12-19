@@ -89,8 +89,9 @@ void main() {
             ),
           }),
         );
-        if (req.url.path == '/labels.overlay')
+        if (req.url.path == '/labels.overlay') {
           return http.Response.bytes(bytes, 200);
+        }
         expect(req.url.path, '/feed.json');
         final wire = await Release(
           app: 'mobile',
