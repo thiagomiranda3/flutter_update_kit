@@ -285,3 +285,44 @@ header, encoder time, peak process RSS through encoding and a byte
 reconstruction check. Peak RSS includes the Dart VM, JIT and both input
 buffers. Measure release builds on the same machine for useful comparisons.
 This command neither signs nor executes the input images.
+
+### Measure verification on macOS
+
+Compile the probe with the same Swift verifier as the host. Replace
+`getman` with the executable basename inside the app's `Contents/MacOS`.
+Use a disposable local directory and the public key of the AOT signer.
+The first invocation prepares an offline receipt in a **new** file.
+Run the second invocation several times in separate processes.
+
+```sh
+mkdir -p build
+xcrun swiftc -O macos/flutter_update_kit/Sources/flutter_update_kit/AOTPatch.swift \
+  tool/measure_receipt.swift -o build/measure_receipt
+build/measure_receipt Base.app getman patch.bin "$AOT_PUBLIC_KEY" build/receipt.bin
+build/measure_receipt Base.app getman build/receipt.bin "$AOT_PUBLIC_KEY"
+```
+
+The JSON output reports the authenticated sequence, reconstructed image
+size, time to read and verify the receipt in microseconds and process peak
+RSS in bytes. The probe never loads the image. It excludes temporary
+framework creation, platform code validation, engine startup and rendering.
+Keep the receipt private and outside the application bundle.
+
+In one local comparison the previous and streaming verifiers used the same
+signed receipt, Getman code image, Flutter engine and a fixture runner.
+After one warm-up, nine alternating optimized runs per variant gave the
+following medians. These measurements describe this machine and build.
+
+| Verifier | Read and verify | Peak process RSS |
+|---|---:|---:|
+| Full-file reads | 50.6 ms | 123.3 MiB |
+| 256 KiB reads | 44.2 ms | 36.6 MiB |
+| 1 MiB reads | 46.3 ms | 39.1 MiB |
+| 2 MiB reads | 44.3 ms | 40.0 MiB |
+
+The full Getman dev pilot measured three fresh processes per build with
+revision 302 already confirmed. Median peak RSS through the first Flutter
+frame fell from 251.3 to 163.5 MiB. Median time from process launch through
+`endOfFrame` rose from 327 to 366 ms. The two builds also used different
+launch paths. Caches were warm. This run cannot attribute the difference
+in frame time to the verifier or predict cold starts.

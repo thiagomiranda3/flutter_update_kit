@@ -106,6 +106,14 @@ The Getman reference app lives on its dev branch.
 
 ## Verification notes
 
+- The [receipt benchmark](AOT.md#measure-verification-on-macos) separates
+  verification from full host startup. Two instrumented Getman dev runs
+  used 17 processes each, including path controls, an interrupted trial,
+  explicit rollback and a damaged confirmed image. The final run used
+  canonical paths for all eleven update and recovery launches. None of
+  those eleven emitted the sandbox extension warning. A true cold-cache
+  startup study and physical disk exhaustion remain outstanding.
+
 - In a disposable macOS Getman dev host, two launches using the
   `/var/folders` alias emitted the sandbox extension warning. Two launches
   of the very same bundle via its resolved `/private/var/folders` path and

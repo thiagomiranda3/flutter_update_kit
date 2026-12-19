@@ -131,6 +131,37 @@ void main() {
       }
 
       await decode(utf8.encode('longer replacement'));
+      final tool = await Process.run('/usr/bin/swiftc', [
+        '-O',
+        '-target',
+        '$arch-apple-macosx12.0',
+        'macos/flutter_update_kit/Sources/flutter_update_kit/AOTPatch.swift',
+        'tool/measure_receipt.swift',
+        '-o',
+        '$root/measure',
+      ]);
+      expect(tool.exitCode, 0, reason: tool.stderr.toString());
+      final public = base64Encode(File('$root/key').readAsBytesSync());
+      Future<ProcessResult> measure(String input, [String? output]) =>
+          Process.run('$root/measure', [
+            base.path,
+            'runner',
+            input,
+            public,
+            ?output,
+          ]);
+      final saved = File('$root/receipt');
+      final prepare = await measure('$root/patch', saved.path);
+      expect(prepare.exitCode, 0, reason: prepare.stderr.toString());
+      expect((await measure('$root/patch', saved.path)).exitCode, 1);
+      final measured = await measure(saved.path);
+      expect(measured.exitCode, 0, reason: measured.stderr.toString());
+      final report = jsonDecode(measured.stdout);
+      expect(report['imageBytes'], 'longer replacement'.length);
+      expect(report['sequence'], 7);
+      expect(report['peakProcessRssBytes'], greaterThan(0));
+      await saved.writeAsBytes([0], mode: FileMode.append);
+      expect((await measure(saved.path)).exitCode, 1);
       final old = randomBytes();
       file(base, binary).writeAsBytesSync(old);
       for (final (bytes, _) in variants(old)) {
