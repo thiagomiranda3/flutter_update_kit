@@ -22,6 +22,7 @@ void main() {
       final oldKey = base64Encode((await old.extractPublicKey()).bytes);
       final nextKey = base64Encode((await next.extractPublicKey()).bytes);
       final release = Release(
+        sequence: 10,
         app: 'demo',
         channel: 'stable',
         target: 'linux-x64',
@@ -44,6 +45,7 @@ void main() {
         publicKey: oldKey,
         additionalPublicKeys: [nextKey],
         revokedPublicKeys: {oldKey},
+        minimumSequence: 10,
         prepareToQuit: () async => false,
         quit: () async => fail('Unexpected quit'),
       );
@@ -71,6 +73,10 @@ void main() {
       addTearDown(session.dispose);
       await expectLater(session.check(), throwsFormatException);
       expect(session.available, isNull);
+      wire = await release
+          .promote(toChannel: 'stable', toVersion: '2.0.0', nextSequence: 9)
+          .sign(next);
+      await expectLater(session.check(), throwsFormatException);
       wire = await release.sign(next);
       expect((await session.check())!.version, '2.0.0');
       wire = await release.sign(old);

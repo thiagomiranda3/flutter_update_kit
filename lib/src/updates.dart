@@ -87,6 +87,12 @@ class UpdateKit {
   final List<SimplePublicKey> _additional;
   final Set<String> _revokedKeys;
 
+  /// Smallest signed sequence accepted for new offers and activations.
+  /// Embed this floor in a trusted host to protect first use and key rotation.
+  /// Zero accepts unsequenced feeds until a sequenced policy is observed.
+  /// Previously confirmed modules retain their normal recovery rules.
+  final int minimumSequence;
+
   /// Selects data overlays instead of bytecode for the module contract.
   final bool overlays;
 
@@ -152,6 +158,7 @@ class UpdateKit {
     required String publicKey,
     List<String> additionalPublicKeys = const [],
     Set<String> revokedPublicKeys = const {},
+    this.minimumSequence = 0,
     this.overlays = false,
     this.zstdPath,
     this.freeBytes,
@@ -205,6 +212,7 @@ class UpdateKit {
        _client = client ?? http.Client(),
        _ownsClient = client == null {
     _version(current);
+    _require(minimumSequence >= 0, 'Invalid minimum release sequence');
     if ((Platform.isAndroid || Platform.isIOS) && !overlays) {
       throw UnsupportedError(
         'Use PlatformUpdates for store releases or enable data overlays',
@@ -643,6 +651,7 @@ class UpdateKit {
   }
 
   Future<bool> _permitted(Release release, {bool activating = false}) async {
+    if (activating && release.sequence < minimumSequence) return false;
     final latest = await _policy();
     if (latest == null) return release.sequence == 0;
     if (latest.sequence < release.sequence ||
@@ -728,6 +737,10 @@ class UpdateKit {
           release.channel == channel &&
           release.target == target,
       'Wrong feed',
+    );
+    _require(
+      release.sequence >= minimumSequence,
+      'Release below host minimum sequence',
     );
     await _rememberPolicy(release, envelope);
     final state = await _read();
@@ -1129,6 +1142,9 @@ class UpdateKit {
       late T value;
       try {
         release = await _cached(id);
+        // The same bytes may be reissued under an eligible newer policy.
+        // Keep this candidate pending without recording a failed trial.
+        if (trial && release.sequence < minimumSequence) continue;
         final asset = release.module!;
         _require(
           _compatible(release) &&

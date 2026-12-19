@@ -116,6 +116,33 @@ void main() {
       isTrue,
     );
   });
+  test('a stricter host refuses a carried AOT offer before handoff', () async {
+    final offer = (await client.check())!;
+    final guarded = UpdateKit(
+      app: 'demo',
+      channel: 'stable',
+      target: 'macos-arm64',
+      current: '1.0.0',
+      abi: 'runner-2',
+      storage: root,
+      publicKey: base64Encode((await signer.extractPublicKey()).bytes),
+      feed: Uri.https('example.org', '/update.json'),
+      minimumSequence: 2,
+      client: MockClient((_) async => fail('Unexpected network request')),
+    );
+    addTearDown(guarded.dispose);
+    expect(guarded.canStageAot(offer, runningVersion: '1.0.0'), isFalse);
+    await expectLater(
+      guarded.stageAotOrFallback(
+        offer,
+        runningVersion: '1.0.0',
+        stage: (_) async => fail('Unexpected staging'),
+        approveFallback: (_, _) async => fail('Unexpected fallback'),
+      ),
+      throwsFormatException,
+    );
+  });
+
   test('policy, version and baseline gate transport', () async {
     final offer = (await client.check())!;
     Future<void> never(Uint8List _) async => fail('Unexpected staging');

@@ -119,7 +119,9 @@ final updates = PlatformUpdates(version: installedVersion, desktop: desktop);
 
 For a signer transition, include the replacement verification key in
 `additionalPublicKeys` before changing signers. Once the switch is complete,
-an updated host can list the old key in `revokedPublicKeys`. These options
+ship the new primary and list the old key in `revokedPublicKeys`. A
+`minimumSequence` from the trusted host [protects first use after
+rotation](MIGRATION.md#set-a-minimum-policy-sequence). These options
 apply to both desktop sources. Keep key selection in the trusted host.
 
 The kit calls the credential provider separately for each GitHub API

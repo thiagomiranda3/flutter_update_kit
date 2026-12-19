@@ -31,6 +31,7 @@ void main() {
     String target = 'macos-arm64',
     String channel = 'stable',
     int cohort = 0,
+    int minimumSequence = 0,
     int retries = 2,
     List<Uri> mirrors = const [],
     bool recheckInstallers = false,
@@ -48,6 +49,7 @@ void main() {
       storage: dir,
       publicKey: public,
       cohort: cohort,
+      minimumSequence: minimumSequence,
       retries: retries,
       mirrors: mirrors,
       recheckInstallers: recheckInstallers,
@@ -1431,6 +1433,60 @@ void main() {
     expect(await logic.invoke<int>({'value': 0}, () => -1), -1);
     expect(logic.disabled, isTrue);
     expect(await logic.invoke<int>({'value': 3}, () => -2), -2);
+  });
+
+  test(
+    'embedded sequence floor protects first use, pending and confirmed modules',
+    () async {
+      expect(() => host(minimumSequence: -1), throwsFormatException);
+      await publish('1.1.0');
+      final guarded = host(minimumSequence: 5);
+      await expectLater(guarded.check(manual: true), throwsFormatException);
+      await stage(kit);
+      expect(await boot(kit), '1.1.0');
+      await kit.confirm();
+      await publish('1.2.0');
+      final signed = await Release.verify(
+        utf8.decode(server['update.json']!),
+        await key.extractPublicKey(),
+      );
+      Future<void> issue(int n) async {
+        final release = signed.promote(
+          toChannel: 'stable',
+          toVersion: '1.2.0',
+          nextSequence: n,
+        );
+        server['update.json'] = utf8.encode(await release.sign(key));
+      }
+
+      await issue(4);
+      await expectLater(guarded.check(), throwsFormatException);
+      final stale = (await kit.check())!;
+      await expectLater(guarded.download(stale), throwsFormatException);
+      await kit.download(stale);
+      expect(await boot(guarded), '1.1.0');
+      expect((await guarded.recoveryStatus()).pending?.version, '1.2.0');
+      await issue(5);
+      await stage(guarded);
+      expect(await boot(guarded), '1.2.0');
+      await guarded.confirm();
+      await issue(4);
+      await expectLater(guarded.check(), throwsFormatException);
+    },
+  );
+
+  test('embedded sequence floor blocks offline installer handoff', () async {
+    await publish('1.1.0', target: 'windows-x64', installer: 'tool.exe');
+    final legacy = host(target: 'windows-x64', abi: 'installer');
+    await stage(legacy);
+    final guarded = host(
+      target: 'windows-x64',
+      abi: 'installer',
+      minimumSequence: 1,
+    );
+    expect(await guarded.pendingInstaller(), isNull);
+    await expectLater(guarded.launchInstaller(), throwsStateError);
+    expect((await legacy.pendingInstaller())?.version, '1.1.0');
   });
 
   test(

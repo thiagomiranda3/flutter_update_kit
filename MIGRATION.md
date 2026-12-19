@@ -175,6 +175,25 @@ controls mandatory UI and exit vetoes. Ship a new primary key and local
 revokedPublicKeys in a trusted app update when retiring a key. Changing the
 primary key changes the cache identity. Plan rotation before retiring signers.
 
+### Set a minimum policy sequence
+
+For a fresh install or primary-key change, embed a known publication
+sequence in the trusted host using `minimumSequence` on `UpdateKit`,
+`DesktopFeed` or `GitHubDesktopFeed`. For example, a floor of 42 rejects
+sequences 0 through 41 even on a manual check with empty local storage.
+Keep publishing higher sequences with the cumulative withdrawal list.
+The default is zero for compatibility.
+
+The same floor applies to new module trials, installer handoff and
+signed AOT delivery through the kit. An older pending module can be
+reissued under a newer eligible policy. Confirmed modules remain subject
+to the normal signature, recovery and revocation rules. The native AOT
+loader maintains its independent sequence journal.
+
+When retiring a primary key, ship the replacement as the new primary.
+If all cached policies are signed only by retired keys, that old namespace
+cannot authenticate its policy history and refuses further updates.
+
 ### Withdraw a release using a signed policy
 
 Start with the latest authenticated manifest for the app, target and

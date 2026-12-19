@@ -121,6 +121,10 @@ class DesktopFeed {
   /// Base64 public Ed25519 verification key.
   final String publicKey;
 
+  /// Lowest signed release sequence the trusted host permits on first use
+  /// and during installer activation. Zero preserves legacy feeds.
+  final int minimumSequence;
+
   /// Additional host-pinned verification keys during a signer transition.
   /// Accepts up to four base64 Ed25519 public keys.
   final List<String> additionalPublicKeys;
@@ -186,6 +190,7 @@ class DesktopFeed {
   const DesktopFeed({
     required this.url,
     required this.publicKey,
+    this.minimumSequence = 0,
     this.additionalPublicKeys = const [],
     this.revokedPublicKeys = const {},
     required this.app,
@@ -218,6 +223,7 @@ class GitHubDesktopFeed extends DesktopFeed {
   GitHubDesktopFeed({
     required this.source,
     required super.publicKey,
+    super.minimumSequence,
     super.additionalPublicKeys,
     super.revokedPublicKeys,
     required super.app,

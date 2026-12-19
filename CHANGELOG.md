@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Pin a minimum signed release sequence in the host for initial checks,
+  signing-key changes and activation of pending updates.
+
 * Use `GitHubDesktopFeed` for signed public or private releases with
   `PlatformUpdates`. Both desktop feed types support per-request bearer
   credentials and host-managed rotation of signing keys.

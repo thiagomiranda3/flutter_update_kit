@@ -43,6 +43,7 @@ extension CodePushFeed on UpdateKit {
     return !Platform.isAndroid &&
         !Platform.isIOS &&
         patch != null &&
+        release.sequence >= minimumSequence &&
         release.target == target &&
         release.app == app &&
         release.channel == channel &&
@@ -55,7 +56,8 @@ extension CodePushFeed on UpdateKit {
 
   Future<bool> _allowedAot(Release release) async {
     final policy = await _policy();
-    return policy != null &&
+    return release.sequence >= minimumSequence &&
+        policy != null &&
         policy._sameRelease(release) &&
         !policy.revoked.contains(release.version) &&
         await installationCohort() < policy.rollout;
