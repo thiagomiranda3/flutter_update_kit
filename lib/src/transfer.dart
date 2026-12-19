@@ -126,9 +126,45 @@ Future<Map<int, int>> _seedOffsets(
   };
 }
 
+/// A payload request would exceed the caller's per-download byte allowance.
+/// This is a request planning limit. It excludes metadata, headers, server
+/// error responses and any extra data sent by a misbehaving server.
+class TransferLimitException implements Exception {
+  /// Allowance for this operation.
+  final int limit;
+
+  /// Payload bytes received or reserved by simultaneous requests.
+  final int committed;
+
+  /// Additional bytes required for the denied request.
+  final int requested;
+
+  TransferLimitException._(this.limit, this.committed, this.requested);
+
+  @override
+  String toString() => 'Update would exceed the transfer limit';
+}
+
 // Meter accepted response body bytes before assembly, including discarded
 // ranges and compressed frames. A shared request contributes exactly once.
 class _TransferMeter {
+  final int? limit;
+  int _committed = 0;
+
+  _TransferMeter(this.limit);
+
+  // Reserve synchronously before credentials or network I/O. Other ranges
+  // cannot spend these bytes while a response is still in flight.
+  void reserve(int bytes) {
+    final max = limit;
+    if (max != null && bytes > max - _committed) {
+      throw TransferLimitException._(max, _committed, bytes);
+    }
+    _committed += bytes;
+  }
+
+  void release(int unused) => _committed -= unused;
+
   final clock = Stopwatch()..start();
   int transferred = 0;
   int get speed => transferred * 1000000 ~/ max(1, clock.elapsedMicroseconds);
@@ -195,6 +231,7 @@ extension _Transfer on UpdateKit {
     File destination,
     File? seed, {
     Artifact? alternate,
+    int? maxTransferBytes,
   }) async {
     final asset = alternate ?? update.artifact!;
     final url = update._assets.isEmpty
@@ -204,7 +241,7 @@ extension _Transfer on UpdateKit {
     final compressed = _compressedAsset(update, asset);
     final partial = _file('$id.part');
     final marker = _file('$id.validator');
-    final meter = _TransferMeter();
+    final meter = _TransferMeter(maxTransferBytes);
     var fullOnly = false;
     var preservePrefix = false;
 
@@ -365,7 +402,10 @@ extension _Transfer on UpdateKit {
           );
         }
       }
-      if (!_temporary(error) || !await marker.exists()) await erase();
+      if ((!_temporary(error) && error is! TransferLimitException) ||
+          !await marker.exists()) {
+        await erase();
+      }
       rethrow;
     }
   }

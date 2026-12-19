@@ -125,6 +125,29 @@ repair, rejected range or changed local file can increase the actual cost.
 Show the full size alongside the estimate on metered connections. Sparkle
 manages its own transfer and cannot be estimated with this method.
 
+### Limit a download on a metered network
+
+Pass `maxTransferBytes` to `kit.download` to refuse payload requests that
+would exceed the allowance for this call. Zero allows reuse of local data
+only. This example refuses a cost increase after a preview.
+
+```dart
+final plan = await kit.estimateDownload(offer, reuseFrom: previousFile);
+try {
+  await kit.download(offer, reuseFrom: previousFile, maxTransferBytes: plan.bytes);
+} on TransferLimitException {
+  // Offer a fresh check or ask before trying a larger allowance.
+}
+```
+
+Each parallel GET reserves its entire requested range before dispatch.
+A retry still counts bytes already received. A rejected range cannot
+trigger a full-file request over budget. Valid paused prefixes are
+retained when their remaining GET is refused. A new call gets a new
+allowance. This limits planned payload bytes. Network billing may also
+include feed metadata, headers, redirects, rejected bodies and transport
+overhead. This option applies to module and installer downloads.
+
 ### Measure two installer builds offline
 
 Run `fvm dart run tool/compare_installers.dart old.exe new.exe` from the

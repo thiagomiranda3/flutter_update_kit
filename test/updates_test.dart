@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart';
@@ -1230,6 +1231,14 @@ void main() {
         ));
         expect(fresh.lastEvent, same(availableEvent));
         expect(ranges, [null]);
+        if (resume == 'resume') {
+          await expectLater(
+            fresh.download(availableEvent.update!, maxTransferBytes: 2),
+            throwsA(isA<TransferLimitException>()),
+          );
+          expect((await fresh.downloadCacheUsage()).temporaryFiles, 2);
+          expect(ranges, [null]);
+        }
         if (lowSpace) {
           await expectLater(stage(fresh), throwsA(isA<FileSystemException>()));
           expect(ranges, [null]);
@@ -2715,6 +2724,136 @@ void main() {
     await file.writeAsString('42');
     expect(await install('2.2.0').installationCohort(), 42);
   });
+  test('payload budget rejects a whole file before the first GET', () async {
+    await publish('2.0.0');
+    final offer = (await kit.check())!;
+    await expectLater(
+      kit.download(offer, maxTransferBytes: -1),
+      throwsArgumentError,
+    );
+    await expectLater(
+      kit.download(offer, maxTransferBytes: 4),
+      throwsA(
+        isA<TransferLimitException>()
+            .having((e) => e.limit, 'limit', 4)
+            .having((e) => e.committed, 'committed', 0)
+            .having((e) => e.requested, 'requested', 5),
+      ),
+    );
+    expect(hits, ['update.json']);
+    expect((await kit.downloadCacheUsage()).temporaryFiles, 0);
+    expect((await kit.recoveryStatus()).pending, isNull);
+    await kit.download(offer, maxTransferBytes: 5);
+    expect(hits, ['update.json', 'main.evc']);
+    expect(await boot(kit), '2.0.0');
+  });
+
+  test('retry only releases the unread portion of the response', () async {
+    await publish('2.0.0');
+    var calls = 0;
+    final client = host(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('.json')) {
+          return http.Response.bytes(server['update.json']!, 200);
+        }
+        calls++;
+        return http.Response.bytes(
+          calls == 1 ? [1, 2] : server['main.evc']!,
+          200,
+        );
+      }),
+    );
+    final offer = (await client.check())!;
+    await expectLater(
+      client.download(offer, maxTransferBytes: 6),
+      throwsA(
+        isA<TransferLimitException>().having(
+          (e) => e.committed,
+          'committed',
+          2,
+        ),
+      ),
+    );
+    expect(calls, 1);
+    await client.download(offer, maxTransferBytes: 5);
+    expect(calls, 2);
+    expect(await boot(client), '2.0.0');
+  });
+
+  for (final scenario in ['ignored', 'parallel', 'exact']) {
+    test(
+      'transfer budget covers range requests and full fallback: $scenario',
+      () async {
+        const length = ContentChunk.minimum;
+        final data = Uint8List(3 * length)..fillRange(length, 2 * length, 1);
+        final asset = Artifact(
+          'new.AppImage',
+          data.length,
+          sha256.convert(data).toString(),
+          chunks: [
+            for (var i = 0; i < 3; i++)
+              ContentChunk(
+                length,
+                sha256
+                    .convert(
+                      Uint8List.sublistView(data, i * length, (i + 1) * length),
+                    )
+                    .toString(),
+              ),
+          ],
+        );
+        final wire = await Release(
+          app: 'demo',
+          target: 'linux-x64',
+          channel: 'stable',
+          version: '2.0.0',
+          installer: asset,
+        ).sign(key);
+        final ranges = <String?>[];
+        final client = host(
+          target: 'linux-x64',
+          client: MockClient((request) async {
+            if (request.url.path.endsWith('.json')) {
+              return http.Response(wire, 200);
+            }
+            final range = request.headers['range'];
+            ranges.add(range);
+            if (range == null || scenario == 'ignored') {
+              return http.Response.bytes(data, 200);
+            }
+            final start = range.startsWith('bytes=0-') ? 0 : length;
+            return http.Response.bytes(
+              data.sublist(start, start + length),
+              206,
+              headers: {
+                'content-range':
+                    'bytes $start-${start + length - 1}/${data.length}',
+              },
+            );
+          }),
+        );
+        final offer = (await client.check())!;
+        final task = client.download(
+          offer,
+          maxTransferBytes: 2 * length - (scenario == 'parallel' ? 1 : 0),
+        );
+        if (scenario == 'exact') {
+          await task;
+          expect(ranges, hasLength(2));
+          expect(client.lastEvent!.transferred, 2 * length);
+          expect(await client.pendingInstaller(), isNotNull);
+        } else {
+          await expectLater(task, throwsA(isA<TransferLimitException>()));
+          expect(await client.pendingInstaller(), isNull);
+          expect((await client.downloadCacheUsage()).temporaryFiles, 0);
+          if (scenario == 'parallel') {
+            expect(ranges.length, lessThanOrEqualTo(1));
+          }
+        }
+        expect(ranges, isNot(contains(null)));
+      },
+    );
+  }
   test(
     'reassemble reordered blocks completely offline after the offer',
     () async {
@@ -2737,7 +2876,7 @@ void main() {
       final client = host(target: 'linux-x64');
       final update = await client.check();
       server.clear();
-      await client.download(update!, reuseFrom: seed);
+      await client.download(update!, reuseFrom: seed, maxTransferBytes: 0);
       expect((await client.pendingInstaller())?.version, '3.0.0');
       expect(hits, ['update.json']);
     },

@@ -384,6 +384,8 @@ extension _ChunkTransfer on UpdateKit {
             throw const _RangeUnavailable();
           }
           return inflated;
+        } on TransferLimitException {
+          rethrow;
         } on _TransientHttp {
           // Do not turn a rate limit into an immediate full download.
           rethrow;

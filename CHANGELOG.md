@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Limit planned payload GETs with `maxTransferBytes` on `kit.download`,
+  accounting for simultaneous ranges, retries and full-file fallback.
+
 * Show the estimated transfer and full installer size before desktop
   approval with `previewDownload`. Include English and Portuguese labels.
 

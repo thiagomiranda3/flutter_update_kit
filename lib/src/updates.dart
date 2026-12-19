@@ -892,17 +892,18 @@ class UpdateKit {
     String? ifRange,
     Future<void> Function(Map<String, String>)? onHeaders,
   }) async {
-    var received = false;
+    var received = 0;
     for (final location in [
       url,
       for (final base in mirrors) base.resolve(url.pathSegments.last),
     ]) {
+      meter?.reserve(limit);
       try {
         await _fetchOne(
           location,
           limit,
           (bytes) {
-            received = true;
+            received += bytes.length;
             if (meter != null) meter.transferred += bytes.length;
             return consume(bytes);
           },
@@ -913,13 +914,15 @@ class UpdateKit {
         );
         return;
       } catch (e) {
-        if (received ||
+        if (received > 0 ||
             !_temporary(e) ||
             _cancelled ||
             mirrors.isEmpty ||
             location == mirrors.last.resolve(url.pathSegments.last)) {
           rethrow;
         }
+      } finally {
+        meter?.release(limit - received);
       }
     }
   }
@@ -1207,11 +1210,26 @@ class UpdateKit {
   }
 
   /// Supply the previous installer or current AppImage to reuse signed blocks.
-  Future<void> download(Update update, {File? reuseFrom}) => _run(() async {
+  /// Set [maxTransferBytes] to refuse payload GETs over a remaining budget,
+  /// including retries and full-file fallback. Zero permits local reuse only.
+  /// Metadata and protocol overhead are excluded. A refused request throws
+  /// [TransferLimitException] without staging the update.
+  Future<void> download(
+    Update update, {
+    File? reuseFrom,
+    int? maxTransferBytes,
+  }) => _run(() async {
+    if (maxTransferBytes != null && maxTransferBytes < 0) {
+      throw ArgumentError.value(maxTransferBytes, 'maxTransferBytes');
+    }
     final offer = recheckInstallers && update.kind == UpdateKind.installer
         ? await _recheckInstaller(update.release)
         : update;
-    await _download(offer, reuseFrom: reuseFrom);
+    await _download(
+      offer,
+      reuseFrom: reuseFrom,
+      maxTransferBytes: maxTransferBytes,
+    );
   });
 
   Future<Update> _recheckInstaller(Release expected) async {
@@ -1246,7 +1264,11 @@ class UpdateKit {
     return (release: release, state: state);
   }
 
-  Future<void> _download(Update update, {File? reuseFrom}) async {
+  Future<void> _download(
+    Update update, {
+    File? reuseFrom,
+    int? maxTransferBytes,
+  }) async {
     final (:release, :state) = await _verifyDownload(update);
     final asset = update.artifact!;
     final id = _id(release);
@@ -1258,6 +1280,7 @@ class UpdateKit {
             id,
             destination,
             await _installerSeed(update, reuseFrom),
+            maxTransferBytes: maxTransferBytes,
           );
     if (_cancelled) throw http.RequestAbortedException(feed);
     await _replaceLocal(
