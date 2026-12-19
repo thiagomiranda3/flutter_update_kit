@@ -94,7 +94,22 @@ struct DecoderProbe {
         do {
             let patch = try decode(bytes)
             precondition(patch.sequence == 7 && patch.executable == expected)
-            var stored = patch.receipt + patch.executable
+            let slot = root.appendingPathComponent("output.bin")
+            try Data("uncommitted".utf8).write(to: slot)
+            do {
+                try patch.writeReceipt(to: slot)
+                fatalError("Replaced an existing receipt without permission")
+            } catch {
+                let original = try Data(contentsOf: slot)
+                precondition(original == Data("uncommitted".utf8))
+            }
+            try patch.writeReceipt(to: slot, replace: true)
+            let attrs = try FileManager.default.attributesOfItem(atPath: slot.path)
+            precondition(attrs[.posixPermissions] as? Int == 0o600)
+            let files = try FileManager.default.contentsOfDirectory(atPath: root.path)
+            precondition(!files.contains { $0.hasPrefix("patch-work-") })
+            var stored = try Data(contentsOf: slot)
+            precondition(stored == patch.receipt + patch.executable)
             phase = "recheck stored"
             let checked = try decode(stored, staged: true)
             precondition(checked.executable == expected)

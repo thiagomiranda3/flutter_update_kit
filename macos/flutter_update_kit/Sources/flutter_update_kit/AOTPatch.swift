@@ -2,6 +2,7 @@
 // No remote filenames, archive extraction or changes to the installed app.
 import Compression
 import CryptoKit
+import Darwin
 import Foundation
 
 enum AOTError: Error {
@@ -16,6 +17,35 @@ struct AOTPatch {
     let receipt: Data
 
     static func hash(_ data: Data) -> Data { Data(SHA256.hash(data: data)) }
+
+    // Write the authenticated prefix and image separately, then publish the
+    // complete receipt in one rename. Work files use the slot naming scheme
+    // so a later launch can reclaim interrupted writes under the owner lock.
+    func writeReceipt(to destination: URL, replace: Bool = false) throws {
+        let pending = destination.deletingLastPathComponent()
+            .appendingPathComponent("patch-work-\(UUID().uuidString).bin")
+        let fd = open(pending.path, O_CREAT | O_WRONLY | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        var committed = false
+        defer {
+            if !committed { try? FileManager.default.removeItem(at: pending) }
+        }
+        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            try output.write(contentsOf: receipt)
+            try output.write(contentsOf: executable)
+            try output.synchronize()
+            try output.close()
+        } catch {
+            try? output.close()
+            throw error
+        }
+        let flags = replace ? UInt32(0) : UInt32(RENAME_EXCL)
+        guard renamex_np(pending.path, destination.path, flags) == 0 else {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+        }
+        committed = true
+    }
 
     private static func checkedSize(_ file: URL, limit: Int) throws -> Int {
         // Foundation can cache metadata on a URL between verifications.

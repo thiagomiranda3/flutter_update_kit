@@ -40,7 +40,7 @@ struct MeasureReceipt {
                                  engine: engine, base: base)
         if !staged {
             let output = URL(fileURLWithPath: args[5])
-            try (patch.receipt + patch.executable).write(to: output, options: .withoutOverwriting)
+            try patch.writeReceipt(to: output)
         }
         let elapsed = DispatchTime.now().uptimeNanoseconds - start
         var usage = rusage()

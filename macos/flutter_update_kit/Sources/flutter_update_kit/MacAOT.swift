@@ -65,7 +65,7 @@ public final class MacAOT {
         guard trial == nil, running == state.confirmed else { throw AOTError.busy }
         let patch = try decode(data, staged: false)
         let next = try state.staging(patch.sequence)
-        try (patch.receipt + patch.executable).write(to: slot(patch.sequence), options: .atomic)
+        try patch.writeReceipt(to: slot(patch.sequence), replace: true)
         do {
             try save(next)
         } catch {
