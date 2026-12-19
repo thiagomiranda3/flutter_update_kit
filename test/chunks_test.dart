@@ -1,4 +1,5 @@
 // A shifted file must converge again at content-dependent boundaries.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -12,6 +13,97 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 
 void main() {
+  for (final status in [416, 429]) {
+    test(
+      'range failure $status stops a stalled sibling before recovery',
+      () async {
+        final dir = await Directory.systemTemp.createTemp();
+        addTearDown(() => dir.delete(recursive: true));
+        final key = await Ed25519().newKeyPair();
+        const size = ContentChunk.minimum;
+        final bytes = Uint8List(size * 3)..fillRange(size, size * 2, 1);
+        final file = Artifact(
+          'app.AppImage',
+          bytes.length,
+          sha256.convert(bytes).toString(),
+          chunks: [
+            for (var i = 0; i < 3; i++)
+              ContentChunk(
+                size,
+                sha256
+                    .convert(
+                      Uint8List.sublistView(bytes, i * size, (i + 1) * size),
+                    )
+                    .toString(),
+              ),
+          ],
+        );
+        final wire = await Release(
+          app: 'demo',
+          channel: 'stable',
+          target: 'linux-x64',
+          version: '2.0.0',
+          installer: file,
+        ).sign(key);
+        final listening = Completer<void>();
+        final stalled = StreamController<List<int>>(
+          onListen: () => listening.complete(),
+        );
+        addTearDown(() => unawaited(stalled.close()));
+        var whole = 0;
+        final adapter = MockClient.streaming((request, _) async {
+          if (request.url.path == '/feed.json') {
+            return http.StreamedResponse(Stream.value(utf8.encode(wire)), 200);
+          }
+          final range = request.headers['range'];
+          if (range == null) {
+            expect(stalled.hasListener, isFalse);
+            whole++;
+            return http.StreamedResponse(Stream.value(bytes), 200);
+          }
+          if (range.startsWith('bytes=0-')) {
+            await listening.future;
+            return http.StreamedResponse(const Stream.empty(), status);
+          }
+          return http.StreamedResponse(
+            stalled.stream,
+            206,
+            headers: {
+              'content-range': 'bytes $size-${size * 2 - 1}/${bytes.length}',
+            },
+          );
+        });
+        final kit = UpdateKit(
+          app: 'demo',
+          channel: 'stable',
+          target: 'linux-x64',
+          current: '1.0.0',
+          abi: 'A',
+          storage: dir,
+          client: adapter,
+          feed: Uri.https('example.org', '/feed.json'),
+          retries: 0,
+          parallelism: 3,
+          publicKey: base64Encode((await key.extractPublicKey()).bytes),
+        );
+        addTearDown(kit.dispose);
+        final task = kit
+            .download((await kit.check())!)
+            .timeout(const Duration(seconds: 5));
+        if (status == 416) {
+          await task;
+          expect(whole, 1);
+          expect(kit.lastEvent?.phase, Phase.ready);
+        } else {
+          await expectLater(task, throwsA(isA<HttpException>()));
+          expect(whole, 0);
+          expect(kit.lastEvent?.phase, Phase.failed);
+        }
+        expect(stalled.hasListener, isFalse);
+      },
+    );
+  }
+
   test('FastCDC reuses shifted bytes and covers every input byte', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));

@@ -319,8 +319,13 @@ extension _ChunkTransfer on UpdateKit {
       }
     }
     if (cost >= asset.size) return;
+    var failed = false;
+    void checkGroup() {
+      if (failed || _cancelled) throw http.RequestAbortedException(url);
+    }
+
     Future<_ChunkPiece> load(int i) async {
-      if (_cancelled) throw http.RequestAbortedException(url);
+      checkGroup();
       final c = asset.chunks[i];
       final offset = positions[c.digest];
       final cache = cached[c.digest];
@@ -336,6 +341,7 @@ extension _ChunkTransfer on UpdateKit {
           /* The seed or cache entry changed since the initial scan. */
         }
       }
+      checkGroup();
       final builder = BytesBuilder(copy: false);
       if (compressed != null && c.frameSize! < c.size) {
         try {
@@ -350,6 +356,7 @@ extension _ChunkTransfer on UpdateKit {
           if (!await _chunkMatches(frame, c.frameDigest!)) {
             throw const _RangeUnavailable();
           }
+          checkGroup();
           final inflated = await _inflate(frame, c.size);
           if (!await _chunkMatches(inflated, c.digest)) {
             throw const _RangeUnavailable();
@@ -378,9 +385,27 @@ extension _ChunkTransfer on UpdateKit {
       return (bytes: data, transferred: c.size);
     }
 
+    // Future.wait still joins every file read and decoder before cleanup.
+    // Preserve the triggering error even if an aborted sibling settles first.
+    late Object cause;
+    late StackTrace trace;
+    Future<_ChunkPiece> guardedLoad(int i) async {
+      try {
+        return await load(i);
+      } catch (error, stack) {
+        if (!failed) {
+          failed = true;
+          cause = error;
+          trace = stack;
+          _abortRequests();
+        }
+        Error.throwWithStackTrace(cause, trace);
+      }
+    }
+
     final window = _ReuseWindow<Future<_ChunkPiece>>();
     Future<_ChunkPiece> shared(int index) {
-      final hit = window.lookup(asset.chunks[index], () => load(index));
+      final hit = window.lookup(asset.chunks[index], () => guardedLoad(index));
       if (!hit.reused) return hit.value;
       // Only the first occurrence counts towards network progress.
       return hit.value.then((piece) => (bytes: piece.bytes, transferred: 0));

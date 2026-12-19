@@ -389,11 +389,17 @@ class UpdateKit {
   /// Requests cancellation of active transfers without closing the client.
   void cancel() {
     _cancelled = true;
+    _abortRequests();
+    final abort = _abort;
+    if (abort != null && !abort.isCompleted) abort.complete();
+  }
+
+  // A failed parallel range also aborts its siblings, leaving the outer
+  // operation eligible for a verified full download or a transport retry.
+  void _abortRequests() {
     for (final request in _requests) {
       if (!request.isCompleted) request.complete();
     }
-    final abort = _abort;
-    if (abort != null && !abort.isCompleted) abort.complete();
   }
 
   /// Stops scheduling and releases owned resources. A supplied HTTP client stays open.

@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Cancel outstanding FastCDC requests when a parallel range fails.
+  Preserve the original failure and wait for cleanup before retrying.
+
 * Restore the resume action and saved byte count after a fresh desktop
   check, including after process restart. Clear it with the download cache.
 
