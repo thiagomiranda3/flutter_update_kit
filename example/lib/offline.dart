@@ -87,20 +87,33 @@ class _DemoState extends State<Demo> {
     final kit = widget.session.updater.kit;
     late String nextTitle;
     late bool nextDark;
-    final loaded = await kit.bootAssets(
+    final previousTitle = title;
+    final previousDark = dark;
+    await kit.activateAssets(
       allowed: {labels, theme},
       validate: (assets) async {
         nextTitle = (await assets.translations(labels, {'title'}))['title']!;
         nextDark = await assets.theme(theme, (data) => data['mode'] == 'dark');
       },
+      present: (_) async {
+        if (!mounted) throw StateError('Page closed');
+        setState(() {
+          title = nextTitle;
+          dark = nextDark;
+        });
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted || title != nextTitle || dark != nextDark) {
+          throw StateError('Presentation changed');
+        }
+      },
+      restore: () async {
+        if (!mounted) return;
+        setState(() {
+          title = previousTitle;
+          dark = previousDark;
+        });
+      },
     );
-    if (!mounted || loaded == null) return;
-    setState(() {
-      title = nextTitle;
-      dark = nextDark;
-    });
-    await WidgetsBinding.instance.endOfFrame;
-    if (mounted && loaded.trial) await kit.confirm();
   }
 
   @override
