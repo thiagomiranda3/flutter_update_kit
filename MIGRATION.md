@@ -178,6 +178,22 @@ Compare the two JSON rows, including manifest size. A small source change
 can alter every compressed block. Measure finished packages before
 choosing fixed blocks or FastCDC. Nothing is installed or uploaded.
 
+For two more measurements, pass the absolute path to your local Zstandard
+executable before the filenames.
+
+```sh
+fvm dart run tool/compare_installers.dart --zstd /usr/bin/zstd old.deb new.deb
+```
+
+The two `fastcdc-zstd` rows measure a client with and without a previous
+installer. The probe creates the sidecar in a temporary directory and
+checks every frame. Compare `bodyBytes`, `requests` and `manifestBytes`.
+`frameBytes` is the part of the response taken from the sidecar.
+`sidecarBytes` is the extra publisher storage. `savedBytes` combines local
+reuse and compression. The plain installer remains the full fallback.
+Publishing the sidecar requires a client with Zstandard support to realize
+those savings. The probe reports an error if a frame map cannot fit.
+
 ### Choose a range map automatically
 
 Set `"autoMapFrom": "private/previous.exe"` beside `installer` in the
