@@ -100,6 +100,10 @@ channel. The matching ID and channel allowed the host to save its edit
 and immediately relaunch into 204. The new process restored the edit.
 Only the delta was requested.
 
+With kit `3a11069`, the normal-quit pilot then performed two consecutive
+information checks after reopening build 204. Each direct reply and each
+stream event reported `current`. No extra abort event reached Getman.
+
 Only embedded `plain-text` release notes up to 16 KiB are included in the
 Flutter prompt. Sparkle handles external notes and HTML in its own UI.
 Disposing a session stops Dart from waiting on its probe. It leaves the
