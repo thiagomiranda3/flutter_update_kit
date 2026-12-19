@@ -96,6 +96,10 @@ public final class FlutterUpdateKitPlugin: NSObject, FlutterPlugin, SPUUpdaterDe
     }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        if call.method == "aotStage" || call.method == "aotConfirm" {
+            MacAOT.handle(call, result: result)
+            return
+        }
         guard ["check", "background", "probe", "start", "status", "configure", "install"].contains(call.method) else {
             result(FlutterMethodNotImplemented)
             return

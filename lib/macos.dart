@@ -85,3 +85,15 @@ abstract final class MacUpdates {
     }
   }
 }
+
+/// Experimental. Requires a runner initialized with MacAOT.start() and an
+/// embedded FlutterUpdateKitAOTPublicKey. Uses a separate key from Sparkle.
+abstract final class MacAotUpdates {
+  /// Supply one signed aot-patch artifact. The next launch tries it once.
+  static Future<void> stage(Uint8List patch) =>
+      MacUpdates._channel.invokeMethod<void>('aotStage', patch);
+
+  /// Call after the first healthy frame and successful storage startup.
+  static Future<void> confirm() =>
+      MacUpdates._channel.invokeMethod<void>('aotConfirm');
+}

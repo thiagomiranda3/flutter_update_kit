@@ -1,0 +1,184 @@
+// Opt-in, single-process macOS prototype. The runner calls start before
+// creating its first engine. Only a healthy Dart launch can promote a trial.
+import CryptoKit
+import FlutterMacOS
+import Foundation
+import Security
+
+public final class MacAOT {
+    private struct State: Codable {
+        var highest: UInt64 = 0
+        var pending: UInt64?
+        var confirmed: UInt64?
+    }
+
+    private static var instance: MacAOT?
+    private static let queue = DispatchQueue(label: "flutter_update_kit.aot", qos: .utility)
+    private let root: URL
+    private let runner: URL
+    private let framework: URL
+    private let engine: URL
+    private let key: Curve25519.Signing.PublicKey
+    private let lock: FileHandle
+    private var state: State
+    private var trial: UInt64?
+    private var ledger: URL { root.appendingPathComponent("state.json") }
+    private let files = FileManager.default
+
+    private init() throws {
+        let host = Bundle.main
+        guard let text = host.object(forInfoDictionaryKey: "FlutterUpdateKitAOTPublicKey") as? String,
+              let raw = Data(base64Encoded: text), let executable = host.executableURL,
+              let frameworks = host.privateFrameworksURL, let identifier = host.bundleIdentifier else {
+            throw AOTError.unavailable
+        }
+        key = try Curve25519.Signing.PublicKey(rawRepresentation: raw)
+        runner = executable
+        framework = frameworks.appendingPathComponent("App.framework")
+        engine = frameworks.appendingPathComponent("FlutterMacOS.framework/Versions/A/FlutterMacOS")
+        let support = try files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: true)
+        root = support.appendingPathComponent(identifier).appendingPathComponent("flutter_update_kit/aot-v1")
+        try files.createDirectory(at: root, withIntermediateDirectories: true,
+                                  attributes: [.posixPermissions: 0o700])
+        let fd = open(root.appendingPathComponent("owner").path,
+                      O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw AOTError.unavailable }
+        lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw AOTError.busy }
+        state = State()
+        if files.fileExists(atPath: ledger.path) {
+            state = try JSONDecoder().decode(State.self, from: AOTPatch.read(ledger, limit: 1024))
+        }
+    }
+
+    private func save(_ next: State) throws {
+        try JSONEncoder().encode(next).write(to: ledger, options: .atomic)
+        state = next
+    }
+
+    private func decode(_ data: Data, staged: Bool) throws -> AOTPatch {
+        try AOTPatch(data: data, staged: staged, key: key, runner: runner, engine: engine,
+                     base: framework.appendingPathComponent("Versions/A/App"))
+    }
+
+    private func slot(_ sequence: UInt64) -> URL {
+        root.appendingPathComponent("patch-\(sequence).bin")
+    }
+
+    private func stage(_ data: Data) throws {
+        guard trial == nil else { throw AOTError.busy }
+        let patch = try decode(data, staged: false)
+        guard patch.sequence > state.highest else { throw AOTError.stale }
+        try (patch.receipt + patch.executable).write(to: slot(patch.sequence), options: .atomic)
+        var next = state
+        next.pending = patch.sequence
+        next.highest = patch.sequence
+        try save(next)
+        prune()
+    }
+
+    private func prune() {
+        let keep = Set([state.pending, state.confirmed, trial].compactMap { $0 }.map { slot($0).lastPathComponent })
+        for file in (try? files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
+            let name = file.lastPathComponent
+            if name.hasPrefix("patch-"), name.hasSuffix(".bin"), !keep.contains(name) {
+                try? files.removeItem(at: file)
+            }
+        }
+    }
+
+    private func load(_ sequence: UInt64) throws -> FlutterDartProject {
+        let bytes = try AOTPatch.read(slot(sequence), limit: AOTPatch.limit + AOTPatch.prefix)
+        let patch = try decode(bytes, staged: true)
+        guard patch.sequence == sequence else { throw AOTError.corrupt }
+        // Never trust a persisted framework or its links. Clone installed
+        // resources and materialize only authenticated bytes on each boot.
+        let copy = root.appendingPathComponent("launch-\(UUID().uuidString)/App.framework")
+        try files.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: false)
+        try files.copyItem(at: framework, to: copy)
+        let binary = copy.appendingPathComponent("Versions/A/App")
+        try patch.executable.write(to: binary, options: .atomic)
+        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binary.path)
+        var code: SecStaticCode?
+        guard SecStaticCodeCreateWithPath(copy as CFURL, [], &code) == errSecSuccess,
+              let code = code,
+              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures), nil) == errSecSuccess,
+              let bundle = Bundle(url: copy),
+              bundle.executableURL?.resolvingSymlinksInPath() == binary.resolvingSymlinksInPath()
+        else { throw AOTError.corrupt }
+        try bundle.loadAndReturnError()
+        return FlutterDartProject(precompiledDartBundle: bundle)
+    }
+
+    private func select() throws -> FlutterDartProject? {
+        for file in try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+            where file.lastPathComponent.hasPrefix("launch-") {
+            try? files.removeItem(at: file)
+        }
+        defer { prune() }
+        if let candidate = state.pending {
+            // Consume before loading code. A crash leaves only the old
+            // confirmed slot selectable by the next process.
+            var next = state
+            next.pending = nil
+            try save(next)
+            do {
+                let project = try load(candidate)
+                trial = candidate
+                return project
+            } catch { NSLog("Update Kit rejected AOT trial: %@", String(describing: error)) }
+        }
+        if let active = state.confirmed {
+            do { return try load(active) }
+            catch {
+                NSLog("Update Kit rejected confirmed AOT: %@", String(describing: error))
+                var next = state
+                next.confirmed = nil
+                try save(next)
+            }
+        }
+        return nil
+    }
+
+    /// Call once on the main thread, before creating the FlutterViewController.
+    public static func start() -> FlutterDartProject? {
+        precondition(Thread.isMainThread && instance == nil)
+        do {
+            let store = try MacAOT()
+            let project = try store.select()
+            instance = store
+            return project
+        } catch {
+            NSLog("Update Kit using bundled Dart: %@", String(describing: error))
+            return nil
+        }
+    }
+
+    static func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+        guard let store = instance else {
+            result(FlutterError(code: "aot_unavailable", message: "Enable MacAOT in the runner.", details: nil))
+            return
+        }
+        queue.async {
+            do {
+                if call.method == "aotStage", let bytes = call.arguments as? FlutterStandardTypedData {
+                    try store.stage(bytes.data)
+                } else if call.method == "aotConfirm" {
+                    if let current = store.trial {
+                        var next = store.state
+                        next.confirmed = current
+                        try store.save(next)
+                        store.trial = nil
+                        store.prune()
+                    }
+                } else { throw AOTError.invalidPatch }
+                DispatchQueue.main.async { result(nil) }
+            } catch {
+                DispatchQueue.main.async {
+                    result(FlutterError(code: "aot_rejected", message: String(describing: error), details: nil))
+                }
+            }
+        }
+    }
+}

@@ -1,4 +1,6 @@
 // Plugin contract tests. The Getman native pilot covers the Sparkle process.
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/macos.dart';
@@ -28,6 +30,14 @@ void main() {
     });
   });
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('code push is independent of Sparkle setup', () async {
+    final data = Uint8List.fromList([1, 2, 3]);
+    await MacAotUpdates.stage(data);
+    await MacAotUpdates.confirm();
+    expect(calls.map((call) => call.method), ['aotStage', 'aotConfirm']);
+    expect(calls.first.arguments, data);
+  });
 
   test(
     'Sparkle never receives install on stale build or failed flush',
