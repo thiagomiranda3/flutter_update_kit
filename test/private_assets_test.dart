@@ -109,6 +109,8 @@ void main() {
           kit.download(offer),
           throwsA(isA<http.ClientException>()),
         );
+        // An unrelated skip writes the journal between transfer attempts.
+        await kit.skip('2.0.0');
         await kit.download(offer);
         expect((await kit.boot(utf8.decode))!.value, 'hello');
         final asset = feed.resolve('a+b.evc');

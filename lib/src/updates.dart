@@ -449,10 +449,24 @@ class UpdateKit {
     final bytes = utf8.encode(jsonEncode(state));
     _require(bytes.length <= _journalLimit, 'Oversized journal');
     await _replaceLocal(_state, _file('state.tmp'), bytes);
-    // Only remove immutable objects after publishing the replacement journal.
+    // A journal transition (including skip) need not concern a partially
+    // transferred release. Leave resumable downloads to transfer cleanup.
+    const managed = {
+      '.evc',
+      '.overlay',
+      '.exe',
+      '.msix',
+      '.AppImage',
+      '.deb',
+      '.rpm',
+      '.json',
+      '.tmp',
+    };
     try {
       await for (final item in _root.list(followLinks: false)) {
-        if (item is! File) continue;
+        if (item is! File || !managed.contains(p.extension(item.path))) {
+          continue;
+        }
         final id = p.basenameWithoutExtension(item.path);
         if (_digest.hasMatch(id) && !state.containsValue(id)) {
           await item.delete();

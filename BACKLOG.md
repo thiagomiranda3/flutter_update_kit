@@ -52,6 +52,9 @@ The Getman reference app lives on its dev branch.
 - [ ] Validate temporary GETs and ranges against live private S3 and R2 buckets.
 - [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
+- [x] Restore the old AppImage and its mode after a launch failure.
+  The [Linux probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50536615915/job/155934846113)
+  also checked that quit was never requested and no backup was stranded.
 - [x] Verify DEB and RPM handoff through the Linux desktop association.
   The [Ubuntu job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50532080867/job/155920638880)
   delivered both packages to an isolated handler and matched their bytes.

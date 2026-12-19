@@ -954,6 +954,13 @@ void main() {
           .writeAsString('keep');
       final abandoned = await File('${folder.path}/aot-${'d' * 64}.aot')
           .writeAsBytes([1]);
+      final neighbor = await File('${folder.path}/${'f' * 64}.other')
+          .writeAsString('keep');
+      final orphan = await File('${folder.path}/${'e' * 64}.evc')
+          .writeAsString('expired');
+      await kit.skip('1.4.0');
+      expect(await neighbor.readAsString(), 'keep');
+      expect(await orphan.exists(), isFalse);
       final usage = await kit.downloadCacheUsage();
       expect(usage, (
         temporaryFiles: 3,

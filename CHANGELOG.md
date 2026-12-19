@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Cancel large seed scans, digest checks and AOT reads between blocks,
+  closing files before cleanup. Preserve interrupted downloads across
+  unrelated journal updates.
+
 * Add request-scoped private bucket URLs via `presign` and `BucketFeed.r2Api`.
   Redact GitHub release listings and temporary redirect URLs in errors.
 * Show local withdrawals in `RecoveryPanel` using `recoverySnapshot()`.
