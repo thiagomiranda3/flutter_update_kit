@@ -277,6 +277,39 @@ void main() {
       ]);
     },
   );
+  test('EXE profiles are explicit and limited to Windows feeds', () {
+    GitHubDesktopFeed feed({required WindowsInstaller profile}) => GitHubDesktopFeed(
+      app: 'demo',
+      target: 'linux-x64',
+      directory: 'test',
+      publicKey: base64Encode(List.filled(32, 0)),
+      source: GitHubReleases(
+        owner: 'demo',
+        repository: 'app',
+        manifest: 'update.json',
+      ),
+      prepareToQuit: () async => false,
+      quit: () async => fail('Unexpected quit'),
+      windowsInstaller: profile,
+    );
+    for (final profile in [WindowsInstaller.inno, WindowsInstaller.nsis]) {
+      expect(
+        () => createInstallerDriver('1.0.0', feed(profile: profile)),
+        throwsArgumentError,
+      );
+    }
+    final config = DesktopFeed(
+      app: 'demo',
+      target: 'windows-x64',
+      directory: 'test',
+      url: Uri.https('example.invalid', '/feed.json'),
+      publicKey: '',
+      prepareToQuit: () async => false,
+      quit: () async => fail('Unexpected quit'),
+    );
+    expect(config.windowsInstaller, WindowsInstaller.interactive);
+  });
+
   for (final decoder in [false, true]) {
     test(
       'relative desktop paths cannot depend on the working directory (decoder=$decoder)',

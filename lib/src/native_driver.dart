@@ -51,6 +51,10 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
       throw ArgumentError('Expected an absolute Zstandard path');
     }
   }
+  if (config.windowsInstaller != WindowsInstaller.interactive &&
+      !config.target.startsWith('windows-')) {
+    throw ArgumentError('Windows installer profiles require a Windows target');
+  }
   if (config.windowsThumbprint case final thumbprint?) {
     if (!config.target.startsWith('windows-') ||
         !RegExp(r'^[A-Fa-f0-9]{40}$').hasMatch(thumbprint)) {
@@ -89,6 +93,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
           return await config.verifyInstaller?.call(file.absolute.path) ?? true;
         },
       ),
+      windowsInstaller: config.windowsInstaller,
       prepareToQuit: config.prepareToQuit,
       quit: config.quit,
       autoDownload: false,

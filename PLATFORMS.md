@@ -348,6 +348,14 @@ cancellation aborts handoff. Installation rechecks the file against the
 signed descriptor after these callbacks. The low-level `UpdateKit` API
 accepts `freeBytes` and `installerTrust` directly for custom environments.
 
+Both `DesktopFeed` and `GitHubDesktopFeed` default to interactive EXE
+installation. For a compatible installer and prior user consent, pass
+`windowsInstaller: WindowsInstaller.inno` or `WindowsInstaller.nsis`.
+The host selects the switches locally. The Inno fixture honors the custom
+`/RELAUNCH` flag and the NSIS fixture handles `--force-run`. Check the
+installer's own behavior before selecting a profile. MSIX still opens
+the Windows system installer.
+
 ### Desktop installer verification in CI
 
 The Linux test builds minimal DEB and RPM fixtures, signs a private feed

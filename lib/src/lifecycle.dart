@@ -2,18 +2,6 @@
 // and persistence. A normal quit never starts a download or kills a process.
 part of 'core.dart';
 
-/// Locally configured Windows installer command-line conventions.
-enum WindowsInstaller {
-  /// Show the installer UI.
-  interactive,
-
-  /// Use Inno Setup silent flags.
-  inno,
-
-  /// Use the NSIS silent switch.
-  nsis,
-}
-
 /// Coalesces concurrent requests and coordinates user-approved exit.
 class AutoUpdater {
   /// Feed and transfer engine for this controller.

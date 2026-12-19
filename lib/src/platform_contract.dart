@@ -8,6 +8,7 @@ import 'package:pub_semver/pub_semver.dart';
 
 import 'github_releases.dart';
 import 'response_body.dart';
+import 'windows_installer.dart';
 
 /// A release that the current installation can act on.
 class PlatformOffer {
@@ -179,6 +180,11 @@ class DesktopFeed {
   /// Set to false to permit installation using the last verified local policy.
   final bool recheckInstallers;
 
+  /// Host-selected EXE profile. Leave interactive unless the user approved
+  /// unattended installation and the package supports the chosen switches.
+  /// MSIX handoff always uses the system installer.
+  final WindowsInstaller windowsInstaller;
+
   /// Pinned Authenticode certificate thumbprint for Windows installers.
   /// When provided, the native verifier must also accept the signature.
   final String? windowsThumbprint;
@@ -207,6 +213,7 @@ class DesktopFeed {
     this.mirrors = const [],
     this.presign,
     this.accessToken,
+    this.windowsInstaller = WindowsInstaller.interactive,
     this.windowsThumbprint,
     this.recheckInstallers = true,
     this.verifyInstaller,
@@ -238,6 +245,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     super.zstdPath,
     super.cacheBytes,
     super.reserveBytes,
+    super.windowsInstaller,
     super.windowsThumbprint,
     super.recheckInstallers,
     super.verifyInstaller,

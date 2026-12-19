@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Add the host-selected Windows EXE profile to DesktopFeed and
+  GitHubDesktopFeed. Interactive installation remains the default.
+
 * Restore the restart action after checking an intact staged installer.
   Revalidate the exact signed release and recover from a damaged payload.
 

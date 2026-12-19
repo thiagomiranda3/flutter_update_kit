@@ -17,6 +17,7 @@ export 'src/platform_contract.dart'
         PlatformDriver,
         PlatformOffer,
         StoreProgress;
+export 'src/windows_installer.dart' show WindowsInstaller;
 
 /// One update session per application. Dispose it when its owning host exits.
 ///
