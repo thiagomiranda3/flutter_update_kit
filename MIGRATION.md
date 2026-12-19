@@ -297,6 +297,20 @@ from 79.6 to 3.4 ms. Median process peak RSS was 130.5 and 124.1 MiB
 respectively. These figures measure synthetic cache reuse. Measure frame
 times and real network traffic separately in the host app.
 
+Use `build/latency/bundle/bin/measure_chunk_latency --small-cache` to
+measure cold cache fills instead. Each pass clears the test cache, fetches
+a signed 32 MiB artifact with 128 distinct 256 KiB chunks, and verifies
+that 16 entries occupy 4 MiB. The client selects the most recent distinct
+ranges that fit before writing, avoiding immediate eviction during a fill.
+
+On a local macOS host, four alternating pairs of compiled processes at
+`583ab0d` and `abc4d7b` produced 20 cold passes per revision. Median staging
+time was 308.1 ms and 240.3 ms respectively, a 22% reduction. In the
+original full-cache fixture, 16 warm passes per revision measured 294.2 ms
+and 286.1 ms. Each comparison used the same simulated in-memory transport.
+Compare the paired results within each run. Absolute times vary by host
+load and filesystem.
+
 Before signing, the CLI checks the entire 128 KiB envelope budget,
 including base64 overhead and the signature. If necessary it omits the
 installer range map and reports the switch to a full download on stderr.
