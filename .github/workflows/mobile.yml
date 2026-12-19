@@ -111,4 +111,17 @@ jobs:
             sleep 2
           done
           if [[ "$state" != 1 ]]; then tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; fi
-          dart pub global run fvm:main flutter test --no-pub --no-dds -d emulator-5554 integration_test/mobile_test.dart -r expanded
+          run_android_suite() {
+            dart pub global run fvm:main flutter test --no-pub -d emulator-5554 integration_test/mobile_test.dart -r expanded
+          }
+          # Flutter integration tests subscribe to a DDS-specific stream.
+          # Retry only a startup failure, never a running suite.
+          log="$RUNNER_TEMP/android-test.log"
+          if ! run_android_suite 2>&1 | tee "$log"; then
+            if ! grep -Fq 'Failed to start Dart Development Service' "$log" ||
+               grep -Fq 'store channel belongs' "$log"; then
+              exit 1
+            fi
+            echo 'DDS did not start. Retrying the initial connection once.'
+            run_android_suite
+          fi
