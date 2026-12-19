@@ -70,7 +70,8 @@ jobs:
             bundle=build/linux/x64/release/bundle
             image=lib/libapp.so
           else
-            export CL=/D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
+            # Use the MSVC hyphen form so Git Bash cannot rewrite the switch as a path.
+            export CL=-D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
             bundle=build/windows/x64/runner/Release
             image=data/app.so
           fi
@@ -90,6 +91,10 @@ jobs:
           PY
           dart pub global run fvm:main flutter build "$TARGET" --release --no-pub --target lib/runner_probe_io.dart
           cp "$bundle/$image" "../kit/build/probe-next/$image"
+      - name: Report Windows compiler discovery failures
+        if: failure() && matrix.target == 'windows'
+        run: |
+          find getman/build/windows -name CMakeConfigureLog.yaml -exec grep -Ei 'error |failed|not found|D_SILENCE|compiler identification' {} \; | cut -c1-320 | tail -35
       - name: Verify patch delivery, saved request, independent draft and rollback
         working-directory: kit
         run: |
