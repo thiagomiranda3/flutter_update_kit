@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Localize the disabled retry action in UpdatePrompt while the server
+  requests a delay, including after a pause and resume.
+
 * Compare a signed code patch against a differential installer automatically
   with `aotBuild.previousInstaller` in the publisher configuration.
 

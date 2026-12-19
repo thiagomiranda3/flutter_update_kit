@@ -63,7 +63,11 @@ Portuguese or supply your own `UpdatePromptLabels` from the host locale.
 Release notes stay in the language returned by the store or feed. A
 visible Play download shows a progress bar when the store provides byte
 counts and an indeterminate indicator otherwise. A failed refresh offers
-a new check, including when updating is required. The user still chooses
+a new check, including when updating is required. If the service has
+requested a delay, the disabled action reads **Try again later** or
+**Tente novamente mais tarde**. The retry action returns when the delay
+expires. The prompt rechecks any extension on resume. Expiration alone
+never grants consent or begins installation. The user still chooses
 whether to restart after the download completes.
 
 ## Sparkle builds and release notes

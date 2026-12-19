@@ -41,6 +41,21 @@ class _LimitedDriver extends _Driver implements CheckCooldown {
   Duration checkCooldown = Duration.zero;
 }
 
+class _ThrottledDriver extends _LimitedDriver {
+  @override
+  Future<PlatformOffer?> check() async {
+    checks++;
+    return checks == 1 ? const PlatformOffer('2', mandatory: true) : null;
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async {
+    starts++;
+    checkCooldown = const Duration(seconds: 30);
+    throw StateError('Busy');
+  }
+}
+
 class _DeadlineDriver extends _LimitedDriver {
   final bool withdrawn;
   _DeadlineDriver(this.withdrawn);
@@ -748,6 +763,50 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets(
+    'a required prompt waits for permission to retry without automatic consent',
+    (tester) async {
+      final driver = _ThrottledDriver();
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdatePrompt(
+              labels: UpdatePromptLabels.ptBR,
+              updates: session,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Atualizar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tente novamente mais tarde'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      expect(find.text('Mais tarde'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      driver.checkCooldown = const Duration(seconds: 10);
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Tente novamente mais tarde'), findsOneWidget);
+      driver.checkCooldown = Duration.zero;
+      await tester.pump(const Duration(seconds: 10));
+      expect(driver.checks, 1);
+      expect(find.text('Verificar novamente'), findsOneWidget);
+      await tester.tap(find.text('Verificar novamente'));
+      await tester.pumpAndSettle();
+      expect(driver.checks, 2);
+      expect(driver.starts, 1);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
 
   testWidgets('prompt respects an extended cooldown until polling can resume', (
     tester,

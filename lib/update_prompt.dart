@@ -25,6 +25,9 @@ class UpdatePromptLabels {
   /// Labels for deferral, consent, restart and recovering a failed check.
   final String later, update, restart, retry;
 
+  /// Disabled retry action while the update service requests a delay.
+  final String waiting;
+
   /// Action to stop an application-owned desktop download.
   final String cancel;
 
@@ -40,6 +43,7 @@ class UpdatePromptLabels {
     this.update = 'Update',
     this.restart = 'Restart',
     this.retry = 'Check again',
+    this.waiting = 'Try again later',
     this.cancel = 'Cancel download',
     this.pause = 'Pause download',
     this.resume = 'Resume download',
@@ -54,6 +58,7 @@ class UpdatePromptLabels {
     update: 'Atualizar',
     restart: 'Reiniciar',
     retry: 'Verificar novamente',
+    waiting: 'Tente novamente mais tarde',
     cancel: 'Cancelar download',
     pause: 'Pausar download',
     resume: 'Retomar download',
@@ -112,6 +117,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   double? _fraction;
   int _generation = 0;
   Timer? _timer;
+  Timer? _retryDelay;
   DateTime? _checkStarted;
   bool _foreground = true;
 
@@ -124,6 +130,19 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         'Expected at least 1 ms',
       );
     }
+  }
+
+  // Re-enable the retry action without making a request. Recurring checks
+  // follow their own schedule even when the service extends a cooldown.
+  void _updateRetryDelay() {
+    _retryDelay?.cancel();
+    _retryDelay = null;
+    if (!_foreground || !_retry || _offer == null) return;
+    final wait = widget.updates.nextCheckDelay();
+    if (wait <= Duration.zero) return;
+    _retryDelay = Timer(wait, () {
+      if (mounted) setState(_updateRetryDelay);
+    });
   }
 
   void _schedule() {
@@ -176,6 +195,8 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
 
   void _bind() {
     _timer?.cancel();
+    _retryDelay?.cancel();
+    _retryDelay = null;
     _generation++;
     _checkStarted = null;
     unawaited(_sub?.cancel());
@@ -218,6 +239,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
     _timer?.cancel();
+    _updateRetryDelay();
     if (_foreground) unawaited(_check());
   }
 
@@ -228,6 +250,11 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     if (!mounted || !_foreground) return;
     if (_busy) {
       _refresh = true;
+      return;
+    }
+    if (_retry && widget.updates.nextCheckDelay() > Duration.zero) {
+      setState(_updateRetryDelay);
+      _schedule();
       return;
     }
     final generation = _generation;
@@ -257,7 +284,10 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
 
   void _finish(int generation) {
     if (!mounted || generation != _generation) return;
-    setState(() => _busy = false);
+    setState(() {
+      _busy = false;
+      _updateRetryDelay();
+    });
     if (_refresh) {
       _refresh = false;
       unawaited(_check());
@@ -315,6 +345,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   @override
   void dispose() {
     _timer?.cancel();
+    _retryDelay?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_sub?.cancel());
     super.dispose();
@@ -425,11 +456,14 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
                         child: Text(labels.later),
                       ),
                     FilledButton(
-                      onPressed: _busy || (pending && !_retry)
+                      onPressed:
+                          _busy || _retryDelay != null || (pending && !_retry)
                           ? null
                           : () => _apply(offer),
                       child: Text(
-                        _retry
+                        _retryDelay != null
+                            ? labels.waiting
+                            : _retry
                             ? labels.retry
                             : widget.updates.canResumeDownload
                             ? labels.resume
