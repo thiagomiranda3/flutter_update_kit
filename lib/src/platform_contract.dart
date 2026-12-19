@@ -121,6 +121,13 @@ class DesktopFeed {
   /// Base64 public Ed25519 verification key.
   final String publicKey;
 
+  /// Additional host-pinned verification keys during a signer transition.
+  /// Accepts up to four base64 Ed25519 public keys.
+  final List<String> additionalPublicKeys;
+
+  /// Public keys retired by this host, including a retired primary key.
+  final Set<String> revokedPublicKeys;
+
   /// App identifier expected in the signed manifest.
   final String app;
 
@@ -179,6 +186,8 @@ class DesktopFeed {
   const DesktopFeed({
     required this.url,
     required this.publicKey,
+    this.additionalPublicKeys = const [],
+    this.revokedPublicKeys = const {},
     required this.app,
     required this.target,
     required this.directory,
@@ -209,6 +218,8 @@ class GitHubDesktopFeed extends DesktopFeed {
   GitHubDesktopFeed({
     required this.source,
     required super.publicKey,
+    super.additionalPublicKeys,
+    super.revokedPublicKeys,
     required super.app,
     required super.target,
     required super.directory,

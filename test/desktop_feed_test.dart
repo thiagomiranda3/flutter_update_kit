@@ -12,6 +12,73 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'desktop host can rotate signing keys and retire the old primary',
+    () async {
+      final root = await Directory.systemTemp.createTemp('desktop-rotate-');
+      addTearDown(() => root.delete(recursive: true));
+      final old = await Ed25519().newKeyPair();
+      final next = await Ed25519().newKeyPair();
+      final oldKey = base64Encode((await old.extractPublicKey()).bytes);
+      final nextKey = base64Encode((await next.extractPublicKey()).bytes);
+      final release = Release(
+        app: 'demo',
+        channel: 'stable',
+        target: 'linux-x64',
+        version: '2.0.0',
+        installer: await Artifact.fromFile(
+          await File('${root.path}/demo.AppImage').writeAsBytes([1, 2]),
+        ),
+      );
+      var wire = await release.sign(old);
+      final source = GitHubReleases(
+        owner: 'demo',
+        repository: 'app',
+        manifest: 'feed.json',
+      );
+      final config = GitHubDesktopFeed(
+        app: 'demo',
+        target: 'linux-x64',
+        directory: root.path,
+        source: source,
+        publicKey: oldKey,
+        additionalPublicKeys: [nextKey],
+        revokedPublicKeys: {oldKey},
+        prepareToQuit: () async => false,
+        quit: () async => fail('Unexpected quit'),
+      );
+      final session = http.runWithClient(
+        () =>
+            PlatformUpdates.withDriver(createInstallerDriver('1.0.0', config)),
+        () => MockClient(
+          (r) async => http.Response(
+            r.url == source.api
+                ? jsonEncode([
+                    {
+                      'draft': false,
+                      'prerelease': false,
+                      'tag_name': '2.0.0',
+                      'assets': [
+                        {'name': 'feed.json', 'state': 'uploaded'},
+                      ],
+                    },
+                  ])
+                : wire,
+            200,
+          ),
+        ),
+      );
+      addTearDown(session.dispose);
+      await expectLater(session.check(), throwsFormatException);
+      expect(session.available, isNull);
+      wire = await release.sign(next);
+      expect((await session.check())!.version, '2.0.0');
+      wire = await release.sign(old);
+      await expectLater(session.check(), throwsFormatException);
+      expect(session.available, isNull);
+    },
+  );
+
   for (final source in ['https', 'github', 'private']) {
     test(
       'desktop session downloads an authenticated installer ($source)',

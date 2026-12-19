@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Use `GitHubDesktopFeed` for signed public or private releases with
+  `PlatformUpdates`. Both desktop feed types support per-request bearer
+  credentials and host-managed rotation of signing keys.
+
 * Verify large transfer chunks off the calling isolate. Reuse each cache
   verification within its own attempt and repair a changed seed by range.
 

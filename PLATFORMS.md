@@ -117,6 +117,11 @@ final desktop = GitHubDesktopFeed(
 final updates = PlatformUpdates(version: installedVersion, desktop: desktop);
 ```
 
+For a signer transition, include the replacement verification key in
+`additionalPublicKeys` before changing signers. Once the switch is complete,
+an updated host can list the old key in `revokedPublicKeys`. These options
+apply to both desktop sources. Keep key selection in the trusted host.
+
 The kit calls the credential provider separately for each GitHub API
 request. It strips credentials on CDN redirects. A custom `DesktopFeed`
 can also take `accessToken` if its HTTPS origin serves files directly.
