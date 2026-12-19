@@ -392,8 +392,11 @@ void main() {
       await started.future;
       await expectLater(slow.check(), throwsStateError);
       slow.cancel();
+      await expectLater(
+        first.timeout(const Duration(seconds: 1)),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
       gate.complete();
-      await expectLater(first, throwsA(isA<http.RequestAbortedException>()));
       await expectLater(kit.check(), throwsA(isA<HttpException>()));
       await publish('1.1.0');
       final offer = (await kit.check())!;
@@ -401,6 +404,47 @@ void main() {
       await expectLater(kit.download(offer), throwsA(isA<HttpException>()));
     },
   );
+
+  test('cancel while obtaining private feed access never dispatches the late token', () async {
+    final started = Completer<void>();
+    final token = Completer<String>();
+    var calls = 0;
+    final private = UpdateKit(
+      app: 'demo',
+      channel: 'stable',
+      target: 'macos-arm64',
+      current: '1.0.0',
+      abi: 'A',
+      feed: Uri.https('example.org', '/update.json'),
+      storage: dir,
+      publicKey: public,
+      accessToken: () {
+        if (!started.isCompleted) {
+          started.complete();
+          return token.future;
+        }
+        return Future.value('fresh');
+      },
+      client: MockClient((r) async {
+        calls++;
+        expect(r.headers['Authorization'], 'Bearer fresh');
+        return http.Response.bytes(server['update.json']!, 200);
+      }),
+    );
+    addTearDown(private.dispose);
+    await publish('2.0.0');
+    final checking = private.check();
+    await started.future;
+    private.cancel();
+    await expectLater(
+      checking.timeout(const Duration(seconds: 1)),
+      throwsA(isA<http.RequestAbortedException>()),
+    );
+    expect((await private.check())?.release.version, '2.0.0');
+    token.complete('late');
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, 1);
+  });
 
   test('auto download, no duplicate bytes and offline EVC execution', () async {
     final bytes = compileModule({

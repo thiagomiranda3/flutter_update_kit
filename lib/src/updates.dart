@@ -681,7 +681,11 @@ class UpdateKit {
       if (token != null) {
         _require(url.origin == feed.origin, 'Invalid authentication scope');
         request.followRedirects = false;
-        final value = await token().timeout(timeout);
+        final value = await Future.any<String>([
+          token(),
+          abort.future.then((_) => throw http.RequestAbortedException(url)),
+        ]).timeout(timeout);
+        if (abort.isCompleted) throw http.RequestAbortedException(url);
         _require(
           value.isNotEmpty && !value.contains(RegExp(r'\s')),
           'Invalid access token',
@@ -691,7 +695,24 @@ class UpdateKit {
           request.headers['Accept'] = 'application/octet-stream';
         }
       }
-      var response = await _client.send(request).timeout(timeout);
+      Future<http.StreamedResponse> send(http.AbortableRequest request) async {
+        if (abort.isCompleted) throw http.RequestAbortedException(url);
+        // Even a custom client that ignores abortTrigger may return headers
+        // later. Dispose the orphaned stream without contacting a redirect.
+        final response = _client.send(request).then((response) async {
+          if (abort.isCompleted) {
+            await response.stream.listen(null).cancel();
+            throw http.RequestAbortedException(url);
+          }
+          return response;
+        });
+        return Future.any<http.StreamedResponse>([
+          response,
+          abort.future.then((_) => throw http.RequestAbortedException(url)),
+        ]).timeout(timeout);
+      }
+
+      var response = await send(request);
       if (token != null && githubAsset && response.statusCode == 302) {
         await response.stream.listen(null).cancel();
         final location = Uri.parse(response.headers['location'] ?? '');
@@ -708,7 +729,7 @@ class UpdateKit {
         )..followRedirects = false;
         if (offset != null) asset.headers['Range'] = 'bytes=$range';
         if (ifRange != null) asset.headers['If-Range'] = ifRange;
-        response = await _client.send(asset).timeout(timeout);
+        response = await send(asset);
       }
       final headers = {
         for (final e in response.headers.entries) e.key.toLowerCase(): e.value,
