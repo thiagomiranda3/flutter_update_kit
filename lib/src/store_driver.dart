@@ -77,30 +77,41 @@ class StoreDriver extends PlatformDriver {
     }
     _id = null;
     final local = await channel.invokeMapMethod<String, String>('identity');
-    if (local == null || (local['bundle'] ?? '').isEmpty) {
+    if (local == null ||
+        (local['bundle'] ?? '').isEmpty ||
+        (local['version'] ?? '').isEmpty) {
       throw StateError('Missing iOS identity');
     }
+    final installed = marketingVersion(local['version']!);
     final url = Uri.https('itunes.apple.com', '/lookup', {
       'bundleId': local['bundle']!,
       'entity': 'software',
       'country': country.toLowerCase(),
     });
     final data = await _metadata.read(url);
-    final records = (data['results'] as List).whereType<Map>().where(
+    final results = data['results'];
+    if (results is! List || results.any((item) => item is! Map)) {
+      throw const FormatException('Invalid App Store results');
+    }
+    final records = results.cast<Map>().where(
       (e) => e['bundleId'] == local['bundle'] && e['kind'] == 'software',
     );
     if (records.isEmpty) {
       throw StateError('App not found in the selected storefront');
     }
-    final item = records.single;
-    final version = item['version'] as String;
-    if (marketingVersion(version) <= marketingVersion(local['version']!)) {
-      return null;
+    if (records.length != 1) {
+      throw const FormatException('Ambiguous App Store listing');
     }
-    final id = item['trackId'] as int;
-    if (id <= 0) throw const FormatException('Invalid App Store product');
+    final item = records.single;
+    final version = item['version'];
+    final id = item['trackId'];
+    final notes = item['releaseNotes'] ?? '';
+    if (version is! String || id is! int || id <= 0 || notes is! String) {
+      throw const FormatException('Invalid App Store product');
+    }
+    if (marketingVersion(version) <= installed) return null;
     _id = id;
-    return PlatformOffer(version, notes: item['releaseNotes'] as String? ?? '');
+    return PlatformOffer(version, notes: notes);
   }
 
   @override
@@ -110,7 +121,10 @@ class StoreDriver extends PlatformDriver {
       final id = _id;
       if (id == null) throw StateError('Check the App Store first');
       final latest = await check();
-      if (_disposed || _id != id || latest?.version != offer.version) {
+      if (_disposed ||
+          _id != id ||
+          latest?.version != offer.version ||
+          latest?.notes != offer.notes) {
         _id = null;
         throw StateError('App Store listing changed, check again');
       }

@@ -151,10 +151,17 @@ class DesktopFeed {
 
 /// Normalizes App Store versions that omit patch or minor components.
 Version marketingVersion(String input) {
-  if (!RegExp(r'^\d+(\.\d+){0,2}$').hasMatch(input)) {
+  if (input.length > 64 || !RegExp(r'^\d+(\.\d+){0,2}$').hasMatch(input)) {
     throw const FormatException('Expected one to three numeric version parts');
   }
-  final parts = input.split('.').map(int.parse).toList();
+  final parts = input
+      .split('.')
+      .map(
+        (part) =>
+            int.tryParse(part) ??
+            (throw const FormatException('Invalid version component')),
+      )
+      .toList();
   return Version(
     parts.first,
     parts.length > 1 ? parts[1] : 0,
@@ -218,7 +225,13 @@ class MetadataReader {
       }
       bytes.add(chunk);
     });
-    final data = jsonDecode(utf8.decode(bytes.takeBytes()));
+    final Object? data;
+    try {
+      data = jsonDecode(utf8.decode(bytes.takeBytes()));
+    } on FormatException {
+      // A decoder exception can contain a snippet of the remote response.
+      throw const FormatException('Malformed update metadata');
+    }
     if (data is! Map<String, dynamic>) {
       throw const FormatException('Expected update metadata object');
     }

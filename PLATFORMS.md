@@ -131,8 +131,9 @@ with `--dart-define=COUNTRY=US`. Lookup compares the installed short version
 to the App Store listing, not TestFlight build numbers. Missing products
 and network failures are reported as errors. The matching numeric product
 ID opens StoreKit. The adapter looks up the listing again on approval.
-A change in product ID or marketing version requires a fresh check and
-new approval. The native adapter loads the
+A change in product ID, marketing version or displayed release notes
+requires a fresh check and new approval. An ambiguous listing or malformed
+product metadata fails the check, even when the version looks current. The native adapter loads the
 [StoreKit sheet](https://developer.apple.com/documentation/storekit/skstoreproductviewcontroller)
 for up to 30 seconds. An explicit load failure can open the App Store URL
 while the original view controller is active. Timing out reports an error.

@@ -641,6 +641,108 @@ void main() {
     expect(driver.starts, 1);
   });
 
+  test('iOS rejects malformed listings without retaining product approval or raw data', () async {
+    const valid = {
+      'kind': 'software',
+      'bundleId': 'com.example.app',
+      'version': '2.0',
+      'trackId': 456,
+      'releaseNotes': 'Fixes',
+    };
+    final normal = jsonEncode({
+      'results': [valid],
+    });
+    var body = normal;
+    final session = PlatformUpdates.withDriver(
+      StoreDriver(
+        false,
+        'BR',
+        httpClient: MockClient((_) async => http.Response(body, 200)),
+      ),
+    );
+    addTearDown(session.dispose);
+    const marker = 'private-text';
+    for (final invalid in [
+      '{"results": "$marker"',
+      jsonEncode({'results': marker}),
+      jsonEncode({
+        'results': [valid, valid],
+      }),
+      jsonEncode({
+        'results': [valid, 7],
+      }),
+      for (final replacement in [
+        {
+          'version': [marker],
+        },
+        {'version': '9' * 200},
+        {'version': '2.0.1.5'},
+        {'trackId': marker},
+        {'trackId': -1},
+        {'trackId': null, 'version': '1.9'},
+        {
+          'releaseNotes': [marker],
+        },
+      ])
+        jsonEncode({
+          'results': [
+            {...valid, ...replacement},
+          ],
+        }),
+    ]) {
+      body = normal;
+      await session.check();
+      body = invalid;
+      await expectLater(
+        session.check(),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.toString(),
+            'description',
+            isNot(contains(marker)),
+          ),
+        ),
+      );
+      expect(session.available, isNull);
+      await expectLater(session.apply(), throwsStateError);
+    }
+    expect(calls.where((event) => event.method == 'open'), isEmpty);
+  });
+
+  test('changed App Store release notes require a new decision', () async {
+    var notes = 'First';
+    final session = PlatformUpdates.withDriver(
+      StoreDriver(
+        false,
+        'BR',
+        httpClient: MockClient(
+          (_) async => http.Response(
+            jsonEncode({
+              'results': [
+                {
+                  'kind': 'software',
+                  'bundleId': 'com.example.app',
+                  'version': '2.0',
+                  'trackId': 456,
+                  'releaseNotes': notes,
+                },
+              ],
+            }),
+            200,
+          ),
+        ),
+      ),
+    );
+    addTearDown(session.dispose);
+    final old = await session.check();
+    notes = 'Updated description';
+    await expectLater(session.apply(expected: old), throwsStateError);
+    expect(calls.where((event) => event.method == 'open'), isEmpty);
+    final fresh = await session.check();
+    expect(fresh!.notes, notes);
+    expect(await session.apply(expected: fresh), isTrue);
+  });
+
   test('store errors never look like a valid no-update response', () async {
     for (final response in [
       http.Response('busy', 503),
