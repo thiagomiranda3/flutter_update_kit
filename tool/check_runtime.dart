@@ -29,11 +29,18 @@ void main(List<String> args) {
   }
   for (final path in [
     'android/src/main/kotlin/dev/miranda/updatekit/FlutterUpdateKitPlugin.kt',
+    'android/src/main/kotlin/dev/miranda/updatekit/PlayRequests.kt',
+    'android/src/main/AndroidManifest.xml',
+    'android/build.gradle.kts',
     'ios/flutter_update_kit.podspec',
+    'ios/flutter_update_kit/Sources/flutter_update_kit/StorePresentationOrigin.swift',
+    for (final source in ['AOTLedger', 'AOTPatch', 'MacAOT'])
+      'macos/flutter_update_kit/Sources/flutter_update_kit/$source.swift',
     for (final platform in ['ios', 'macos']) ...[
       '$platform/flutter_update_kit/Package.swift',
       '$platform/flutter_update_kit/Sources/flutter_update_kit/FlutterUpdateKitPlugin.swift',
     ],
+    'lib/src/download_cache.dart',
     'lib/src/web_driver.dart',
     'lib/src/native_driver.dart',
   ]) {
