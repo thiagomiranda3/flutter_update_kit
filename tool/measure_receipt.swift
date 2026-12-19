@@ -38,17 +38,17 @@ struct MeasureReceipt {
         let data = try AOTPatch.read(file, limit: AOTPatch.limit + AOTPatch.maxPrefix)
         let patch = try AOTPatch(data: data, staged: staged, key: key, runner: runner,
                                  engine: engine, base: base)
-        let elapsed = DispatchTime.now().uptimeNanoseconds - start
         if !staged {
             let output = URL(fileURLWithPath: args[5])
             try (patch.receipt + patch.executable).write(to: output, options: .withoutOverwriting)
-            return
         }
+        let elapsed = DispatchTime.now().uptimeNanoseconds - start
         var usage = rusage()
         guard getrusage(RUSAGE_SELF, &usage) == 0 else { throw AOTError.unavailable }
         let report: [String: Any] = [
             "sequence": patch.sequence, "imageBytes": patch.executable.count,
-            "verifyMicroseconds": elapsed / 1000, "peakProcessRssBytes": usage.ru_maxrss
+            (staged ? "verifyMicroseconds" : "stageMicroseconds"): elapsed / 1000,
+            "peakProcessRssBytes": usage.ru_maxrss
         ]
         let result = try JSONSerialization.data(withJSONObject: report, options: .sortedKeys)
         print(String(decoding: result, as: UTF8.self))

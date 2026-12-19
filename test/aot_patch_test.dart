@@ -153,6 +153,10 @@ void main() {
       final saved = File('$root/receipt');
       final prepare = await measure('$root/patch', saved.path);
       expect(prepare.exitCode, 0, reason: prepare.stderr.toString());
+      final preparation = jsonDecode(prepare.stdout);
+      expect(preparation['imageBytes'], 'longer replacement'.length);
+      expect(preparation['stageMicroseconds'], isPositive);
+      expect(preparation['peakProcessRssBytes'], isPositive);
       expect((await measure('$root/patch', saved.path)).exitCode, 1);
       final measured = await measure(saved.path);
       expect(measured.exitCode, 0, reason: measured.stderr.toString());
