@@ -55,6 +55,9 @@ The Getman reference app lives on its dev branch.
 - [x] Restore the old AppImage and its mode after a launch failure.
   The [Linux probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50536615915/job/155934846113)
   also checked that quit was never requested and no backup was stranded.
+- [x] Verify the compiled launcher's offline rollback preview leaves the
+  profile and journal untouched. The [Linux job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50537873810/job/155938770502)
+  also exercised transient read recovery before restoring the previous profile.
 - [x] Verify DEB and RPM handoff through the Linux desktop association.
   The [Ubuntu job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50532080867/job/155920638880)
   delivered both packages to an isolated handler and matched their bytes.
