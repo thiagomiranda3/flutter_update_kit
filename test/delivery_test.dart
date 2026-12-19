@@ -128,6 +128,137 @@ void main() {
     expect((await plan(next, next)).delivery, Delivery.unchanged);
   });
 
+  for (final action in ['accept', 'veto', 'cancel', 'damage', 'invalid']) {
+    test('live overlay presentation and journal agree after $action', () async {
+      const asset = 'assets/pt.arb';
+      var revision = 1;
+      var label = 'Bundled';
+      var restores = 0;
+      final file = File('${next.path}/strings.overlay');
+      final client = MockClient((request) async {
+        if (request.url.path.endsWith('.overlay')) {
+          return http.Response.bytes(await file.readAsBytes(), 200);
+        }
+        final value = action == 'invalid' && revision == 2
+            ? 42
+            : 'Label $revision';
+        await file.writeAsString(
+          jsonEncode({
+            asset: base64Encode(utf8.encode(jsonEncode({'title': value}))),
+          }),
+        );
+        return http.Response(
+          await Release(
+            app: 'test',
+            channel: 'stable',
+            target: 'linux-x64',
+            version: '1.$revision.0',
+            sequence: revision,
+            baseline: '1.0.0',
+            abi: 'v1',
+            module: await Artifact.fromFile(file),
+          ).sign(signer),
+          200,
+        );
+      });
+      final kit = host(overlay: true, client: client);
+      Future<String?> activate() async {
+        final saved = label;
+        late String nextLabel;
+        return kit.activateAssets(
+          allowed: {asset},
+          validate: (bundle) async {
+            nextLabel = (await bundle.translations(asset, {'title'}))['title']!;
+          },
+          present: (module) async {
+            expect(module.trial, revision == 1 || action != 'invalid');
+            label = nextLabel;
+            await expectLater(kit.check(), throwsStateError);
+            await expectLater(kit.confirm(), throwsStateError);
+            if (revision == 1) return;
+            if (action == 'veto') throw StateError('host failed');
+            if (action == 'cancel') kit.cancel();
+            if (action == 'damage') {
+              final staged = await root
+                  .list(recursive: true)
+                  .where(
+                    (node) =>
+                        node is File &&
+                        node.path.endsWith('.overlay') &&
+                        node.path != file.path,
+                  )
+                  .where(
+                    (node) =>
+                        (node as File).readAsStringSync() ==
+                        file.readAsStringSync(),
+                  )
+                  .single;
+              await (staged as File).writeAsString('changed');
+            }
+          },
+          restore: () async {
+            restores++;
+            label = saved;
+          },
+        );
+      }
+
+      expect(await activate(), isNull);
+      await kit.download((await kit.check())!);
+      expect(await activate(), '1.1.0');
+      expect(label, 'Label 1');
+      revision = 2;
+      await kit.download((await kit.check())!);
+      switch (action) {
+        case 'veto':
+          await expectLater(activate(), throwsStateError);
+        case 'cancel':
+          await expectLater(
+            activate(),
+            throwsA(isA<http.RequestAbortedException>()),
+          );
+        case 'damage':
+          await expectLater(activate(), throwsFormatException);
+        case 'invalid':
+          expect(await activate(), '1.1.0');
+        default:
+          expect(await activate(), '1.2.0');
+      }
+      final saved = action == 'accept' ? 2 : 1;
+      expect(label, 'Label $saved');
+      expect(restores, action == 'accept' || action == 'invalid' ? 0 : 1);
+      // A presentation failure while reopening the active selection must
+      // restore the host while leaving the confirmed journal untouched.
+      await expectLater(
+        kit.activateAssets(
+          allowed: {asset},
+          present: (module) async {
+            expect(module.trial, isFalse);
+            label = 'Temporary';
+            throw StateError('Host unavailable');
+          },
+          restore: () async {
+            label = 'Label $saved';
+          },
+        ),
+        throwsStateError,
+      );
+      final state = await kit.recoveryStatus();
+      expect(state.trial, isNull);
+      expect(state.active?.version, '1.$saved.0');
+      final restart = host(
+        overlay: true,
+        client: MockClient((_) async => fail('Must be offline')),
+      );
+      final loaded = (await restart.bootAssets(allowed: {asset}))!;
+      expect(loaded.trial, isFalse);
+      expect(
+        (await loaded.value.translations(asset, {'title'}))['title'],
+        label,
+      );
+    });
+  }
+
   for (final status in [403, 429]) {
     test(
       'GitHub $status observes the server reset despite a skewed local clock',

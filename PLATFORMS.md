@@ -356,6 +356,40 @@ final loaded = await kit.bootAssets(
 if (loaded?.trial == true) await kit.confirm();
 ```
 
+For live updates, `activateAssets` can keep the visible resources and
+the trial journal in sync. Save the old presentation before switching.
+Keep validation free of side effects. Here the host owns a
+`ValueNotifier<String>` called `title`.
+
+```dart
+final saved = title.value;
+late String candidate;
+await kit.activateAssets(
+  allowed: {'assets/pt.arb'},
+  validate: (assets) async {
+    final labels = await assets.translations('assets/pt.arb', {'title'});
+    candidate = labels['title']!;
+  },
+  present: (module) async {
+    title.value = candidate;
+    await WidgetsBinding.instance.endOfFrame;
+    if (!hostIsHealthy()) throw StateError('Presentation failed');
+  },
+  restore: () async {
+    title.value = saved;
+  },
+);
+```
+
+The kit locks the operation through presentation and confirmation.
+Avoid other calls on this kit in those callbacks. If presentation fails,
+confirmation fails or cancellation is observed before confirmation,
+the kit attempts to reject the trial and calls `restore` for a presentation
+that started. An error from presenting an already confirmed selection
+leaves it confirmed. Provide a reliable restore callback that can run
+after partial updates. The kit cannot undo unrelated writes, registered
+fonts or side effects. A completed frame alone does not prove health.
+
 On native targets, `bootAssets` verifies cached modules of at least 1 MiB
 on a worker. Overlay decoding and individual JSON resource parsing use
 workers from 50 KiB. The host keeps its fallback bundle and validation

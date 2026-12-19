@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Present and confirm a verified module or data overlay under one lock
+  with `activateModule` and `activateAssets`. Restore host state if a live
+  presentation or confirmation fails.
+
 * Share `maxTransferBytes` between an interrupted patch and its approved
   installer fallback. Support direct AOT patch allowances on all desktops.
 

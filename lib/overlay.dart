@@ -150,10 +150,32 @@ extension AssetUpdates on UpdateKit {
     required Set<String> allowed,
     AssetBundle? parent,
     Future<void> Function(OverlayAssets bundle)? validate,
-  }) {
+  }) => boot(_assetDecoder(allowed, parent, validate));
+
+  /// Present a validated overlay, confirm its trial on success and restore
+  /// the host on presentation or confirmation failure. Wait for a healthy
+  /// frame inside [present]. Keep [validate] side-effect free. See
+  /// [UpdateKit.activateModule] for locking and cancellation semantics.
+  Future<String?> activateAssets({
+    required Set<String> allowed,
+    required Future<void> Function(LoadedModule<OverlayAssets> module) present,
+    required Future<void> Function() restore,
+    AssetBundle? parent,
+    Future<void> Function(OverlayAssets bundle)? validate,
+  }) => activateModule<OverlayAssets>(
+    decode: _assetDecoder(allowed, parent, validate),
+    present: present,
+    restore: restore,
+  );
+
+  Future<OverlayAssets> Function(Uint8List) _assetDecoder(
+    Set<String> allowed,
+    AssetBundle? parent,
+    Future<void> Function(OverlayAssets bundle)? validate,
+  ) {
     if (!overlays) throw StateError('Enable overlays for this update contract');
     final keys = Set<String>.of(allowed);
-    return boot((bytes) async {
+    return (bytes) async {
       final bundle = await OverlayAssets.decodeAsync(
         bytes,
         allowed: keys,
@@ -161,6 +183,6 @@ extension AssetUpdates on UpdateKit {
       );
       await validate?.call(bundle);
       return bundle;
-    });
+    };
   }
 }

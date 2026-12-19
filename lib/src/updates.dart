@@ -1306,7 +1306,46 @@ class UpdateKit {
   /// Validates stored modules and restores the previous one after an interrupted trial.
   Future<LoadedModule<T>?> boot<T>(
     FutureOr<T> Function(Uint8List bytes) decode,
-  ) => _run(() async {
+  ) => _run(() => _boot(decode));
+
+  /// Decode verified data and present it under the same operation lock.
+  /// Return from [present] only after the host has rendered and checked
+  /// the change. Trials are then revalidated and confirmed automatically.
+  /// If presentation or confirmation fails, reject the trial and always
+  /// call [restore] to undo host changes before propagating the error.
+  /// An already confirmed module stays confirmed on presentation errors.
+  ///
+  /// Do not call other operations on this kit from the callbacks. Keep
+  /// decoding free of side effects and make restoration safe to repeat.
+  /// Returns the selected version or null when boot found no valid module.
+  Future<String?> activateModule<T>({
+    required FutureOr<T> Function(Uint8List bytes) decode,
+    required Future<void> Function(LoadedModule<T> module) present,
+    required Future<void> Function() restore,
+  }) => _run(() async {
+    final module = await _boot(decode);
+    if (module == null) return null;
+    var entered = false;
+    try {
+      if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+      entered = true;
+      await present(module);
+      if (_closed || _cancelled) throw http.RequestAbortedException(feed);
+      if (module.trial) await _finishTrial(true);
+      return module.version;
+    } catch (_) {
+      try {
+        if (module.trial) await _finishTrial(false);
+      } finally {
+        if (entered) await restore();
+      }
+      rethrow;
+    }
+  });
+
+  Future<LoadedModule<T>?> _boot<T>(
+    FutureOr<T> Function(Uint8List bytes) decode,
+  ) async {
     if (_trial != null) {
       throw StateError('Confirm or reject the running trial first');
     }
@@ -1390,14 +1429,15 @@ class UpdateKit {
       return (value: value, version: release.version, trial: trial);
     }
     return null;
-  });
+  }
 
   /// Marks the active trial healthy after rendering and initializing storage.
-  Future<void> confirm() => _finish(true);
+  Future<void> confirm() => _run(() => _finishTrial(true));
 
   /// Rejects a trial so the next boot can recover the previous module.
-  Future<void> reject() => _finish(false);
-  Future<void> _finish(bool accept) => _run(() async {
+  Future<void> reject() => _run(() => _finishTrial(false));
+
+  Future<void> _finishTrial(bool accept) async {
     final state = await _read();
     final id = _trial;
     if (id == null || state.remove('trial') != id) {
@@ -1413,6 +1453,7 @@ class UpdateKit {
             await _valid(_file('$id${p.extension(asset.name)}'), asset),
         'Trial changed or was withdrawn before confirmation',
       );
+      if (_closed || _cancelled) throw http.RequestAbortedException(feed);
       if (state.containsKey('active')) state['previous'] = state['active']!;
       state['active'] = id;
       state['floor'] = release.version;
@@ -1422,7 +1463,7 @@ class UpdateKit {
     await _write(state);
     _trial = null;
     _emit(accept ? Phase.active : Phase.rollback, version: release?.version);
-  });
+  }
 }
 
 class _RangeUnavailable implements Exception {
