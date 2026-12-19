@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Let the desktop host defer automatic transfers with a bounded,
+  cancellable policy callback while retaining explicit downloads.
+
 * Allow explicit desktop installation without requesting relaunch.
   Reject conflicting exit requests while the save decision is pending.
 

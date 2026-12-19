@@ -12,6 +12,11 @@ class AutoUpdater {
   /// Stages eligible updates as soon as a check succeeds.
   final bool autoDownload;
 
+  /// Optional host policy for automatic transfers, for example when on
+  /// a metered connection. False leaves the offer available for explicit
+  /// [downloadUpdate]. The decision is bounded by [UpdateKit.timeout].
+  final FutureOr<bool> Function(Update)? allowAutoDownload;
+
   /// Hands off a staged installer at the final exit guard.
   final bool autoInstallOnAppQuit;
 
@@ -28,6 +33,7 @@ class AutoUpdater {
   final Future<void> Function(Update update)? onSparkle;
   Future<Update?>? _check;
   Future<void>? _download;
+  Completer<void>? _decision;
   Future<bool>? _install;
   Release? _expected;
   _ExitAction? _action;
@@ -41,6 +47,7 @@ class AutoUpdater {
     required this.prepareToQuit,
     required this.quit,
     this.autoDownload = true,
+    this.allowAutoDownload,
     this.autoInstallOnAppQuit = false,
     this.windowsInstaller = WindowsInstaller.interactive,
     this.onSparkle,
@@ -69,9 +76,25 @@ class AutoUpdater {
     _offer = null;
     final update = await kit.check(manual: manual);
     _offer = update;
-    if (autoDownload && update != null) {
-      await downloadUpdate(reuseFrom: reuseFrom);
+    if (!autoDownload || update == null) return update;
+    final allow = allowAutoDownload;
+    if (allow != null) {
+      final abort = _decision = Completer<void>();
+      kit._requests.add(abort);
+      try {
+        final accepted = await Future.any([
+          abort.future.then((_) => false),
+          Future<bool>.sync(() => allow(update)),
+        ]).timeout(kit.timeout);
+        if (!accepted || abort.isCompleted || kit._closed || kit._cancelled) {
+          return update;
+        }
+      } finally {
+        kit._requests.remove(abort);
+        _decision = null;
+      }
     }
+    await downloadUpdate(reuseFrom: reuseFrom);
     return update;
   }
 
@@ -84,6 +107,9 @@ class AutoUpdater {
     if (_download != null && _downloading != offer.release.version) {
       return Future.error(StateError('Another download is in progress'));
     }
+    // An explicit request supersedes a pending background decision.
+    final decision = _decision;
+    if (decision != null && !decision.isCompleted) decision.complete();
     _downloading = offer.release.version;
     return _download ??=
         Future<void>.sync(() async {

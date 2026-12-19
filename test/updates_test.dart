@@ -304,6 +304,63 @@ void main() {
     },
   );
 
+  test(
+    'a metered connection defers the file but keeps manual download available',
+    () async {
+      await publish('2.0.0');
+      final session = await FlutterUpdateKit.initialize(
+        kit: kit,
+        prepareToQuit: () async => fail('Unexpected exit'),
+        quit: () async => fail('Unexpected quit'),
+        checkInterval: null,
+        allowAutoDownload: (offer) async => offer.artifact!.size < 5,
+      );
+      addTearDown(session.close);
+      expect(hits, ['update.json']);
+      expect(session.updater.available?.release.version, '2.0.0');
+      await session.updater.downloadUpdate();
+      expect(hits, ['update.json', 'main.evc']);
+    },
+  );
+
+  for (final action in ['allow', 'cancel', 'dispose', 'manual', 'error']) {
+    test('automatic transfer while awaiting host policy: $action', () async {
+      await publish('2.0.0');
+      final pending = Completer<bool>();
+      final asked = Completer<void>();
+      final updater = AutoUpdater(
+        kit,
+        prepareToQuit: () async => fail('Unexpected exit'),
+        quit: () async => fail('Unexpected quit'),
+        allowAutoDownload: (offer) {
+          asked.complete();
+          return pending.future;
+        },
+      );
+      final check = updater.checkForUpdates();
+      await asked.future;
+      expect(updater.checkForUpdates(), same(check));
+      expect(hits, ['update.json']);
+      if (action == 'error') {
+        pending.completeError(StateError('Network status unavailable'));
+        await expectLater(check, throwsStateError);
+        expect(hits, ['update.json']);
+        return;
+      }
+      if (action == 'allow') pending.complete(true);
+      if (action == 'cancel') updater.cancel();
+      if (action == 'dispose') kit.dispose();
+      if (action == 'manual') await updater.downloadUpdate();
+      await check.timeout(const Duration(seconds: 2));
+      if (!pending.isCompleted) pending.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(hits, [
+        'update.json',
+        if (action == 'allow' || action == 'manual') 'main.evc',
+      ]);
+    });
+  }
+
   test('renewed installer policy cannot reuse earlier approval', () async {
     const target = 'windows-x64';
     final installer = host(abi: 'native', target: target);

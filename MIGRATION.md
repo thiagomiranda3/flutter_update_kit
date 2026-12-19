@@ -59,6 +59,16 @@ final session = await FlutterUpdateKit.initialize(
 final panel = UpdatePanel(updater: session.updater, activate: applyModule);
 ```
 
+Pass `allowAutoDownload` to `FlutterUpdateKit.initialize` or `AutoUpdater`
+to consult host network or battery policy after verifying the feed.
+For example, `allowAutoDownload: (update) async => !await isMetered()`
+uses an application-provided network probe. A false decision leaves the
+offer available. Calling `updater.downloadUpdate()` explicitly supersedes
+a pending decision. Cancelling or disposing the updater prevents a late
+approval from initiating transfer. A probe error or timeout stops automatic
+download and reports the error to the caller or session error handler.
+The host must stop any external work its probe starts.
+
 Call session.onExitRequested() in the application's final cancellable exit
 guard. Respect its result. Call session.close() at shutdown. Supply onSparkle
 for Sparkle releases. Use session.diagnostics.exportJson() for user-approved
