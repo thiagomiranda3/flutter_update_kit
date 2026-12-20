@@ -1,4 +1,4 @@
-// Publisher-only Inno Setup packaging for per-user Flutter installs.
+// Publisher-only Inno Setup and NSIS packaging for per-user Flutter installs.
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'desktop_config.dart';
 import 'project_bundle.dart';
 import 'release_version.dart';
+import 'windows_installer.dart';
 
 bool _simpleName(String value) =>
     RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$').hasMatch(value) &&
@@ -18,13 +19,15 @@ bool _simpleName(String value) =>
 
 /// Generate a fixed script in a fresh, private workspace. Neither the
 /// location of the original bundle nor the output path enters the script.
-Future<File> prepareInno({
+Future<File> prepareWindowsInstaller({
+  required WindowsInstaller format,
   required DesktopConfig config,
   required Directory bundle,
   required String runner,
   required Directory work,
 }) async {
-  if (config.target != 'windows-x64' ||
+  if (format == WindowsInstaller.interactive ||
+      config.target != 'windows-x64' ||
       !_simpleName(config.app) ||
       !_simpleName(runner) ||
       !runner.endsWith('.exe')) {
@@ -37,6 +40,34 @@ Future<File> prepareInno({
   final code = File(p.join(payload.path, 'data', 'app.so'));
   if (!await code.exists() || await code.length() == 0) {
     throw const FormatException('Missing Windows release AOT code');
+  }
+  if (format == WindowsInstaller.nsis) {
+    return File(p.join(work.path, 'setup.nsi')).writeAsString('''
+Unicode true
+!include "FileFunc.nsh"
+Name "${config.app}"
+OutFile "..\\${p.basenameWithoutExtension(runner)}-setup.exe"
+RequestExecutionLevel user
+InstallDir "\$LOCALAPPDATA\\Programs\\${config.app}"
+SetCompressor zlib
+Page instfiles
+Section
+  SetOutPath "\$INSTDIR"
+  SetOverwrite on
+  ClearErrors
+  File /r "payload\\*.*"
+  IfErrors failed
+  \${GetParameters} \$0
+  \${GetOptions} \$0 "--force-run" \$1
+  IfErrors done
+  Exec '"\$INSTDIR\\$runner"'
+  IfErrors failed done
+  failed:
+  SetErrorLevel 1
+  Abort
+  done:
+SectionEnd
+''', flush: true);
   }
   return File(p.join(work.path, 'setup.iss')).writeAsString('''
 [Setup]
@@ -69,9 +100,10 @@ end;
 ''', flush: true);
 }
 
-/// Compile locally with an explicit Inno Setup 6.3+ compiler. The setup
+/// Compile locally with Inno Setup 6.3+ or NSIS 3. The setup
 /// executable is separate from the x64 runner and may itself be 32-bit.
-Future<File> buildInno({
+Future<File> buildWindowsInstaller({
+  required WindowsInstaller format,
   required DesktopConfig config,
   required Directory bundle,
   required String runner,
@@ -79,17 +111,23 @@ Future<File> buildInno({
   required Directory output,
 }) async {
   if (!Platform.isWindows) {
-    throw UnsupportedError('Build Inno packages on Windows');
+    throw UnsupportedError('Build Windows installers on Windows');
   }
+  final name = switch (format) {
+    WindowsInstaller.inno => 'iscc.exe',
+    WindowsInstaller.nsis => 'makensis.exe',
+    _ => throw const FormatException('Choose an installer format'),
+  };
   if (!compiler.isAbsolute ||
-      p.basename(compiler.path).toLowerCase() != 'iscc.exe' ||
+      p.basename(compiler.path).toLowerCase() != name ||
       await FileSystemEntity.type(compiler.path, followLinks: false) !=
           FileSystemEntityType.file) {
-    throw const FormatException('Use an absolute path to ISCC.exe');
+    throw FormatException('Use an absolute path to $name');
   }
   final work = await output.createTemp('.packaging-');
   try {
-    final script = await prepareInno(
+    final script = await prepareWindowsInstaller(
+      format: format,
       config: config,
       bundle: bundle,
       runner: runner,
@@ -98,7 +136,10 @@ Future<File> buildInno({
     final system = Platform.environment['SystemRoot']!;
     await runPackager(
       compiler.path,
-      ['/Q', p.basename(script.path)],
+      [
+        if (format == WindowsInstaller.inno) '/Q' else ...['/NOCONFIG', '/V2'],
+        p.basename(script.path),
+      ],
       work,
       {
         'SystemRoot': system,

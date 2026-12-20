@@ -144,7 +144,7 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
     final value = fields[key];
     switch (key) {
       case 'format':
-        if (value != 'appimage' && value != 'inno') invalid();
+        if (!const {'appimage', 'inno', 'nsis'}.contains(value)) invalid();
         out[key] = value;
       case 'base' ||
           'next' ||
@@ -220,7 +220,7 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
     invalid();
   }
   if (out['format'] != null) {
-    final targetMatches = out['format'] == 'inno'
+    final targetMatches = out['format'] != 'appimage'
         ? out['target'] == 'windows-x64'
         : (out['target'] as String).startsWith('linux-');
     if (!targetMatches ||

@@ -5,7 +5,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
-import 'package:flutter_update_kit/src/inno_build.dart';
+import 'package:flutter_update_kit/src/windows_installer.dart';
+import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:path/path.dart' as p;
@@ -74,7 +75,11 @@ void main() {
           if (windows) {
             final parent = await Directory.systemTemp.createTemp('inno-test');
             addTearDown(() => parent.delete(recursive: true));
-            Future<File> prepare(String name) async => prepareInno(
+            Future<File> prepare(
+              String name, [
+              WindowsInstaller format = WindowsInstaller.inno,
+            ]) async => prepareWindowsInstaller(
+              format: format,
               config: config,
               bundle: root,
               runner: name,
@@ -94,6 +99,23 @@ void main() {
             if (arm) {
               await expectLater(prepare(entry), throwsFormatException);
             } else {
+              final nsis = await prepare(entry, WindowsInstaller.nsis);
+              final nsi = await nsis.readAsString();
+              expect(
+                nsi,
+                contains(
+                  r'InstallDir "$LOCALAPPDATA\Programs\example.desktop"',
+                ),
+              );
+              expect(nsi, contains('RequestExecutionLevel user'));
+              expect(nsi, contains(r'File /r "payload\*.*"'));
+              expect(nsi, contains(r'"$INSTDIR\demo.exe"'));
+              expect(nsi, contains('"--force-run"'));
+              expect(nsi, isNot(contains(root.path)));
+              await expectLater(
+                prepare(entry, WindowsInstaller.interactive),
+                throwsFormatException,
+              );
               final script = await prepare(entry);
               final source = await script.readAsString();
               expect(

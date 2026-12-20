@@ -339,6 +339,24 @@ signature. If required, produce and sign the installer separately before
 supplying it as `build.installer`. Changing the EXE after manifest signing
 invalidates its digest.
 
+#### Use NSIS instead
+
+Select `format: nsis` with the same project layout. Supply a trusted
+[MakeNSIS 3 compiler](https://nsis.sourceforge.io/Docs/Chapter3.html)
+and choose `WindowsInstaller.nsis` in the installed host for approved
+updates. Keep the same profile across releases.
+
+```bat
+fvm dart run flutter_update_kit:update_kit release windows-x64 update_kit.yaml build\windows\x64\runner\Release demo.exe "C:\Program Files (x86)\NSIS\makensis.exe" < protected-seed
+```
+
+This minimal [per-user NSIS template](https://nsis.sourceforge.io/Docs/Chapter4.html)
+uses the same default folder and emits `demo-setup.exe`. It uses
+per-file compression and starts the new app only on `--force-run`.
+It has no uninstaller or registry integration. Keep user documents
+outside the program directory. Both EXE templates update files in place.
+The AOT supervisor's rollback guarantees do not apply to EXE installation.
+
 ### Package a Linux AppImage
 
 On main the `release` command accepts an existing Flutter Linux release

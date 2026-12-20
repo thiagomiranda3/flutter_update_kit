@@ -9,7 +9,7 @@ import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
-import 'package:flutter_update_kit/src/inno_build.dart';
+import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
@@ -68,7 +68,7 @@ Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'release') {
     if (args.length != 8 && args.length != 6) {
       stderr.writeln(
-        'update_kit release windows-x64 PROJECT BUNDLE RUNNER ISCC.exe < seed',
+        'update_kit release windows-x64 PROJECT BUNDLE RUNNER ISCC.exe|makensis.exe < seed',
       );
       stderr.writeln(
         'update_kit release TARGET PROJECT BUNDLE RUNNER PNG APPIMAGETOOL RUNTIME < seed',
@@ -78,9 +78,15 @@ Future<void> main(List<String> args) async {
     }
     final project = await readProject(File(args[2]));
     final config = project.build;
-    final inno = args.length == 6;
+    final profile = switch (config['format']) {
+      'inno' => WindowsInstaller.inno,
+      'nsis' => WindowsInstaller.nsis,
+      _ => null,
+    };
     if (project.runtime.target != args[1] ||
-        config['format'] != (inno ? 'inno' : 'appimage')) {
+        (profile == null
+            ? args.length != 8 || config['format'] != 'appimage'
+            : args.length != 6)) {
       throw const FormatException(
         'Choose the configured release target and matching packager',
       );
@@ -90,8 +96,9 @@ Future<void> main(List<String> args) async {
         config,
         output,
         publicKey: project.runtime.publicKey,
-        generateInstaller: () => inno
-            ? buildInno(
+        generateInstaller: () => profile != null
+            ? buildWindowsInstaller(
+                format: profile,
                 config: project.runtime,
                 bundle: Directory(args[3]),
                 runner: args[4],
@@ -118,11 +125,7 @@ Future<void> main(List<String> args) async {
         }
       }
     });
-    stdout.writeln(
-      inno
-          ? 'Prepared Inno Setup release with signed manifest'
-          : 'Prepared signed AppImage release',
-    );
+    stdout.writeln('Prepared ${config['format']} release with signed manifest');
     return;
   }
   if (args.isNotEmpty && args.first == 'doctor') {

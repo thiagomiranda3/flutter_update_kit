@@ -7,7 +7,7 @@ on:
       - .github/workflows/inno.yml
       - .github/probes/inno.sh
       - .github/probes/frame.dart
-      - lib/src/inno_build.dart
+      - lib/src/windows_build.dart
       - lib/src/project_config.dart
       - lib/src/project_bundle.dart
       - tool/inno_handoff.dart
