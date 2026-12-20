@@ -2,8 +2,12 @@
 # Per-user fixture only on a disposable GitHub-hosted Windows runner.
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Windows && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
-work=$(cygpath -m "$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/inno.XXXXXXXX")")
-tool='C:/Program Files (x86)/Inno Setup 6/ISCC.exe'
+work=$(cygpath -m "$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/$KIT_FORMAT.XXXXXXXX")")
+case "$KIT_FORMAT" in
+  inno) tool='C:/Program Files (x86)/Inno Setup 6/ISCC.exe' ;;
+  nsis) tool='C:/Program Files (x86)/NSIS/makensis.exe' ;;
+  *) exit 64 ;;
+esac
 [[ -f "$tool" ]]
 sdk=(dart pub global run fvm:main)
 "${sdk[@]}" dart compile kernel bin/update_kit.dart -o "$work/publisher.dill"
@@ -25,7 +29,7 @@ target: windows-x64
 feed: https://fixture.invalid/update.json
 publicKey: "$public"
 build:
-  format: inno
+  format: $KIT_FORMAT
   out: "$work/release-$revision"
   sequence: $revision
 YAML
@@ -37,4 +41,4 @@ YAML
   "${publisher[@]}" release windows-x64 example/update_kit.yaml example/build/windows/x64/runner/Release update_kit_example.exe "$tool" < "$work/seed"
   "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
 done
-KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/inno_handoff.dart "$work/release-1" "$work/release-2" "$public"
+KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work/release-1" "$work/release-2" "$public" "$KIT_FORMAT"

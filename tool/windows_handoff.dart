@@ -20,11 +20,16 @@ Future<void> main(List<String> args) async {
     'Use the disposable GitHub Windows fixture',
   );
   const app = 'update_kit_example-setup.exe';
-  final [base, next, public] = args;
+  final [base, next, public, kind] = args;
+  final profile = switch (kind) {
+    'inno' => WindowsInstaller.inno,
+    'nsis' => WindowsInstaller.nsis,
+    _ => throw ArgumentError('Unknown installer profile'),
+  };
   final root = Directory(base).absolute.parent;
   require(
     p.isWithin(env['RUNNER_TEMP']!, root.path) &&
-        p.basename(root.path).startsWith('inno.') &&
+        p.basename(root.path).startsWith('$kind.') &&
         p.equals(root.path, Directory(next).absolute.parent.path),
     'Use fresh isolated test paths',
   );
@@ -34,8 +39,12 @@ Future<void> main(List<String> args) async {
   require(!await install.exists(), 'Expected a clean runner');
   final original = File(p.join(base, app));
   final setup = await Process.run(original.absolute.path, [
-    '/SILENT',
-    '/NORESTART',
+    if (profile == WindowsInstaller.nsis)
+      '/S'
+    else ...[
+      '/SILENT',
+      '/NORESTART',
+    ],
   ]).timeout(const Duration(minutes: 2));
   require(setup.exitCode == 0, 'Initial installation failed');
   final runner = File(p.join(install.path, 'update_kit_example.exe'));
@@ -76,7 +85,7 @@ Future<void> main(List<String> args) async {
     await kit.download(offer, reuseFrom: original);
     await kit.launchInstaller(
       expected: offer.release,
-      windowsInstaller: WindowsInstaller.inno,
+      windowsInstaller: profile,
     );
     for (var i = 0; i < 900 && !await signal.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
@@ -98,6 +107,7 @@ Future<void> main(List<String> args) async {
         'from': '1.0.0',
         'to': '2.0.0',
         'frames': 2,
+        'installer': kind,
         'bytes': feed.transferred,
         'full': feed.payload.length,
       }),

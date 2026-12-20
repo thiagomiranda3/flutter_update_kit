@@ -4,19 +4,25 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/inno.yml
-      - .github/probes/inno.sh
+      - .github/workflows/windows_install.yml
+      - .github/probes/windows_install.sh
       - .github/probes/frame.dart
       - lib/src/windows_build.dart
       - lib/src/project_config.dart
       - lib/src/project_bundle.dart
-      - tool/inno_handoff.dart
+      - tool/windows_handoff.dart
       - tool/fixture_feed.dart
       - bin/update_kit.dart
 permissions:
   contents: read
 jobs:
-  inno:
+  setup:
+    strategy:
+      fail-fast: false
+      matrix:
+        format: [inno, nsis]
+    env:
+      KIT_FORMAT: ${{ matrix.format }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -31,9 +37,12 @@ jobs:
       - run: dart pub global run fvm:main flutter pub get
       - name: Locate the per-user installer compiler
         run: |
-          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+          if ($env:KIT_FORMAT -eq 'inno' -and !(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
             choco install innosetup -y --no-progress
           }
-      - name: Generate two Inno Setup releases and verify both Flutter frames
+          if ($env:KIT_FORMAT -eq 'nsis' -and !(Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+      - name: Generate two installers and verify both Flutter frames
         shell: bash
-        run: bash .github/probes/inno.sh
+        run: bash .github/probes/windows_install.sh
