@@ -8,13 +8,14 @@ $tool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signto
     Sort-Object FullName -Descending | Select-Object -First 1
 if (!$tool) { throw 'Windows SDK required' }
 $runner = (Get-Item 'build/probe-base/getman.exe').FullName
+$launcher = (Get-Item 'build/launcher/bundle/bin/launch.exe').FullName
 $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Getman Pilot' `
     -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable `
     -HashAlgorithm SHA256 -NotAfter (Get-Date).AddHours(2)
 $id = $cert.Thumbprint
 try {
     $public = Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP/pilot.cer"
-    & $tool.FullName sign /fd SHA256 /sha1 $id $runner
+    & $tool.FullName sign /fd SHA256 /sha1 $id $runner $launcher
     if ($LASTEXITCODE) { throw 'Failed to sign the pilot runner' }
 } finally {
     # Destroy the private key before trusting the self-signed test identity.

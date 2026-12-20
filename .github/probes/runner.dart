@@ -14,10 +14,36 @@ import 'package:path/path.dart' as p;
 
 import '../../tool/https_fixture.dart';
 
+// Only copy from the two trusted build outputs on a disposable runner.
+// Keep the external launcher's files independent of both signed app trees.
+Future<Directory> copyBuild(Directory source, Directory output) async {
+  await output.create();
+  await for (final item in source.list(recursive: true, followLinks: false)) {
+    final path = p.join(output.path, p.relative(item.path, from: source.path));
+    if (item is Directory) {
+      await Directory(path).create(recursive: true);
+    } else if (item is File) {
+      await File(path).parent.create(recursive: true);
+      await item.copy(path);
+    } else {
+      throw StateError('Expected ordinary build files');
+    }
+  }
+  return output;
+}
+
 Future<void> main(List<String> args) async {
   final getman = args.length == 1 && args.single == '--getman';
   if (args.isNotEmpty && !getman) throw ArgumentError('Unexpected probe');
-  final base = Directory('build/probe-base').absolute;
+  final staging = await Directory('build').absolute.createTemp('probe-');
+  final originalBuild = Directory('build/probe-base').absolute;
+  final base = getman
+      ? await copyBuild(
+          originalBuild,
+          Directory(p.join(staging.path, 'Getman base')),
+        )
+      : originalBuild;
+  final pin = Platform.environment['KIT_TEST_CERTIFICATE'];
   final next = Directory('build/probe-next').absolute;
   final target = Platform.operatingSystem;
   final binary = getman ? 'getman' : 'update_kit_example';
@@ -36,7 +62,6 @@ Future<void> main(List<String> args) async {
     signer: key,
     adaptive: true,
   );
-  final staging = await Directory('build').absolute.createTemp('probe-');
   final profiles = MigrationProfiles(
     Directory(p.join(staging.path, 'profiles')),
     freeBytes: availableBytes,
@@ -44,6 +69,10 @@ Future<void> main(List<String> args) async {
   );
   final supervisor = BundleSupervisor(
     profiles: profiles,
+    platformCheck: getman && Platform.isWindows && pin != null
+        ? (slot) =>
+              windowsDistributionTrust(File(p.join(slot.root.path, entry)), pin)
+        : null,
     app: app,
     entry: entry,
     journal: File(p.join(staging.path, 'journal.json')),
@@ -202,17 +231,24 @@ Future<void> main(List<String> args) async {
   } else {
     await render(staged);
   }
-  final pin = Platform.environment['KIT_TEST_CERTIFICATE'];
   final external = getman && (Platform.isLinux || pin != null);
   final config = File(p.join(staging.path, 'launcher.json'));
+  final launcherBundle = Directory(p.join(staging.path, 'Getman launcher'));
   final launcher = p.join(
-    'build',
-    'launcher',
-    'bundle',
+    launcherBundle.path,
     'bin',
     Platform.isWindows ? 'launch.exe' : 'launch',
   );
   if (getman) {
+    await copyBuild(
+      Directory('build/launcher/bundle').absolute,
+      launcherBundle,
+    );
+    if (Platform.isWindows &&
+        pin != null &&
+        !await windowsDistributionTrust(File(launcher), pin)) {
+      throw StateError('Getman launcher identity mismatch');
+    }
     Map<String, String> slot(BundleSlot value) => {
       'directory': value.root.absolute.path,
       'version': value.version,
@@ -314,6 +350,52 @@ Future<void> main(List<String> args) async {
   await checkProfiles(ProfileRole.active, ProfileRole.retained);
   if (getman) {
     await render(staged, 'inspect', saved.parent);
+    if (external) {
+      // Both copies become unusable. Recovery must keep the previously
+      // selected version, both profiles and the rejection decision.
+      final before = await supervisor.journal.readAsString();
+      for (final slot in [installed, staged]) {
+        await File(p.join(slot.root.path, 'extra-file'))
+            .create(exclusive: true);
+      }
+      final denied = await Process.run(launcher, [config.path]);
+      if (denied.exitCode != 78) throw StateError('Launched a damaged release');
+      final report = await supervisor.inspectInstallations(installed, staged);
+      if (report.base != SlotIntegrity.invalid ||
+          report.candidate != SlotIntegrity.invalid) {
+        throw StateError('Both damaged trees must be reported');
+      }
+      final prepared = await copyBuild(
+        originalBuild,
+        Directory(p.join(staging.path, 'repair')),
+      );
+      final retained = await supervisor.restoreSelectedInstallation(
+        installed,
+        staged,
+        expected: report,
+        replacement: prepared,
+      );
+      if (retained == null ||
+          !await File(p.join(retained.path, 'extra-file')).exists() ||
+          await supervisor.journal.readAsString() != before) {
+        throw StateError(
+          'Recovery changed the selection or lost the damaged files',
+        );
+      }
+      await recovered.delete();
+      final restarted = await launch('fail');
+      if (restarted.version != '1.0.0' ||
+          await recovered.readAsString() != '1.0.0' ||
+          await original.readAsString() != 'draft' ||
+          await saved.readAsString() != 'new-edit') {
+        throw StateError(
+          'Getman did not recover the original and edited profiles',
+        );
+      }
+      stdout.writeln(
+        'Getman repaired both-slot outage, launched selected base and retained edits',
+      );
+    }
     stdout.writeln(
       '$target restored Getman and verified both saved requests and drafts',
     );
