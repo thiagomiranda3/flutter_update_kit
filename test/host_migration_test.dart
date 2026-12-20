@@ -2,7 +2,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
@@ -11,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../tool/https_fixture.dart';
+import '../tool/backup_drill.dart' as drill;
 
 class _Destinations extends http.BaseClient {
   final Map<String, http.Client> origins;
@@ -43,6 +43,24 @@ void main() {
     () async {
       final root = await Directory.systemTemp.createTemp('kit-origins-');
       addTearDown(() => root.delete(recursive: true));
+      final path = Platform.environment['KIT_TEST_BACKUP'];
+      final archive = path == null
+          ? Directory(p.join(root.path, 'backup'))
+          : Directory(path);
+      final fingerprint = path == null
+          ? await drill.createBackup(archive)
+          : Platform.environment['KIT_TEST_FINGERPRINT']!;
+      await expectLater(
+        drill.readBackup(archive, 'invalid'),
+        throwsFormatException,
+      );
+      final backup = await drill.readBackup(archive, fingerprint);
+      final [initial, pause, withdrawal, correction] = backup.releases;
+      final key = backup.old;
+      final offer = initial.release;
+      expect(offer.rollout, 5);
+      expect(pause.release.rollout, 0);
+      expect(withdrawal.release.revoked, {offer.version});
       final a = await root.createTemp('a-'), b = await root.createTemp('b-');
       final first = await HttpsFixture.start(a);
       final second = await HttpsFixture.start(b);
@@ -52,36 +70,31 @@ void main() {
         second.feed.origin: second.client(),
       });
       addTearDown(clients.close);
-      final signer = await Ed25519().newKeyPair();
-      final key = await signer.extractPublicKey();
-      final original = File(p.join(root.path, 'v2.AppImage'));
-      await original.writeAsString('old installer');
-      final offer = Release(
-        app: 'demo',
-        channel: 'stable',
-        target: 'linux-x64',
-        version: '2.0.0',
-        sequence: 1,
-        rollout: 5,
-        notes: 'private draft contents',
-        installer: await Artifact.fromFile(original),
-      );
-      Future<void> deploy(Release release, Directory site) async {
-        final manifest = await File(p.join(root.path, 'update.json'))
-            .writeAsString(await release.sign(signer));
-        final publication = await Publication.open(manifest, key);
-        await publication.publishDirectory(site, promote: false);
-        await publication.publishDirectory(site, promote: true);
+      Future<void> deploy(Publication publication, Directory site) async {
+        for (final promote in [false, true]) {
+          await publication.publishDirectory(
+            site,
+            promote: promote,
+            previousPublicKey: publication == correction ? key : null,
+          );
+        }
       }
 
       final storage = await root.createTemp('private-user-device-');
-      UpdateKit open({bool mirror = true}) => UpdateKit(
+      UpdateKit open({
+        bool mirror = true,
+        bool rotated = false,
+        bool retired = false,
+      }) => UpdateKit(
         app: offer.app,
         target: offer.target,
         channel: offer.channel,
         current: '1.0.0',
         abi: 'installer',
         publicKey: base64Encode(key.bytes),
+        additionalPublicKeys: [if (rotated) base64Encode(backup.next.bytes)],
+        revokedPublicKeys: {if (retired) base64Encode(key.bytes)},
+        minimumSequence: rotated ? 4 : 1,
         exclusiveStorage: true,
         recheckInstallers: true,
         cohort: 3,
@@ -92,44 +105,17 @@ void main() {
         timeout: const Duration(seconds: 3),
         mirrors: [if (mirror) second.feed.resolve('.')],
       );
-      await deploy(offer, a);
+      await deploy(initial, a);
       final old = open();
       final previous = (await old.check())!;
       await old.download(previous);
       await old.close();
       expect(clients.attempts.toSet(), {first.feed.origin});
-      final paused = offer.withHealth(
-        RolloutHealth(
-          version: offer.version,
-          samples: 1,
-          failures: 0,
-          minimumSamples: 5,
-          maxFailureBasisPoints: 100,
-        ),
-        nextSequence: 2,
-        requestedRollout: 50,
-      );
-      expect(paused.rollout, 0);
-      await deploy(paused, a);
-      final withdrawn = paused.withRevocations(
-        versions: {offer.version},
-        nextSequence: 3,
-      );
-      await deploy(withdrawn, a);
-      await deploy(withdrawn, b);
+      await deploy(pause, a);
+      await deploy(withdrawal, a);
+      await deploy(withdrawal, b);
       await first.close();
-      final replacement = await File(p.join(root.path, 'v3.AppImage'))
-          .writeAsString('new installer');
-      final fixed = Release(
-        app: offer.app,
-        channel: offer.channel,
-        target: offer.target,
-        version: '3.0.0',
-        sequence: 4,
-        revoked: withdrawn.revoked,
-        installer: await Artifact.fromFile(replacement),
-      );
-      await deploy(fixed, b);
+      await deploy(correction, b);
       final hardcoded = open(mirror: false);
       await expectLater(
         hardcoded.check(),
@@ -137,7 +123,11 @@ void main() {
       );
       expect((await hardcoded.policyObservation())!.release.sequence, 1);
       await hardcoded.close();
-      final rejoined = open();
+      final legacy = open();
+      await expectLater(legacy.check(), throwsFormatException);
+      expect((await legacy.policyObservation())!.release.sequence, 1);
+      await legacy.close();
+      final rejoined = open(rotated: true);
       addTearDown(rejoined.close);
       final diagnostics = UpdateDiagnostics(rejoined);
       addTearDown(diagnostics.close);
@@ -170,6 +160,12 @@ void main() {
         expect(reviewed, isNot(contains(private)));
       }
       expect((jsonDecode(reviewed)['events'] as List), isNotEmpty);
+      await rejoined.close();
+      final retired = open(rotated: true, retired: true);
+      addTearDown(retired.close);
+      expect((await retired.pendingInstaller())?.version, '3.0.0');
+      expect(await retired.revokedVersions(), {'2.0.0'});
+      expect((await retired.policyObservation())!.release.sequence, 4);
     },
     skip: !Platform.isMacOS && !Platform.isLinux,
   );

@@ -1,7 +1,7 @@
 // Host-owned updater session. Bind onExitRequested after all existing vetoes.
 /// A scheduled desktop session with an application-owned shutdown policy.
 ///
-/// {@canonicalFor installer_driver}
+/// {@canonicalFor installer_driver.InstallerDriver}
 library;
 
 import 'dart:async';

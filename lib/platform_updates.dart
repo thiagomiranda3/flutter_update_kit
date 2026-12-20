@@ -1,10 +1,5 @@
 /// Cross-platform release checks, store handoff and user-approved browser reloads.
 ///
-/// {@canonicalFor platform_session}
-/// {@canonicalFor platform_contract}
-/// {@canonicalFor check_history}
-/// {@canonicalFor desktop_config}
-/// {@canonicalFor platform_status}
 /// {@canonicalFor check_history.CheckHistory}
 /// {@canonicalFor desktop_config.DesktopConfig}
 /// {@canonicalFor platform_contract.CheckCooldown}
