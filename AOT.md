@@ -253,6 +253,27 @@ have to download, and remains the required size for local staging.
 The pilot uses a simulated feed and an instrumented entry point. It
 neither updates an installed Getman nor changes its distribution feed.
 
+With Getman dev `dacd399e` and kit `0b0d4e2`, the
+[Linux pilot](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50556591974/job/155997282920)
+measured these response body bytes, excluding manifests. The last two
+columns use the uncompressed package as the reconstruction target.
+
+| Format | Ordinary package | Ordinary FastCDC with prior file | Uncompressed package | Zstd frames with prior file | Zstd frames without prior file |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DEB | 13,005,322 | 13,005,322 | 40,294,592 | 8,237,127 | 16,057,332 |
+| RPM | 13,023,696 | 9,656,723 | 40,255,078 | 8,238,235 | 16,056,519 |
+
+Each frame transfer took three requests with a previous file and five
+without one. A client missing the previous file downloaded more than an
+ordinary package. Measure both paths before changing the packaging format.
+Compare two local packages with
+`fvm dart run tool/compare_installers.dart --zstd /usr/bin/zstd old.deb new.deb`.
+
+The [Windows pilot](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50556591974/job/155997282772)
+transferred 8,450,648 bytes with FastCDC or 9,992,297 with fixed blocks
+for a 30,963,817-byte Inno Setup file. The separate AOT patches were
+810,259 bytes on Windows and 739,146 on Linux.
+
 The following earlier measurements used Getman dev `96a01116` with one
 parser change and the packaging settings of that pilot. The installer figures are response body bytes
 from the simulated server, excluding manifests. The code patch is
