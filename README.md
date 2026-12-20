@@ -26,6 +26,14 @@ and [release readiness](BACKLOG.md).
 | Windows | Signed HTTPS installer manifest | EXE or MSIX handoff |
 | Linux | Signed HTTPS installer manifest | AppImage replacement or DEB/RPM handoff |
 
+## Two setup examples on main
+
+The [Flutter example](example/lib/main.dart) starts with a custom interface
+using `FlutterUpdateKit.setup`. Run it with `--dart-define=UPDATE_PROVIDER=true`
+to try `UpdateKitProvider` and the built-in prompt. Both use a simulated
+release by default. See [setup after the first frame](MIGRATION.md#start-after-the-first-flutter-frame)
+for explicit host configuration. These APIs require the current checkout.
+
 ## Start with one session
 
 ```yaml

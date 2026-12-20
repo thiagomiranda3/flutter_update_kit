@@ -5,8 +5,7 @@ import 'dart:ui' show AppExitType;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
-import 'package:flutter_update_kit/platform_updates.dart';
-import 'package:flutter_update_kit/update_prompt.dart';
+import 'package:flutter_update_kit/setup.dart';
 
 const live = bool.fromEnvironment('LIVE_UPDATES');
 const installed = String.fromEnvironment(
@@ -33,7 +32,11 @@ class _Preview extends PlatformDriver {
 }
 
 class App extends StatelessWidget {
-  const App({super.key});
+  final bool useProvider;
+  const App({
+    super.key,
+    this.useProvider = const bool.fromEnvironment('UPDATE_PROVIDER'),
+  });
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
@@ -42,7 +45,63 @@ class App extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff174fdf)),
       scaffoldBackgroundColor: const Color(0xfff2f5fa),
     ),
-    home: const Console(),
+    home: useProvider ? const _PromptExample() : const Console(),
+  );
+}
+
+const _country = String.fromEnvironment('COUNTRY', defaultValue: 'BR');
+
+PlatformUpdates? _preview() =>
+    live ? null : PlatformUpdates.withDriver(_Preview());
+
+DesktopFeed? _desktop() {
+  const feed = String.fromEnvironment('FEED');
+  const previous = String.fromEnvironment('PREVIOUS_INSTALLER');
+  if (!live || feed.isEmpty) return null;
+  return DesktopFeed(
+    url: Uri.parse(feed),
+    app: const String.fromEnvironment('APP_ID'),
+    publicKey: const String.fromEnvironment('PUBLIC_KEY'),
+    directory: const String.fromEnvironment('STORAGE'),
+    target: const String.fromEnvironment('TARGET'),
+    previousInstaller: previous.isEmpty ? null : previous,
+    previewDownload: const bool.fromEnvironment('PREVIEW_DOWNLOAD'),
+    confirmLargerDownload: const bool.fromEnvironment(
+      'CONFIRM_LARGER_DOWNLOAD',
+    ),
+    reusePreviousInstaller: const bool.fromEnvironment(
+      'REUSE_PREVIOUS_INSTALLER',
+    ),
+    cacheBytes: const int.fromEnvironment('UPDATE_CACHE_BYTES'),
+    prepareToQuit: () async => true,
+    quit: () async {
+      await WidgetsBinding.instance.exitApplication(AppExitType.cancelable);
+    },
+  );
+}
+
+// The provider owns this session and handles the first check and consent.
+class _PromptExample extends StatefulWidget {
+  const _PromptExample();
+
+  @override
+  State<_PromptExample> createState() => _PromptExampleState();
+}
+
+class _PromptExampleState extends State<_PromptExample> {
+  late final session = _preview();
+  late final desktop = _desktop();
+
+  @override
+  Widget build(BuildContext context) => UpdateKitProvider(
+    version: installed,
+    country: _country,
+    desktop: desktop,
+    updates: session,
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Flutter Update Kit')),
+      body: const SafeArea(child: Center(child: Text('Ready to work'))),
+    ),
   );
 }
 
@@ -65,43 +124,21 @@ class _ConsoleState extends State<Console> {
   @override
   void initState() {
     super.initState();
-    const feed = String.fromEnvironment('FEED');
-    const previous = String.fromEnvironment('PREVIOUS_INSTALLER');
-    updates = live
-        ? PlatformUpdates(
-            version: installed,
-            country: const String.fromEnvironment(
-              'COUNTRY',
-              defaultValue: 'BR',
-            ),
-            desktop: feed.isEmpty
-                ? null
-                : DesktopFeed(
-                    url: Uri.parse(feed),
-                    app: const String.fromEnvironment('APP_ID'),
-                    publicKey: const String.fromEnvironment('PUBLIC_KEY'),
-                    directory: const String.fromEnvironment('STORAGE'),
-                    target: const String.fromEnvironment('TARGET'),
-                    previousInstaller: previous.isEmpty ? null : previous,
-                    previewDownload: const bool.fromEnvironment(
-                      'PREVIEW_DOWNLOAD',
-                    ),
-                    confirmLargerDownload: const bool.fromEnvironment(
-                      'CONFIRM_LARGER_DOWNLOAD',
-                    ),
-                    reusePreviousInstaller: const bool.fromEnvironment(
-                      'REUSE_PREVIOUS_INSTALLER',
-                    ),
-                    cacheBytes: const int.fromEnvironment('UPDATE_CACHE_BYTES'),
-                    prepareToQuit: () async => true,
-                    quit: () async {
-                      await WidgetsBinding.instance.exitApplication(
-                        AppExitType.cancelable,
-                      );
-                    },
-                  ),
-          )
-        : PlatformUpdates.withDriver(_Preview());
+    busy = true;
+    updates = FlutterUpdateKit.setup(
+      version: installed,
+      country: _country,
+      desktop: _desktop(),
+      updates: _preview(),
+      onChecked: (value) {
+        _show(value);
+        _finish();
+      },
+      onError: (error) {
+        _failed(error);
+        _finish();
+      },
+    );
     subscription = updates.progress.listen((e) {
       if (e.phase == 'downloading' && mounted) {
         setState(() {
@@ -116,7 +153,36 @@ class _ConsoleState extends State<Console> {
         }
       }
     });
-    unawaited(_run());
+  }
+
+  void _show(PlatformOffer? next) {
+    if (!mounted) return;
+    setState(() {
+      offer = next;
+      state = next == null
+          ? 'Up to date'
+          : next.phase == 'ready'
+          ? 'Ready to install'
+          : 'Update available';
+    });
+  }
+
+  void _failed(Object failure) {
+    if (!mounted) return;
+    setState(() {
+      error = failure.toString();
+      offer = null;
+      state = 'Check failed';
+    });
+  }
+
+  void _finish() {
+    if (!mounted) return;
+    setState(() => busy = false);
+    if (refresh) {
+      refresh = false;
+      unawaited(_run());
+    }
   }
 
   Future<void> _run({bool apply = false}) async {
@@ -139,33 +205,11 @@ class _ConsoleState extends State<Console> {
           return;
         }
       }
-      final next = await updates.check();
-      if (mounted) {
-        setState(() {
-          offer = next;
-          state = next == null
-              ? 'Up to date'
-              : next.phase == 'ready'
-              ? 'Ready to install'
-              : 'Update available';
-        });
-      }
+      _show(await updates.check());
     } on Object catch (e) {
-      if (mounted) {
-        setState(() {
-          error = e.toString();
-          offer = null;
-          state = 'Check failed';
-        });
-      }
+      _failed(e);
     } finally {
-      if (mounted) {
-        setState(() => busy = false);
-        if (refresh) {
-          refresh = false;
-          unawaited(_run());
-        }
-      }
+      _finish();
     }
   }
 
