@@ -30,6 +30,7 @@ export 'storage_busy.dart' show UpdateStorageBusy;
 export 'windows_installer.dart' show WindowsInstaller;
 
 part 'local_files.dart';
+part 'offline_source.dart';
 part 'storage_owner.dart';
 part 'manifest.dart';
 part 'aot_feed.dart';

@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Read signed offline releases with `UpdateKit(offlineDirectory: ...)`.
+  Reuse local blocks and verify the staged installer in private storage.
+
 * Version staged filenames and export signed releases through the local,
   static directory or GitHub draft provider. Static promotion checks
   destination assets before switching the feed.

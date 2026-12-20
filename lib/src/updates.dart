@@ -85,7 +85,8 @@ class UpdateKit {
   /// Expected application, channel, platform target, installed version and module ABI.
   final String app, channel, target, current, abi;
 
-  /// Manifest URL or GitHub Releases API endpoint.
+  /// Manifest URL, GitHub Releases API endpoint or a reserved offline URI.
+  /// The offline adapter reads local files only.
   final Uri feed;
 
   /// Trusted public fallback directories for artifact requests.
@@ -93,6 +94,10 @@ class UpdateKit {
 
   /// Optional source for locating signed release assets by tag.
   final GitHubReleases? github;
+
+  /// Optional read-only directory containing update.json and its signed
+  /// files. Keep this separate from private storage. No network fallback.
+  final Directory? offlineDirectory;
   final Directory _root;
 
   /// Acquire a nonblocking process lock before the first storage operation.
@@ -209,7 +214,7 @@ class UpdateKit {
   Completer<void>? _draining;
   String? _trial;
 
-  /// Pins release identity and verification keys. Supply either feed or github.
+  /// Pins release identity and verification keys. Choose feed, github or offlineDirectory.
   UpdateKit({
     required this.app,
     required this.channel,
@@ -219,6 +224,7 @@ class UpdateKit {
     Uri? feed,
     List<Uri> mirrors = const [],
     this.github,
+    this.offlineDirectory,
     required Directory storage,
     this.exclusiveStorage = false,
     required String publicKey,
@@ -249,7 +255,11 @@ class UpdateKit {
        feed =
            feed ??
            github?.api ??
-           (throw ArgumentError('Choose an HTTPS feed or GitHub Releases')),
+           (offlineDirectory != null
+               ? _OfflineClient.endpoint
+               : throw ArgumentError(
+                   'Choose an HTTPS feed, GitHub Releases or an offline directory',
+                 )),
        _key = SimplePublicKey(
          base64Decode(publicKey),
          type: KeyPairType.ed25519,
@@ -278,8 +288,22 @@ class UpdateKit {
                .toString(),
          ),
        ),
-       _client = client ?? http.Client(),
+       _client = offlineDirectory == null
+           ? client ?? http.Client()
+           : _OfflineClient(offlineDirectory, storage),
        _ownsClient = client == null {
+    if (offlineDirectory case final directory?) {
+      _require(
+        feed == null &&
+            github == null &&
+            mirrors.isEmpty &&
+            client == null &&
+            accessToken == null &&
+            presign == null,
+        'Offline sources cannot use network options',
+      );
+      _OfflineClient.checkPaths(directory.absolute.path, storage.absolute.path);
+    }
     _version(current);
     _require(minimumSequence >= 0, 'Invalid minimum release sequence');
     if ((Platform.isAndroid || Platform.isIOS) && !overlays) {

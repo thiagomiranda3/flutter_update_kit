@@ -343,6 +343,44 @@ on every request and retain old assets for clients still on older feeds.
 Remote hosting, cache invalidation and deletion of obsolete files remain
 under the publisher's control.
 
+### Install from a local directory or removable drive
+
+Copy a verified local export to the destination drive. Pin the expected
+identity and public key in the app. With the native engine, choose one
+source at a time and retain the same private storage across checks.
+
+```dart
+final kit = UpdateKit(
+  app: 'example.desktop',
+  target: 'linux-x64',
+  channel: 'stable',
+  current: '1.0.0',
+  abi: 'installer-only',
+  publicKey: bundledKey,
+  offlineDirectory: selectedDirectory,
+  storage: privateStorage,
+  minimumSequence: 10,
+  exclusiveStorage: true,
+);
+```
+
+Use the normal check, approval, download and handoff sequence. Copy the
+installer into private storage with `kit.download(offer)` and save work
+before `kit.launchInstaller(expected: offer.release)`. Close the session
+after use. Never run the file on removable media directly.
+
+Select the folder containing `update.json`. The offline reader serves
+only direct files, including verified differential ranges. It has no
+network fallback. A mounted network share still depends on the operating
+system's network connection. Use a separate trusted storage directory.
+If the drive disappears before staging finishes, reconnect and recheck.
+Once staged, the installer can be verified from private storage on restart.
+
+Offline policy freshness is limited to the latest signed sequence already
+observed, the host's minimum sequence and the selected export. Show the
+sequence to operators. A disconnected host cannot know of later withdrawals.
+An online freshness requirement needs a separate online session.
+
 ### Package a macOS Sparkle release
 
 From a macOS publisher checkout, prepare two Developer ID signed and

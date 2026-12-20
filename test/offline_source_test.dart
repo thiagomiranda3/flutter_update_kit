@@ -1,0 +1,139 @@
+// Offline releases follow the signed update path and stage into private storage.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  late Directory root, media, storage;
+  late File installer, feed;
+  late SimpleKeyPair signer;
+  late String public;
+
+  Future<void> sign(int sequence) async {
+    final release = Release(
+      app: 'offline',
+      target: 'linux-x64',
+      channel: 'stable',
+      version: '2.0.0',
+      sequence: sequence,
+      installer: await Artifact.fromFile(installer, differential: true),
+    );
+    await feed.writeAsString(await release.sign(signer));
+  }
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('kit-local-');
+    media = await root.createTemp('drive-');
+    storage = Directory(p.join(root.path, 'state'));
+    installer = await File(p.join(media.path, 'demo.AppImage'))
+        .writeAsString('bundle');
+    feed = File(p.join(media.path, 'update.json'));
+    signer = await Ed25519().newKeyPair();
+    public = base64Encode((await signer.extractPublicKey()).bytes);
+    await sign(3);
+  });
+  tearDown(() => root.delete(recursive: true));
+
+  UpdateKit open({Directory? directory, Uri? url, int floor = 0}) {
+    final kit = UpdateKit(
+      app: 'offline',
+      target: 'linux-x64',
+      abi: 'app',
+      channel: 'stable',
+      current: '1.0.0',
+      offlineDirectory: directory ?? media,
+      feed: url,
+      publicKey: public,
+      storage: storage,
+      minimumSequence: floor,
+      retries: 0,
+    );
+    addTearDown(kit.close);
+    return kit;
+  }
+
+  test(
+    'offline release survives removal of media after private staging',
+    () async {
+      final kit = open();
+      final offer = (await kit.check())!;
+      await kit.download(offer);
+      await media.delete(recursive: true);
+      expect((await kit.pendingInstaller())?.version, '2.0.0');
+    },
+  );
+
+  test(
+    'missing, removed or modified files do not become pending installers',
+    () async {
+      final kit = open();
+      final offer = (await kit.check())!;
+      final moved = await media.rename(p.join(root.path, 'ejected'));
+      await expectLater(
+        kit.download(offer),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await kit.pendingInstaller(), isNull);
+      await moved.rename(media.path);
+      await installer.writeAsString('damage');
+      await expectLater(kit.download(offer), throwsFormatException);
+      expect(await kit.pendingInstaller(), isNull);
+      await installer.writeAsString('bundle');
+      await kit.download(offer);
+      expect((await kit.pendingInstaller())?.version, '2.0.0');
+    },
+  );
+
+  test('reject network options, overlap and old policies', () async {
+    expect(
+      () => open(url: Uri.https('example.invalid', '/update.json')),
+      throwsFormatException,
+    );
+    expect(() => open(directory: storage), throwsFormatException);
+    final kit = open(floor: 2);
+    await sign(1);
+    await expectLater(kit.check(), throwsFormatException);
+    await sign(3);
+    await kit.check();
+    await sign(2);
+    await expectLater(kit.check(), throwsFormatException);
+  });
+
+  test(
+    'a linked installer is rejected even if the signed bytes match',
+    () async {
+      final kit = open();
+      final offer = (await kit.check())!;
+      final outside = await installer.rename(p.join(root.path, 'outside'));
+      await Link(installer.path).create(outside.path);
+      await expectLater(
+        kit.download(offer),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(await kit.pendingInstaller(), isNull);
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'reuse verified blocks from the installed file within the copy budget',
+    () async {
+      final block = List.filled(Artifact.blockSize, 42);
+      final previous = await File(p.join(root.path, 'previous.AppImage'))
+          .writeAsBytes(block);
+      await installer.writeAsBytes([...block, 1, 2, 3]);
+      await sign(4);
+      final kit = open();
+      await kit.download(
+        (await kit.check())!,
+        reuseFrom: previous,
+        maxTransferBytes: 3,
+      );
+      expect((await kit.pendingInstaller())?.version, '2.0.0');
+    },
+  );
+}
