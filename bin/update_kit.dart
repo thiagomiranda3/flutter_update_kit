@@ -15,6 +15,7 @@ import 'package:flutter_update_kit/src/github_releases.dart'
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
+import 'package:flutter_update_kit/src/publication.dart';
 import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
@@ -343,6 +344,67 @@ Future<void> main(List<String> args) async {
     stdout.writeln(base64Encode(await pair.extractPrivateKeyBytes()));
     return;
   }
+  if (args.length >= 2 && args.first == 'publish' && args[1] == '--provider') {
+    if (args.length < 6 ||
+        args[5].trim().isEmpty ||
+        args[5].startsWith('--') ||
+        !const {'github', 'static', 'local'}.contains(args[2]) ||
+        args
+            .skip(6)
+            .any(
+              (f) =>
+                  f != '--dry-run' && (args[2] != 'static' || f != '--promote'),
+            ) ||
+        args.skip(6).toSet().length != args.length - 6) {
+      stderr.writeln(
+        'publish --provider github|local|static MANIFEST PUBLIC DEST [--dry-run] [--promote]',
+      );
+      exitCode = 64;
+      return;
+    }
+    if (args[2] == 'github') {
+      return main(['publish', ...args.skip(3)]);
+    }
+    final key = SimplePublicKey(
+      base64Decode(args[4]),
+      type: KeyPairType.ed25519,
+    );
+    final source = await Publication.open(File(args[3]), key);
+    final destination = Directory(args[5]).absolute;
+    final flags = args.skip(6);
+    final dry = flags.contains('--dry-run');
+    final promote = flags.contains('--promote');
+    if (args[2] == 'local') {
+      if (await FileSystemEntity.type(destination.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw const FormatException('Use a fresh local export directory');
+      }
+      if (dry) {
+        await source.verifyFiles();
+      } else {
+        await _stageOutput(destination, source.exportTo);
+      }
+    } else {
+      await source.publishDirectory(
+        destination,
+        promote: promote,
+        preview: dry,
+      );
+    }
+    stdout.writeln(
+      jsonEncode({
+        'provider': args[2],
+        'dryRun': dry,
+        'version': source.release.version,
+        'operation': args[2] == 'local'
+            ? 'export'
+            : promote
+            ? 'promote'
+            : 'stage',
+      }),
+    );
+    return;
+  }
   final preview =
       args.length == 5 && args.first == 'publish' && args.last == '--dry-run';
   if (preview ||
@@ -350,16 +412,12 @@ Future<void> main(List<String> args) async {
       (args.length == 4 &&
           ['publish', 'promote', 'gate', 'withdraw'].contains(args.first))) {
     final manifest = File(args[1]).absolute;
-    if (await FileSystemEntity.type(manifest.path, followLinks: false) !=
-            FileSystemEntityType.file ||
-        await manifest.length() > Release.maxManifestBytes) {
-      throw const FormatException('Expected a bounded regular manifest file');
-    }
     final key = SimplePublicKey(
       base64Decode(args[2]),
       type: KeyPairType.ed25519,
     );
-    final release = await Release.verify(await manifest.readAsString(), key);
+    final publication = await Publication.open(manifest, key);
+    final release = publication.release;
     if (args.first == 'withdraw') {
       // A missing or damaged release asset must not prevent withdrawal.
       // This path signs a policy only. Normal publishing still checks all assets.
@@ -385,26 +443,7 @@ Future<void> main(List<String> args) async {
       stdout.writeln(await _fit(next).sign(signer));
       return;
     }
-    final assets = [manifest.path];
-    for (final artifact in [
-      release.module,
-      release.installer,
-      release.aot,
-    ].nonNulls) {
-      final file = File(p.join(manifest.parent.path, artifact.name));
-      if (await FileSystemEntity.type(file.path, followLinks: false) !=
-              FileSystemEntityType.file ||
-          await file.length() != artifact.size ||
-          (await Artifact.fromFile(file)).digest != artifact.digest) {
-        throw const FormatException('Cannot publish damaged asset');
-      }
-      assets.add(file.path);
-      if (artifact.hasZstd) {
-        final zstd = File('${file.path}.zst');
-        await artifact.verifySidecar(zstd);
-        assets.add(zstd.path);
-      }
-    }
+    final assets = await publication.verifyFiles();
     if (args.first == 'verify') {
       stdout.writeln(
         jsonEncode({

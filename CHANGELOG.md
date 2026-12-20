@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Version staged filenames and export signed releases through the local,
+  static directory or GitHub draft provider. Static promotion checks
+  destination assets before switching the feed.
+
 * Prepare a signed macOS appcast with `release macos`. Check an existing
   Sparkle delta and both Flutter bundles with `verify-sparkle`.
 

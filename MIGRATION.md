@@ -311,6 +311,38 @@ signing. Increase the sequence for each new release. Update
 retains the name `update.json`. Omit this option to keep existing names.
 The signing-only command does not rename input files.
 
+### Export and promote a verified desktop feed
+
+Use a separate, trusted directory per application, target and channel.
+Supply the release manifest and the base64 public key. Publication does
+not need the private seed. Add `--dry-run` to preview any operation
+without writing to its destination.
+
+```sh
+kit() { fvm dart run flutter_update_kit:update_kit "$@"; }
+kit publish --provider local release/update.json "$PUBLIC_KEY" export
+kit publish --provider static release/update.json "$PUBLIC_KEY" site --dry-run
+kit publish --provider static release/update.json "$PUBLIC_KEY" site
+kit publish --provider static release/update.json "$PUBLIC_KEY" site --promote
+kit publish --provider github release/update.json "$PUBLIC_KEY" owner/repo --dry-run
+```
+
+The local export creates a fresh directory with only the verified files.
+GitHub retains the existing verified-tag draft workflow. The static
+provider writes to a local document root. Stage immutable assets first.
+Retry the same command after interruption. Valid existing files are reused
+and a collision with different bytes fails. Run `--promote` separately to
+check all staged bytes and replace `update.json` last. The new policy
+must keep withdrawals, preserve identity, increase the sequence and keep
+or increase the version. Repeating the same signed release is safe.
+
+Use a local filesystem supporting file locks and same-volume renames.
+Keep the hidden publisher lock and staging directories private. Serve
+the resulting files over HTTPS with Range support. Revalidate the feed
+on every request and retain old assets for clients still on older feeds.
+Remote hosting, cache invalidation and deletion of obsolete files remain
+under the publisher's control.
+
 ### Package a macOS Sparkle release
 
 From a macOS publisher checkout, prepare two Developer ID signed and

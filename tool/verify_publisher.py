@@ -108,6 +108,32 @@ build:
     names = json.loads(run("verify", versioned / "update.json", public).stdout)["files"]
     check(set(names) == {"update.json", "v1.1.0-7-code.aot", "v1.1.0-7-demo.AppImage"},
           "Incorrect versioned installer or code filename")
+    (versioned / "secret.key").write_text("never upload")
+    local, static = root / "export", root / "static"
+    for provider, path in [("local", local), ("static", static)]:
+        command = ["publish", "--provider", provider, versioned / "update.json", public, path]
+        check(run(*command[:-1], "--dry-run", success=False).returncode == 64,
+              "A missing destination consumed the preview flag")
+        run(*command, "--typo", success=False)
+        check(json.loads(run(*command, "--dry-run").stdout)["dryRun"], "Missing preview")
+        check(not path.exists(), "Preview wrote to the destination")
+        run(*command)
+        check(not (path / "secret.key").exists(), "Export included a private file")
+        if provider == "static":
+            check(not (path / "update.json").exists(), "Premature promotion")
+            member = path / "v1.1.0-7-code.aot"
+            member.unlink()
+            run(*command, "--promote", success=False)
+            check(not (path / "update.json").exists(), "Promoted incomplete release")
+            run(*command)
+            run(*command, "--promote", "--dry-run")
+            check(not (path / "update.json").exists(), "Preview promoted release")
+            run(*command, "--promote")
+            run(*command, "--promote")
+        else:
+            run(*command, success=False)
+            check({f.name for f in path.iterdir()} == set(names), "Unexpected export contents")
+        run("verify", path / "update.json", public)
     project.write_text(project.read_text() + "token: PRIVATE-PROJECT-INPUT\n")
     invalid = run("doctor", project, "--json", success=False)
     check(invalid.returncode == 1 and not json.loads(invalid.stdout)["ok"]
@@ -257,6 +283,8 @@ build:
         files = json.loads(run("verify", manifest, public).stdout)["files"]
         preview = ["publish", manifest, public, "example/fixture", "--dry-run"]
         report = json.loads(run(*preview).stdout)
+        check(json.loads(run("publish", "--provider", "github", *preview[1:]).stdout) == report,
+              "GitHub provider differs from the legacy draft command")
         sizes = {file: (output / file).stat().st_size for file in files}
         check(report == dict(dryRun=True, draft=True, repository="example/fixture",
                              tag="v1.1.0", app="demo", channel="stable",
