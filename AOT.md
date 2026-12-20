@@ -330,6 +330,35 @@ and 327.7 ms to reuse the verified tree. Peak process RSS medians were
 image. These measurements exclude reading the patch from disk and do not
 predict network savings.
 
+### Estimate per-file changes in an unpacked build
+
+Run `fvm dart run tool/compare_trees.dart OLD_DIR NEW_DIR` on two
+self-contained trees. The probe hashes both trees, records additions,
+removals and permission changes, and measures the existing adaptive AOT
+codec separately for each new or modified file. It decompresses each
+candidate into scratch storage and compares its digest with the target.
+It rejects links and files larger than 128 MiB. Windows permission bits are
+ignored. No executable is launched and no update package is emitted.
+
+For a local experiment, use the two Getman AOT images above as opaque data
+in three separate folders, each with an image and a Rust library. Folder A
+contains the old image. B and C contain the new one. Build three copies
+of Getman's `native/getman_core` with `cargo build --release --locked --offline`
+on macOS, varying the chunk limit in `src/lib.rs` from 4096 to 6144 to
+8192. Copy only the resulting dylib into each respective folder.
+
+| Comparison | Full changed files, deflated separately | Delta bodies | Estimated compressed index | Estimated total |
+|---|---:|---:|---:|---:|
+| A to B | 12,540,887 | 2,328,181 | 245 | 2,328,426 |
+| B to C, Rust only | 150,904 | 4,333 | 142 | 4,475 |
+| A to C, skipping B | 12,540,872 | 2,324,305 | 248 | 2,324,553 |
+
+For these inputs a direct delta saved 8,348 bytes over the two steps.
+The numbers exclude delivery overhead, signatures and installation costs.
+These are partial build trees. The index is an estimate and the data
+does not establish the size of a distributable installer. Ship native
+library changes through the ordinary signed installer path.
+
 ## Opt in to a signed release feed
 
 Configure UpdateKit with the original bundle's semantic version as
