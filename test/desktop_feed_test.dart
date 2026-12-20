@@ -13,6 +13,57 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  test(
+    'desktop compares the release version and keeps the Flutter build visible',
+    () async {
+      final root = await Directory.systemTemp.createTemp('feed-version-');
+      addTearDown(() => root.delete(recursive: true));
+      final key = await Ed25519().newKeyPair();
+      const installed = '1.0.0-beta.2+41';
+      final config = DesktopFeed(
+        url: Uri.https('example.invalid', '/feed.json'),
+        app: 'demo',
+        channel: 'beta',
+        target: 'linux-x64',
+        directory: root.path,
+        publicKey: base64Encode((await key.extractPublicKey()).bytes),
+        prepareToQuit: () async => false,
+        quit: () async => fail('Unexpected quit'),
+      );
+      final file = await File('${root.path}/demo.AppImage')
+          .writeAsBytes([1, 2]);
+      final asset = await Artifact.fromFile(file);
+      var version = '1.0.0-beta.2';
+      final session = http.runWithClient(
+        () => PlatformUpdates.withDriver(
+          createInstallerDriver(installed, config),
+          version: installed,
+        ),
+        () => MockClient(
+          (_) async => http.Response(
+            await Release(
+              app: 'demo',
+              channel: 'beta',
+              target: 'linux-x64',
+              version: version,
+              installer: asset,
+            ).sign(key),
+            200,
+          ),
+        ),
+      );
+      addTearDown(session.dispose);
+      expect(await session.check(), isNull);
+      expect(session.status.currentVersion, installed);
+      version = '1.0.0-beta.3';
+      expect((await session.check())?.version, version);
+      expect(
+        () => createInstallerDriver('1.0.0+bad build', config),
+        throwsFormatException,
+      );
+    },
+  );
+
   for (final github in [false, true]) {
     test(
       'desktop transport limits reach the client (github=$github)',

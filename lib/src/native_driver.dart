@@ -7,6 +7,7 @@ import '../flutter_update_kit.dart';
 import '../preflight.dart';
 import 'installer_driver.dart';
 import 'platform_contract.dart';
+import 'release_version.dart';
 import 'sparkle_driver.dart';
 import 'store_driver.dart';
 
@@ -67,7 +68,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         app: config.app,
         channel: config.channel,
         target: config.target,
-        current: version,
+        current: releaseVersion(version),
         abi: 'installer-only',
         storage: Directory(config.directory),
         publicKey: config.publicKey,

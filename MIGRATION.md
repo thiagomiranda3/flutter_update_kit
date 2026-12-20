@@ -27,7 +27,10 @@ key at runtime. Only embed the public key in a real client.
 
 On main, import `package:flutter_update_kit/setup.dart`. Choose one owner.
 Keep it alive across navigation. Supply your installed version and
-storefront, plus a signed `DesktopFeed` on Windows and Linux.
+storefront, plus a signed `DesktopFeed` on Windows and Linux. A Flutter
+version such as `1.2.3+45` stays visible in status. Windows and Linux
+compare signed releases using `1.2.3`, so increment the release version
+to distribute another installer. Web can compare numeric build suffixes.
 
 ```dart
 UpdateKitProvider(
