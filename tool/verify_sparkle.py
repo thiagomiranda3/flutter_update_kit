@@ -14,6 +14,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('bin', type=Path, help='Sparkle SDK bin directory')
 parser.add_argument('key', type=Path, help='private signing key file, publisher only')
 parser.add_argument('archives', type=Path, help='directory with local appcast.xml')
+parser.add_argument('--expected-public-key')
 parser.add_argument('--require-signed-feed', action='store_true',
                     help='reject legacy archive-only feeds before reading any items')
 args = parser.parse_args()
@@ -77,8 +78,10 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(['ditto', '-x', '-k', archive, root / dest], check=True)
     source = root / 'before' / source_name
     target = root / 'after' / target_name
-    if (bundle_identity(source, old.findtext(ns + 'version'), signed, identifiers) !=
-            bundle_identity(target, new.findtext(ns + 'version'), signed, identifiers)):
+    identity = bundle_identity(source, old.findtext(ns + 'version'), signed, identifiers)
+    if args.expected_public_key and identity[1] != args.expected_public_key:
+        raise ValueError('Archived application expects a different Sparkle key')
+    if identity != bundle_identity(target, new.findtext(ns + 'version'), signed, identifiers):
         raise ValueError('Application identity or Sparkle key changed')
     result = root / 'rebuilt.app'
     subprocess.run([args.bin / 'BinaryDelta', 'apply', source, result, delta], check=True)

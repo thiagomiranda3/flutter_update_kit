@@ -36,6 +36,9 @@ def build(args, archives):
         settings = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
         version = int(settings["CFBundleVersion"])
         identity = settings["CFBundleIdentifier"], settings["SUPublicEDKey"]
+        public = getattr(args, 'expected_public_key', None)
+        if public and identity[1] != public:
+            raise ValueError('Sparkle signer differs from SUPublicEDKey')
         if last and (last[0] >= version or last[1] != identity):
             raise ValueError("Expected increasing builds of the same signed application")
         last = version, identity
@@ -44,8 +47,9 @@ def build(args, archives):
         command("ditto", "-c", "-k", "--keepParent", bundle, archives / f"app-{version}.zip")
     command(args.sdk / "generate_appcast", "--ed-key-file", args.key,
             "--download-url-prefix", args.prefix, archives)
-    command(sys.executable, Path(__file__).with_name("verify_sparkle.py"), args.sdk, args.key, archives,
-            '--require-signed-feed')
+    extra = ['--expected-public-key', public] if public else []
+    command(sys.executable, '-B', '-E', '-s', Path(__file__).with_name("verify_sparkle.py"),
+            args.sdk, args.key, archives, *extra, '--require-signed-feed')
 
 
 if __name__ == "__main__":
@@ -53,4 +57,5 @@ if __name__ == "__main__":
     for name in ("sdk", "key", "before", "after", "out"):
         parser.add_argument(name, type=Path)
     parser.add_argument("prefix")
+    parser.add_argument("--expected-public-key")
     prepare(parser.parse_args())

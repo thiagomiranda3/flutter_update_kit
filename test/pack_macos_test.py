@@ -47,6 +47,14 @@ class PackageMacOS(unittest.TestCase):
         self.assertEqual({file.name for file in self.args.out.iterdir()},
                          {'app-1.zip', 'app-2.zip', 'appcast.xml'})
 
+    def test_public_key_mismatch_stops_before_signing(self):
+        self.args.expected_public_key = 'other'
+        with patch('tool.pack_macos.command') as run:
+            with self.assertRaisesRegex(ValueError, 'SUPublicEDKey'):
+                prepare(self.args)
+            run.assert_not_called()
+        self.assertFalse(self.args.out.exists())
+
     def test_existing_output_and_invalid_prefix_never_start_signing(self):
         with patch('tool.pack_macos.command') as run:
             self.args.out.mkdir()
