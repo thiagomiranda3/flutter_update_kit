@@ -103,3 +103,34 @@ PY
 done
 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
 KIT_OFFLINE=1 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
+
+# On hosted runners also repeat both handoffs with a private, loopback-only
+# network stack. Only network namespace setup needs privilege. The launcher,
+# X server and application run with the unprivileged runner UID.
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+  dart_bin=$(python3 - <<'PY'
+import json
+from pathlib import Path
+from urllib.parse import urlsplit, unquote
+packages = json.loads(Path('.dart_tool/package_config.json').read_text())['packages']
+uri = urlsplit(next(pkg['rootUri'] for pkg in packages if pkg['name'] == 'flutter'))
+assert uri.scheme == 'file' and not uri.netloc
+print(Path(unquote(uri.path)).parents[1] / 'bin/cache/dart-sdk/bin/dart')
+PY
+  )
+  [[ -x "$dart_bin" ]]
+  cat > "$work/isolated.sh" <<'PROBE'
+set -euo pipefail
+[[ $(id -u) != 0 && $(ip -o link show | wc -l) == 1 ]]
+echo "Loopback-only installer rehearsal"
+"$1" tool/appimage_handoff.dart "$2" "$3"
+KIT_OFFLINE=1 "$1" tool/appimage_handoff.dart "$2" "$3"
+PROBE
+  sudo -n unshare --net -- /bin/bash -euc '
+    /usr/sbin/ip link set lo up
+    exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups \
+      --no-new-privs /usr/bin/env -i HOME="$3" PATH=/usr/bin:/bin:/usr/sbin LANG=C.UTF-8 \
+      LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- xvfb-run -a \
+      /bin/bash "$5/isolated.sh" "$4" "$5" "$6"
+  ' _ "$(id -u)" "$(id -g)" "$HOME" "$dart_bin" "$work" "$public"
+fi

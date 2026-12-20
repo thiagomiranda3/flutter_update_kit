@@ -54,3 +54,4 @@ YAML
   MSYS2_ARG_CONV_EXCL='*' "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
 done
 MSYS2_ARG_CONV_EXCL='*' KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work/release-1" "$work/release-2" "$public" "$KIT_FORMAT"
+printf 'KIT_INSTALL_FIXTURE=%s\n' "$work" >> "$GITHUB_ENV"

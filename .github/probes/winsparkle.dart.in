@@ -1,0 +1,199 @@
+// Disposable WinSparkle exercise. The payload is inert text. The native
+// runner reports verified handoff via its callback, never by executing it.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:auto_updater_platform_interface/auto_updater_platform_interface.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:ffi/ffi.dart';
+import 'package:flutter/widgets.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'migration.dart';
+
+typedef Capture = NativeFunction<Int32 Function(Pointer<Utf16>)>;
+
+void require(bool ok, String step) {
+  if (!ok) throw StateError(step);
+}
+
+Future<void> main() async {
+  final env = Platform.environment;
+  if (!Platform.isWindows ||
+      env['GITHUB_ACTIONS'] != 'true' ||
+      env['RUNNER_ENVIRONMENT'] != 'github-hosted') {
+    exit(64);
+  }
+  final result = File(env['KIT_WIN_RESULT']!);
+  final damaged = env['KIT_WIN_CASE'] == 'damaged';
+  final events = <String>[];
+  var feeds = 0, downloads = 0, previews = 0;
+  final report = <String, Object>{'events': events, 'passed': false};
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+    runApp(const SizedBox.shrink());
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    final exe = DynamicLibrary.executable();
+    final dll = DynamicLibrary.open(
+      File(Platform.resolvedExecutable).parent.uri
+          .resolve('WinSparkle.dll')
+          .toFilePath(),
+    );
+    final capture = dll
+        .lookupFunction<
+          Void Function(Pointer<Capture>),
+          void Function(Pointer<Capture>)
+        >('win_sparkle_set_user_run_installer_callback');
+    capture(exe.lookup<Capture>('kit_capture'));
+    final captured = exe.lookupFunction<Int32 Function(), int Function()>(
+      'kit_captured',
+    );
+    final registry = dll
+        .lookupFunction<
+          Void Function(Pointer<Utf8>),
+          void Function(Pointer<Utf8>)
+        >('win_sparkle_set_registry_path');
+    using(
+      (arena) => registry(
+        'Software\\KitWinProbe\\$pid'.toNativeUtf8(allocator: arena),
+      ),
+    );
+    final automatic = dll
+        .lookupFunction<Void Function(Int32), void Function(int)>(
+          'win_sparkle_set_automatic_check_for_updates',
+        );
+    automatic(0);
+    final signer = await Ed25519().newKeyPair();
+    final payload = utf8.encode('Kit WinSparkle inert test bytes');
+    final signed = await Ed25519().sign(payload, keyPair: signer);
+    final signature = base64Encode(signed.bytes);
+    final public = base64Encode((await signer.extractPublicKey()).bytes);
+    if (damaged) payload[0] ^= 1;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final feed = Uri(
+      scheme: 'https',
+      host: '127.0.0.1',
+      port: server.port,
+      path: '/feed.xml',
+    );
+    final xml =
+        '''<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+<channel><title>Kit disposable probe</title><item>
+<title>Fixture 2.0.0</title>
+<enclosure url="payload.exe" length="${payload.length}" type="application/octet-stream"
+ sparkle:version="2.0.0" sparkle:edSignature="$signature" />
+</item></channel></rss>''';
+    server.listen((request) async {
+      final response = request.response;
+      response.headers.set('cache-control', 'no-store');
+      switch (request.uri.path) {
+        case '/feed.xml':
+          feeds++;
+          response.headers.contentType = ContentType(
+            'application',
+            'xml',
+            charset: 'utf-8',
+          );
+          response.contentLength = utf8.encode(xml).length;
+          response.add(utf8.encode(xml));
+        case '/payload.exe':
+          downloads++;
+          response.headers.contentType = ContentType.binary;
+          response.contentLength = payload.length;
+          response.add(payload);
+        default:
+          response.statusCode = HttpStatus.notFound;
+      }
+      await response.close();
+    });
+    var rejected = false;
+    final sub = AutoUpdaterPlatform.instance.sparkleEvents.listen((event) {
+      events.add(event['type'] as String);
+      if (event['type'] == 'error') {
+        rejected = event['data'].toString().toLowerCase().contains('signature');
+      }
+    });
+    // Only the HTTPS preview is simulated. The DLL fetches exactly the same
+    // XML and bytes via the private HTTP loopback listener.
+    final session = http.runWithClient(
+      () => useAppcast(feed, '1.0.0', public),
+      () => MockClient((request) async {
+        require(
+          request.url == feed && !request.followRedirects,
+          'Wrong preview URL',
+        );
+        previews++;
+        return http.Response(xml, 200);
+      }),
+    );
+    final declined = (await session.check())!;
+    require(
+      declined.version == '2.0.0' &&
+          feeds == 0 &&
+          downloads == 0 &&
+          events.isEmpty &&
+          captured() == 0,
+      'Unexpected action before approval',
+    );
+    final offer = (await session.check())!;
+    // Only the fresh request may enter the fixture's pre-approved native path.
+    var staleBlocked = false;
+    try {
+      await session.apply(expected: declined);
+    } on StateError {
+      staleBlocked = true;
+    }
+    require(staleBlocked && feeds == 0 && previews == 2, 'Stale consent');
+    var accepted = false;
+    try {
+      accepted = await session
+          .apply(expected: offer)
+          .timeout(const Duration(seconds: 45));
+    } on StateError {
+      if (!damaged || !rejected) rethrow;
+    }
+    report['captured'] = captured();
+    report['signatureRejected'] = rejected;
+    require(
+      previews == 3 && feeds == 1 && downloads == 1,
+      'Unexpected request count',
+    );
+    require(
+      events.where((e) => e == 'checking-for-update').length == 1,
+      'Duplicate checks',
+    );
+    if (damaged) {
+      require(
+        rejected &&
+            !accepted &&
+            captured() == 0 &&
+            !events.contains('update-downloaded') &&
+            !events.contains('before-quit-for-update'),
+        'Expected signature rejection without handoff',
+      );
+    } else {
+      require(
+        !rejected &&
+            accepted &&
+            captured() == 1 &&
+            events.contains('update-downloaded') &&
+            events.contains('before-quit-for-update'),
+        'Missing verified handoff',
+      );
+    }
+    await session.close();
+    await sub.cancel();
+    await server.close(force: true);
+    report['passed'] = true;
+  } catch (error, stack) {
+    report['error'] = error.toString();
+    report['trace'] = stack.toString().split('\n').take(4).toList();
+  }
+  report.addAll({'feeds': feeds, 'previews': previews, 'downloads': downloads});
+  result.writeAsStringSync(jsonEncode(report), flush: true);
+  exit(report['passed'] == true ? 0 : 1);
+}

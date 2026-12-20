@@ -1,0 +1,38 @@
+$ErrorActionPreference = 'Stop'
+$work = $PSScriptRoot
+if ([IO.Path]::GetFileName($work) -notmatch '^inno\.[a-zA-Z0-9]{8}$' -or
+    !(Test-Path "$work/launcher/bundle/bin/portable.json")) { throw 'Missing disposable fixture' }
+function Invoke-Launcher {
+    & "$app/bin/portable.exe" @args
+    if ($LASTEXITCODE) { throw "Launcher failed ($LASTEXITCODE)" }
+}
+try {
+    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Expected a standard user token' }
+    $env:NODE_OPTIONS = "--require=$work/fixture.cjs"
+    $app = "$work/application"
+    Move-Item "$work/launcher/bundle" $app
+    New-Item -ItemType Directory "$app/bin/data/original" | Out-Null
+    Set-Content "$app/bin/data/original/draft" 'saved' -Encoding ascii -NoNewline
+    Expand-Archive "$work/export1/app.zip" "$app/bin/versions/1.0.0"
+    Invoke-Launcher
+    foreach ($v in 2..3) {
+        Expand-Archive "$work/export$v/app.zip" "$work/tree$v"
+        Invoke-Launcher '--stage' "$work/tree$v" "$v.0.0" (Get-Content "$work/$v.sig")
+        Invoke-Launcher
+        if ($v -eq 2) {
+            Move-Item $app "$work/moved app"
+            $app = "$work/moved app"
+        }
+        Invoke-Launcher
+    }
+    $events = Get-Content "$work/events" -Raw
+    if ($events -ne '122322') { throw "Unexpected launch history $events" }
+    $drafts = Get-ChildItem "$app/bin/data" -Recurse -Filter draft | ForEach-Object { Get-Content $_.FullName }
+    if (($drafts | Sort-Object) -join ',' -ne 'edited,failed,saved') { throw "Missing drafts $drafts" }
+    $result = 'ok'
+} catch {
+    $result = "$_ at $($_.ScriptStackTrace)"
+}
+Set-Content "$work/status.tmp" $result
+Move-Item "$work/status.tmp" "$work/result.txt"

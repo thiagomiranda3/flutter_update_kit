@@ -6,6 +6,13 @@ on:
     paths:
       - .github/workflows/windows_install.yml
       - .github/probes/windows_install.sh
+      - .github/probes/windows_extra.ps1
+      - .github/probes/windows_portable.ps1
+      - .github/probes/windows_fixture.cjs
+      - tool/portable.dart
+      - tool/export_build.py
+      - lib/portable.dart
+      - lib/supervisor.dart
       - .github/probes/frame.dart
       - lib/src/windows_build.dart
       - lib/src/windows_packaging.dart
@@ -75,3 +82,8 @@ jobs:
             if (Test-Path $path) { throw 'Shortcut remained after uninstall' }
           }
           Remove-Item -LiteralPath $sentinel
+      - name: Check missing and declined prerequisites and portable recovery
+        if: matrix.format == 'inno'
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./.github/probes/windows_extra.ps1

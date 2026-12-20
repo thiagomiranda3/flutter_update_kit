@@ -1,0 +1,34 @@
+name: Windows WinSparkle signature probe
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/winsparkle.yml
+      - .github/probes/winsparkle.py
+      - .github/probes/winsparkle.dart.in
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Require a disposable hosted Windows runner
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+            throw 'WinSparkle fixture requires a GitHub-hosted Windows runner'
+          }
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        with:
+          sdk: '3.14.0'
+      - run: dart pub global activate fvm 4.3.2
+      - run: dart pub global run fvm:main install
+      - run: dart pub global run fvm:main flutter pub get
+      - name: Check consent, stale appcasts and one scheduler
+        run: dart pub global run fvm:main flutter test --no-pub test/winsparkle_test.dart
+      - name: Compile the adapter and test the native DLL against loopback
+        run: python .github/probes/winsparkle.py
