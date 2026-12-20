@@ -20,8 +20,11 @@ void main() {
         final feed = Uri.parse('https://storage.invalid/releases/update.json');
         final files = <String, List<int>>{};
         final grants = <String, String>{};
+        Map<String, String>? reads;
         var calls = 0, error = 429;
         var raced = false;
+        var readFailure = 0;
+        var writes = 0;
         var badHeaders = <String, String>{};
         final client = MockClient((request) async {
           calls++;
@@ -30,7 +33,10 @@ void main() {
           expect(request.followRedirects, isFalse);
           final existing = files[name];
           if (request.method == 'GET') {
-            expect(request.url.hasQuery, isFalse);
+            expect(request.url.query, reads == null ? '' : 'read=temporary');
+            if (name == 'v2.AppImage' && readFailure != 0) {
+              return http.Response('secret', readFailure);
+            }
             if (existing == null) return http.Response('', 404);
             if (request.headers['range'] != null) {
               return http.Response.bytes(
@@ -48,7 +54,11 @@ void main() {
               },
             );
           }
+          writes++;
           expect(request.method, 'PUT');
+          if (reads != null) {
+            expect(request.headers['cache-control'], 'private, no-store');
+          }
           expect(request.url.toString(), grants[name]);
           expect(
             request.headers['x-ms-blob-type'],
@@ -99,6 +109,7 @@ void main() {
               promote: promote,
               preview: preview,
               grants: grants,
+              getGrants: reads,
             );
         await prepare(1);
         await publish(preview: true);
@@ -138,12 +149,30 @@ void main() {
         await publish(promote: true);
         final live = files['update.json'];
         await prepare(2);
+        final before = calls;
+        reads = {'update.json': '$feed?read=temporary'};
+        await expectLater(publish(), throwsFormatException);
+        reads['v2.AppImage'] = 'https://other.invalid/v2.AppImage?wrong=secret';
         await expectLater(publish(promote: true), throwsFormatException);
+        expect(calls, before);
+        reads['v2.AppImage'] = feed
+            .resolve('v2.AppImage?read=temporary')
+            .toString();
+        await expectLater(publish(promote: true), throwsFormatException);
+        final beforeWrites = writes;
+        for (final code in [302, 403, 500]) {
+          readFailure = code;
+          await expectLater(publish(), throwsFormatException);
+          expect(writes, beforeWrites);
+        }
+        readFailure = 0;
         files['v2.AppImage'] = [1, 2];
         await expectLater(publish(), throwsFormatException);
         expect(files['update.json'], live);
         files.remove('v2.AppImage');
         await publish();
+        await publish();
+        expect(writes, beforeWrites + 1);
         for (final headers in [
           {'content-encoding': 'gzip'},
           {'content-range': 'bytes 0-1/10'},
@@ -160,6 +189,7 @@ void main() {
         raced = false;
         await publish(promote: true);
         expect(files['update.json'], isNot(live));
+        reads = null;
         await prepare(1);
         await expectLater(publish(promote: true), throwsFormatException);
         expect(files['v1.AppImage'], isNotNull);

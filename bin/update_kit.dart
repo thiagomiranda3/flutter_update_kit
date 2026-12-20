@@ -624,7 +624,7 @@ Future<void> main(List<String> args) async {
   if (args.length >= 2 && args.first == 'publish' && args[1] == '--provider') {
     const usage =
         'publish --provider github|local|static|s3|r2|minio|b2|azure MANIFEST PUBLIC DEST [--dry-run] '
-        '[--promote] [--previous-public-key KEY]';
+        '[--promote] [--private-reads] [--previous-public-key KEY]';
     if (args.length < 6 ||
         args[5].trim().isEmpty ||
         args[5].startsWith('--') ||
@@ -644,7 +644,8 @@ Future<void> main(List<String> args) async {
       final option = args[i];
       if (!flags.add(option) ||
           !(option == '--dry-run' ||
-              (objectProviders.contains(args[2]) && option == '--promote') ||
+              (objectProviders.contains(args[2]) &&
+                  (option == '--promote' || option == '--private-reads')) ||
               (args[2] == 'static' &&
                   (option == '--promote' ||
                       option == '--previous-public-key')))) {
@@ -682,11 +683,21 @@ Future<void> main(List<String> args) async {
     if (objectProviders.contains(args[2])) {
       final client = http.Client();
       try {
-        final grants = dry
-            ? <String, String>{}
-            : Map<String, String>.from(
-                jsonDecode(await _credentialInput(128 * 1024)),
-              );
+        final private = flags.contains('--private-reads');
+        final input = dry
+            ? <String, dynamic>{}
+            : jsonDecode(await _credentialInput(128 * 1024))
+                  as Map<String, dynamic>;
+        if (private &&
+            !dry &&
+            (input.length != 2 ||
+                input['get'] is! Map ||
+                input['put'] is! Map)) {
+          throw const FormatException();
+        }
+        final grants = Map<String, String>.from(
+          private && !dry ? input['put'] : input,
+        );
         await publishObjects(
           source,
           Uri.parse(args[5]),
@@ -695,10 +706,13 @@ Future<void> main(List<String> args) async {
           promote: promote,
           preview: dry,
           grants: grants,
+          getGrants: private && !dry
+              ? Map<String, String>.from(input['get'])
+              : null,
         );
       } on Object {
         stderr.writeln(
-          'Verify the current policy, temporary PUT grants, conditional writes and public HTTPS reads before retrying.',
+          'Verify the current policy, temporary grants, conditional writes and HTTPS reads before retrying.',
         );
         exitCode = 1;
         return;
@@ -883,7 +897,7 @@ Future<void> main(List<String> args) async {
       'update_kit release TARGET PROJECT < private.key\n'
       'update_kit release macos PROJECT < private.key\n'
       'update_kit fetch-previous PROJECT MANIFEST|--feed CACHE\n'
-      'update_kit publish --provider github|local|static|s3|r2|minio|b2|azure MANIFEST PUBLIC DEST [--dry-run] [--promote]\n'
+      'update_kit publish --provider github|local|static|s3|r2|minio|b2|azure MANIFEST PUBLIC DEST [--dry-run] [--promote] [--private-reads]\n'
       'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json] [--get-urls-stdin]\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
