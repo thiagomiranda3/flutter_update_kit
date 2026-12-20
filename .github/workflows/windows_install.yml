@@ -1,6 +1,11 @@
 name: Windows installer release and launch
 on:
   workflow_dispatch:
+    inputs:
+      dialog:
+        description: Run only the fast MSIX dialog test with an inert native fixture
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -28,7 +33,21 @@ on:
 permissions:
   contents: read
 jobs:
+  dialog:
+    if: inputs.dialog
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Check the installed publisher and version after a signed UI upgrade
+        shell: powershell
+        env:
+          KIT_FORMAT: inno
+        run: ./.github/probes/windows_msix.ps1 -DialogOnly
   setup:
+    if: "!inputs.dialog"
     strategy:
       fail-fast: false
       matrix:

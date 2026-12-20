@@ -23,8 +23,13 @@ function Invoke-FixtureUpgrade {
     }
     $invoked = $false
     $observed = ''
-    Start-Process -FilePath $Package
-    $until = [DateTime]::UtcNow.AddSeconds(70)
+    $packagePath = (Get-Item -LiteralPath $Package).FullName
+    $expected = Join-Path $installer.InstallLocation 'AppInstaller.exe'
+    $frame = Join-Path $env:SystemRoot 'System32\ApplicationFrameHost.exe'
+    Write-Host "Expected installer $expected"
+    $seen = @{}
+    Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList ('"' + $packagePath + '"')
+    $until = [DateTime]::UtcNow.AddSeconds(35)
     while ([DateTime]::UtcNow -lt $until) {
         Start-Sleep -Milliseconds 600
         if ($invoked -and (Get-AppxPackage -Name example.desktop).Version -eq '2.0.0.0') {
@@ -34,10 +39,20 @@ function Invoke-FixtureUpgrade {
         foreach ($window in $desktop.FindAll($children, $all)) {
             try {
                 $owner = Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue
-                if (!$owner -or $owner.Path -ne (Join-Path $installer.InstallLocation 'AppInstaller.exe')) {
-                    continue
+                if (!$owner) { continue }
+                if (!$seen.ContainsKey($owner.Id)) {
+                    $seen[$owner.Id] = $true
+                    Write-Host "Window owner $($owner.Name), class $($window.Current.ClassName)"
                 }
-                $items = $window.FindAll($descendants, $all)
+                if ($owner.Path -ne $expected -and $owner.Path -ne $frame) { continue }
+                $items = @($window.FindAll($descendants, $all))
+                if ($owner.Path -eq $frame) {
+                    # Packaged UIs can render inside a system-owned frame. Only
+                    # inspect and invoke controls belonging to App Installer.
+                    $ids = @(Get-Process AppInstaller -ErrorAction SilentlyContinue |
+                        Where-Object Path -eq $expected | ForEach-Object Id)
+                    $items = @($items | Where-Object { $ids -contains $_.Current.ProcessId })
+                }
                 $labels = ($items | ForEach-Object { $_.Current.Name }) -join ' | '
                 if ($observed -ne $labels) {
                     $observed = $labels
@@ -66,6 +81,6 @@ function Invoke-FixtureUpgrade {
             }
         }
     }
-    Get-Process -Name '*AppInstaller*' -ErrorAction SilentlyContinue | Select-Object Name,Path,MainWindowTitle
+    Get-Process -Name '*AppInstaller*' -ErrorAction SilentlyContinue | Format-List Name,Path,MainWindowTitle | Out-String | Write-Host
     throw "App Installer did not upgrade the signed fixture (invoked=$invoked)"
 }
