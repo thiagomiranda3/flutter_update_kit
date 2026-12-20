@@ -84,11 +84,14 @@ Future<void> main(List<String> args) async {
     version: '2.0.0',
     installer: asset,
   ).sign(key);
-  final client = MockClient(
-    (request) async => request.url.path == '/feed.json'
-        ? http.Response(envelope, 200)
-        : http.Response.bytes(await file.readAsBytes(), 200),
-  );
+  final contender = args.length == 3 && args.last == '--contend';
+  var payloads = 0;
+  final client = MockClient((request) async {
+    if (contender) throw StateError('A second updater contacted the feed');
+    if (request.url.path == '/feed.json') return http.Response(envelope, 200);
+    payloads++;
+    return http.Response.bytes(await file.readAsBytes(), 200);
+  });
   final broken = Platform.isLinux && p.basename(file.path) == 'broken.AppImage';
   final extension = p.extension(file.path);
   final package = Platform.isLinux && ['.rpm', '.deb'].contains(extension);
@@ -126,6 +129,15 @@ Future<void> main(List<String> args) async {
     recheckInstallers: true,
   );
   try {
+    if (contender) {
+      try {
+        await kit.check();
+        throw StateError('A second updater entered the storage area');
+      } on UpdateStorageBusy {
+        stdout.writeln('busy');
+        return;
+      }
+    }
     final order = <String>[];
     final profile = exit != null && Platform.isWindows
         ? (exit == 'explicit' ? WindowsInstaller.inno : WindowsInstaller.nsis)
@@ -140,6 +152,26 @@ Future<void> main(List<String> args) async {
       windowsInstaller: profile,
       autoInstallOnAppQuit: exit == 'onQuit',
       prepareToQuit: () async {
+        if (exit == null &&
+            p.basename(file.path) ==
+                (Platform.isWindows ? 'probe.exe' : 'probe.AppImage')) {
+          final result = await Process.run(Platform.resolvedExecutable, [
+            Platform.script.toFilePath(),
+            file.path,
+            root.path,
+            '--contend',
+          ]).timeout(const Duration(seconds: 45));
+          if (result.exitCode != 0 ||
+              !result.stdout.toString().trim().endsWith('busy') ||
+              payloads != 1) {
+            throw StateError(
+              'Competing updater was not blocked before installer approval',
+            );
+          }
+          stdout.writeln(
+            'Blocked a competing process before handoff after one payload transfer',
+          );
+        }
         order.add('flush');
         return true;
       },

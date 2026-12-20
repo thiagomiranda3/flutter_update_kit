@@ -26,6 +26,13 @@ jobs:
         if: runner.os == 'Linux'
         run: echo "KIT_TEST_ZSTD=$(command -v zstd)" >> "$GITHUB_ENV"
       - run: dart pub global run fvm:main flutter test --no-pub
+      - name: Recover a partial transfer from an interrupted updater process
+        shell: bash
+        run: |
+          dart pub global run fvm:main dart build cli --target=tool/storage_probe.dart --output=build/storage-probe
+          executable=build/storage-probe/bundle/bin/storage_probe
+          if [[ "$RUNNER_OS" == "Windows" ]]; then executable+=.exe; fi
+          "$executable"
       - name: Exercise offline signing and publication staging
         if: runner.os == 'Linux'
         run: python3 tool/verify_publisher.py --global-fvm
