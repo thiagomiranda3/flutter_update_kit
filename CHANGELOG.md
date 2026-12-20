@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Diagnose both installations even with an unreadable journal using
+  `BundleSupervisor.inspectInstallations` or `launch --check-installations`.
+
 * Fetch adjacent Zstandard frames in a single range of up to 4 MiB.
   Keep per-frame integrity checks, transfer budgets and size estimates.
 

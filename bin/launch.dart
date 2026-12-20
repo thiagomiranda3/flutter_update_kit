@@ -11,12 +11,13 @@ import 'package:path/path.dart' as p;
 Future<void> main(List<String> args) async {
   final rollback = args.length == 2 && args.first == '--rollback-confirmed';
   final preview = args.length == 2 && args.first == '--check-rollback';
+  final inspect = args.length == 2 && args.first == '--check-installations';
   final inventory = args.length == 2 && args.first == '--list-profiles';
   final estimate = args.length == 2 && args.first == '--check-profile';
   final launch = args.length == 1 && !args.single.startsWith('--');
-  if (!rollback && !preview && !estimate && !inventory && !launch) {
+  if (!rollback && !preview && !estimate && !inventory && !inspect && !launch) {
     stderr.writeln(
-      'launch [--list-profiles|--check-profile|--check-rollback|--rollback-confirmed] trusted-local-config.json',
+      'launch [--check-installations|--list-profiles|--check-profile|--check-rollback|--rollback-confirmed] trusted-local-config.json',
     );
     exitCode = 64;
     return;
@@ -88,6 +89,19 @@ Future<void> main(List<String> args) async {
     },
   );
   try {
+    if (inspect) {
+      final report = await supervisor.inspectInstallations(base, candidate);
+      stdout.writeln(
+        jsonEncode({
+          'base': report.base.name,
+          'candidate': report.candidate.name,
+          'selected': report.selected.name,
+          'interruptedTrial': report.interruptedTrial,
+          'candidateRejected': report.candidateRejected,
+        }),
+      );
+      return;
+    }
     if (inventory) {
       if (profile == null) {
         throw const RecoveryRequired('Missing profile configuration');

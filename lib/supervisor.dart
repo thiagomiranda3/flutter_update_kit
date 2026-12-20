@@ -224,6 +224,50 @@ class MigrationProfiles {
 /// Selected version, whether recovery was needed and child exit code.
 typedef LaunchResult = ({String version, bool rolledBack, int exitCode});
 
+/// Result of checking a slot without launching its executable.
+enum SlotIntegrity {
+  /// The current file inventory and configured platform checks passed.
+  verified,
+
+  /// The installation directory or a required path was missing.
+  missing,
+
+  /// The inventory or platform policy rejected this installation.
+  invalid,
+
+  /// A local read or platform service failed. Retry before repairing.
+  unavailable,
+}
+
+/// Which configured installation the local journal references.
+enum JournalSelection {
+  /// No journal has been committed.
+  initial,
+
+  /// The base installation is recorded.
+  base,
+
+  /// The upgraded installation is recorded.
+  candidate,
+
+  /// The journal references a different signed installation.
+  other,
+
+  /// The journal was invalid or could not be read.
+  unreadable,
+}
+
+/// Read-only assessment from the external launcher. A verified slot can
+/// still fail startup or have a prior rejection. The two journal flags
+/// are null when the journal is unreadable.
+typedef InstallationReport = ({
+  SlotIntegrity base,
+  SlotIntegrity candidate,
+  JournalSelection selected,
+  bool? interruptedTrial,
+  bool? candidateRejected,
+});
+
 /// How a profile directory relates to the current recovery journal.
 enum ProfileRole {
   /// Selected for the next ordinary launch.
@@ -360,6 +404,63 @@ class BundleSupervisor {
       }
     } finally {
       _owners.remove(path);
+    }
+  }
+
+  /// Check both installations independently under the launcher lock.
+  /// No children start and no profiles are opened. Does not repair files,
+  /// change the journal or authorize a future launch.
+  Future<InstallationReport> inspectInstallations(
+    BundleSlot base,
+    BundleSlot candidate,
+  ) => _exclusive(() async {
+    Map<String, dynamic>? state;
+    try {
+      state = await _readJournal();
+    } on RecoveryRequired {
+      // Report both slots even if the journal needs separate repair.
+    } on FileSystemException {
+      // Access may be temporarily unavailable.
+    }
+    final active = state?['active'];
+    final selected = state == null
+        ? JournalSelection.unreadable
+        : active == null
+        ? JournalSelection.initial
+        : active == base.signature
+        ? JournalSelection.base
+        : active == candidate.signature
+        ? JournalSelection.candidate
+        : JournalSelection.other;
+    return (
+      base: await _inspectSlot(base),
+      candidate: await _inspectSlot(candidate),
+      selected: selected,
+      interruptedTrial: state?.containsKey('trial'),
+      candidateRejected: state == null
+          ? null
+          : state['rejected'] == candidate.signature,
+    );
+  });
+
+  Future<SlotIntegrity> _inspectSlot(BundleSlot slot) async {
+    try {
+      final type = await FileSystemEntity.type(
+        slot.root.path,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.notFound) return SlotIntegrity.missing;
+      if (type != FileSystemEntityType.directory) return SlotIntegrity.invalid;
+      await _verify(slot);
+      return SlotIntegrity.verified;
+    } on PathNotFoundException {
+      return SlotIntegrity.missing;
+    } on FormatException {
+      return SlotIntegrity.invalid;
+    } on IOException {
+      return SlotIntegrity.unavailable;
+    } on RecoveryRequired {
+      return SlotIntegrity.unavailable;
     }
   }
 

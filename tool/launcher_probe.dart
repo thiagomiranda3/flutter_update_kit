@@ -38,6 +38,7 @@ Future<void> main(List<String> args) async {
     await config.writeAsString(
       jsonEncode({
         'app': 'probe',
+        'certificate': '0' * 40,
         'entry': entry,
         'base': base,
         'candidate': candidate,
@@ -49,6 +50,7 @@ Future<void> main(List<String> args) async {
     );
 
     Future<String> invoke({
+      bool inspect = false,
       bool inventory = false,
       bool estimate = false,
       bool preview = false,
@@ -59,6 +61,7 @@ Future<void> main(List<String> args) async {
       final result = await Process.run(
         launcher,
         [
+          if (inspect) '--check-installations',
           if (inventory) '--list-profiles',
           if (estimate) '--check-profile',
           if (preview) '--check-rollback',
@@ -79,6 +82,7 @@ Future<void> main(List<String> args) async {
     final lock = await File('${journal.path}.lock').open(mode: FileMode.append);
     try {
       await lock.lock(FileLock.exclusive);
+      await invoke(inspect: true, expected: 78, reason: 'launcher lock');
       await invoke(inventory: true, expected: 78, reason: 'launcher lock');
       await invoke(estimate: true, expected: 78, reason: 'launcher lock');
       await invoke(rollback: true, expected: 78, reason: 'launcher lock');
@@ -111,6 +115,17 @@ Future<void> main(List<String> args) async {
       throw StateError('Invalid profile estimate or premature migration');
     }
     stdout.writeln('Measured a profile without launching either child');
+    final health = jsonDecode(await invoke(inspect: true));
+    final expectedStatus = Platform.isLinux ? 'verified' : 'invalid';
+    if (health['base'] != expectedStatus ||
+        health['candidate'] != expectedStatus ||
+        health['selected'] != 'initial' ||
+        health['candidateRejected'] != false ||
+        health['interruptedTrial'] != false ||
+        await journal.exists()) {
+      throw StateError('Incorrect offline slot diagnostics: $health');
+    }
+    stdout.writeln('Verified both slot reports without launching the app');
     if (!Platform.isLinux) return;
     // The unsigned macOS and Windows fixtures cannot pass distribution trust.
     await invoke();
@@ -142,6 +157,10 @@ Future<void> main(List<String> args) async {
         kept.last['role'] != 'retained' ||
         kept.last['name'] != accepted['profile']) {
       throw StateError('Lost migrated profile in inventory');
+    }
+    final report = jsonDecode(await invoke(inspect: true));
+    if (report['selected'] != 'base' || report['candidateRejected'] != true) {
+      throw StateError('Missing rejection in slot report');
     }
     final state = jsonDecode(await journal.readAsString());
     if (state['active'] != base['signature'] ||
@@ -200,6 +219,12 @@ Future<void> main(List<String> args) async {
     }
     final scratch = File('${interrupted.path}.next');
     await scratch.writeAsString('{"active":', flush: true);
+    final pending = jsonDecode(await invoke(inspect: true));
+    if (pending['interruptedTrial'] != true ||
+        pending['selected'] != 'base' ||
+        await scratch.readAsString() != '{"active":') {
+      throw StateError('Prematurely recovered the interrupted trial');
+    }
     await invoke();
     final recovered = jsonDecode(await interrupted.readAsString());
     if (recovered['active'] != base['signature'] ||

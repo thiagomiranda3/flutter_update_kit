@@ -9,6 +9,79 @@ import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test('external repair diagnostics isolate broken installations and journal errors', () async {
+    final root = await Directory.systemTemp.createTemp('inspect-slots-');
+    addTearDown(() => root.delete(recursive: true));
+    final key = await Ed25519().newKeyPair();
+    final journal = File(p.join(root.path, 'journal'));
+    Future<BundleSlot> slot(String version) async {
+      final app = await root.createTemp();
+      await File(p.join(app.path, 'entry')).writeAsString(version);
+      return BundleSlot(
+        app,
+        version,
+        await signBundle(app, 'demo', version, 'entry', key),
+      );
+    }
+
+    final base = await slot('1.0.0');
+    final next = await slot('1.1.0');
+    var blocked = false;
+    final supervisor = BundleSupervisor(
+      app: 'demo',
+      entry: 'entry',
+      journal: journal,
+      key: await key.extractPublicKey(),
+      platformCheck: (slot) async {
+        if (!blocked) return true;
+        if (slot == base) throw const FileSystemException('private path');
+        return false;
+      },
+    );
+    Future<InstallationReport> inspect() =>
+        supervisor.inspectInstallations(base, next);
+    expect(await inspect(), (
+      base: SlotIntegrity.verified,
+      candidate: SlotIntegrity.verified,
+      selected: JournalSelection.initial,
+      interruptedTrial: false,
+      candidateRejected: false,
+    ));
+    expect(await journal.exists(), isFalse);
+    blocked = true;
+    final trial = jsonEncode({
+      'active': base.signature,
+      'trial': next.signature,
+    });
+    await journal.writeAsString(trial);
+    expect(await inspect(), (
+      base: SlotIntegrity.unavailable,
+      candidate: SlotIntegrity.invalid,
+      selected: JournalSelection.base,
+      interruptedTrial: true,
+      candidateRejected: false,
+    ));
+    expect(await journal.readAsString(), trial);
+    blocked = false;
+    await File(p.join(next.root.path, 'entry')).writeAsString('damaged');
+    await base.root.rename(p.join(root.path, 'unmounted'));
+    await journal.writeAsString('{');
+    expect(await inspect(), (
+      base: SlotIntegrity.missing,
+      candidate: SlotIntegrity.invalid,
+      selected: JournalSelection.unreadable,
+      interruptedTrial: null,
+      candidateRejected: null,
+    ));
+    expect(await journal.readAsString(), '{');
+    await journal.writeAsString(jsonEncode({'active': next.signature}));
+    expect((await inspect()).selected, JournalSelection.candidate);
+    await journal.writeAsString(
+      jsonEncode({'active': base64Encode(List.filled(64, 0))}),
+    );
+    expect((await inspect()).selected, JournalSelection.other);
+  });
+
   test(
     'profile inspection counts retained edits without opening file contents',
     () async {

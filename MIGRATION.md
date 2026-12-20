@@ -558,6 +558,26 @@ Linux uses the kit's signed inventory. Use freeBytes: availableBytes and an
 installerTrust callback on UpdateKit for preflight checks in installer mode.
 Keep system package approval with the OS.
 
+If neither version starts, keep the recovery tool outside both
+installations. With the app closed, call
+`await supervisor.inspectInstallations(base, candidate)` or run
+`launch --check-installations trusted-local-config.json`. The command
+takes the launcher lock and inspects both installations even if the
+journal is corrupt. Exit zero means the report was produced. Check the
+JSON fields before deciding how to help the user.
+
+* `base` and `candidate` are independently `verified`, `missing`,
+  `invalid` or `unavailable`. Retry temporary read failures. A verified
+  inventory does not guarantee the program can start.
+* `selected` is `initial`, `base`, `candidate`, `other` or `unreadable`.
+  For `other`, locate the configuration for the recorded installation.
+* `interruptedTrial` and `candidateRejected` are separate from integrity.
+  Both are null if the journal could not be read.
+
+The inspection does not run either app, consume a trial, erase profiles
+or rewrite the journal. Keep the journal and application data when
+repairing binaries. A subsequent launch repeats its own checks.
+
 To isolate migrations add profiles pointing to a separate private directory.
 The CLI checks available disk space for the logical size of the snapshot.
 Set `profileReserveBytes` to leave extra space for schema changes. Hosts
