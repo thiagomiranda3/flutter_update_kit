@@ -59,6 +59,19 @@ jobs:
       - name: Prepare Android NDK with bounded download retries
         if: matrix.platform == 'apk'
         run: bash .github/probes/android_ndk.sh
+      - name: Generate the public desktop asset for this build
+        if: matrix.platform == 'windows' || matrix.platform == 'linux'
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p example/assets
+          dart pub global run fvm:main dart run bin/update_kit.dart runtime-config "example/update_kit.$TARGET.yaml" > example/assets/update_kit.json
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("example/pubspec.yaml")
+          p.write_text(p.read_text().replace("  uses-material-design: true", "  uses-material-design: true\n  assets:\n    - assets/update_kit.json"))
+          PY
       - name: Generate host and compile live adapter
         working-directory: example
         env:
@@ -105,6 +118,9 @@ jobs:
             bundle=example/build/windows/x64/runner/Release
             image=data/app.so
           fi
+          entry=update_kit_example
+          if [[ "$TARGET" == "windows" ]]; then entry+=.exe; fi
+          dart pub global run fvm:main dart run bin/update_kit.dart check-bundle "example/update_kit.$TARGET.yaml" "$bundle" "$entry"
           mkdir -p build
           cp .github/probes/frame.dart example/lib/frame.dart
           (cd example && dart pub global run fvm:main flutter build "$TARGET" --release --target lib/frame.dart)

@@ -1,0 +1,6 @@
+# Example public settings. Replace the URL and placeholder verification key.
+schema: 1
+app: example.desktop
+target: linux-x64
+publicKey: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+feed: https://updates.example.invalid/stable/update.json

@@ -8,6 +8,7 @@ import 'package:flutter_update_kit/aot_plan.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
+import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
@@ -287,6 +288,12 @@ Future<void> main(List<String> args) async {
     );
     return;
   }
+  if (args.length == 4 && args.first == 'check-bundle') {
+    final project = await readProject(File(args[1]));
+    await checkDesktopBundle(project.runtime, Directory(args[2]), args[3]);
+    stdout.writeln('Desktop target and bundled settings match the project');
+    return;
+  }
   if (args.length == 2 && args.first == 'runtime-config') {
     final project = await readProject(File(args.last));
     stdout.writeln(jsonEncode(project.runtime));
@@ -295,7 +302,7 @@ Future<void> main(List<String> args) async {
   if (args.length != 2 ||
       !['sign', 'plan', 'pack', 'build'].contains(args.first)) {
     stderr.writeln(
-      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;

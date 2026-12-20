@@ -1,0 +1,25 @@
+# Example only. Replace the repository and placeholder verification key.
+schema: 1
+app: example.desktop
+target: windows-x64
+channel: beta
+publicKey: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+github:
+  owner: example
+  repository: demo
+  maxPages: 2
+build:
+  base: previous/source
+  next: current/source
+  out: release
+  installer: current/demo.exe
+  autoMapFrom: previous/demo.exe
+  baseline: 0.9.0
+  sequence: 12
+  abi: demo-code-v2
+  rollout: 20
+  aotBuild:
+    installed: previous/runner
+    updated: current/runner
+    entry: demo.exe
+    adaptive: true
