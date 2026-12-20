@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Initialize a static desktop project with `init`, inspect local inputs
+  with `doctor --json` and opt into a signed HTTP range check with `--probe`.
+
 * Configure Windows and Linux release inputs in `update_kit.yaml`, generate
   a public asset with `runtime-config` and inspect it with `check-bundle`.
 

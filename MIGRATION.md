@@ -193,6 +193,37 @@ settings to this parser. Store authentication and shutdown decisions belong
 to host code. Pass a temporary token callback to `settings.desktop` only for
 an authenticated source.
 
+### Initialize and diagnose a static project
+
+From the Flutter app root, use `init` for a Windows or Linux project with
+a stable version. Supply the public verification key as the last argument.
+Generate credentials separately with `keygen` in a protected location and
+keep the private output outside the project. The command checks for the
+selected Flutter platform folder and creates `update_kit.yaml` once.
+Repeated calls leave existing settings untouched. Use `auto` on a matching
+Windows or Linux host to infer the target from the running Dart ABI.
+For cross builds pass the complete target explicitly.
+
+```sh
+fvm dart run flutter_update_kit:update_kit init . example.desktop linux-x64 https://updates.example.invalid/update.json "$PUBLIC_KEY"
+fvm dart run flutter_update_kit:update_kit doctor update_kit.yaml --json
+```
+
+Doctor checks local inputs by default. It reports configuration and target
+problems, missing declared build directories, installers, previous files
+or Zstandard tool, output collisions and basic disk space when available.
+It does not run the specified tools. Use `check-bundle` separately for compiled
+settings and architecture. JSON reports use schema 1 with an `ok` flag
+and a `checks` list containing `code`, `severity` and `message`. Exit status
+is 0 for a passing report, 1 for a failed check and 64 for incorrect usage.
+
+Only use `--probe` on a trusted static staging configuration. After local
+checks pass, it requests the configured HTTPS manifest, verifies the
+signature, app, target and channel, and asks for byte zero of the signed
+installer and any declared Zstandard sidecar. It rejects redirects and
+requires an exact 206 response. It sends no credentials. This tests range
+support. Verify the complete artifacts before publication.
+
 ### Check the compiled output
 
 After compiling the desktop app, use the output directory and runner basename.
