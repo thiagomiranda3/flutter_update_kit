@@ -1,6 +1,6 @@
 name: flutter_update_kit
 description: Flutter updates via Google Play, the App Store, Sparkle, signed desktop installers and web reloads, with verified resource overlays.
-version: 0.3.0-dev.2
+version: 0.3.0-dev.3
 repository: https://github.com/thiagomiranda3/flutter_update_kit
 issue_tracker: https://github.com/thiagomiranda3/flutter_update_kit/issues
 topics:

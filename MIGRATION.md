@@ -1,4 +1,4 @@
-# Upgrading to 0.3.0-dev.2
+# Upgrading to 0.3.0-dev.3
 
 See the [release notes](CHANGELOG.md) for the full list. Multiple-method
 bindings, `InstallerDriver`, `checkInterval` on `UpdatePrompt` and the
@@ -197,7 +197,7 @@ release drops the build suffix. A prerelease needs a channel other than
 The manifest asset is `update.json`. The key is a base64 Ed25519 public key.
 Unknown fields and conflicting delivery options fail validation.
 
-From an app with flutter_update_kit 0.3.0-dev.2 as a dependency, create
+From an app with flutter_update_kit 0.3.0-dev.3 as a dependency, create
 the assets directory and run the following in a shell with UTF-8 output.
 
 ```sh
@@ -371,7 +371,7 @@ under the publisher's control.
 
 ### Verify staged HTTPS files before promotion
 
-**Available on main after 0.3.0-dev.2.** Run the following from a checkout
+**Available in 0.3.0-dev.3.** Run the following from a checkout
 of the kit, with absolute paths to the signed manifest and static site.
 The server must already serve the site directory at the specified URL.
 For a separate document root, sync the immutable assets before verification
@@ -406,7 +406,7 @@ headers and revalidation of the new feed independently.
 
 ### Rotate an existing static feed's signing key
 
-**Available on main after 0.3.0-dev.2.** First distribute a trusted host
+**Available in 0.3.0-dev.3.** First distribute a trusted host
 that accepts the next public key in `additionalPublicKeys`. A client with
 only the old key will reject the replacement feed. Sign the new release
 with the new private key, increment the sequence, retain all withdrawals

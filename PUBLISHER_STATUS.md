@@ -1,9 +1,8 @@
 # Remaining work for Flutter Update Kit
 
 Development checkpoint for 19 December 2026. The
-[0.3.0-dev.2 preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.2)
-is published from `8cf29b6`. Remote verification and static key rotation
-are on main after that preview. See the [migration guide](MIGRATION.md)
+[0.3.0-dev.3 preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.3)
+adds remote verification and static key rotation. See the [migration guide](MIGRATION.md)
 and the [roadmap](BACKLOG.md) for release criteria.
 
 ## Reproducible publisher checks
@@ -21,7 +20,7 @@ and the [roadmap](BACKLOG.md) for release criteria.
   reject stale offers, stage recovery with a new signer and retire the
   old key. The test ends at the verified pending installer.
 - [x] Run [compatibility checks](tool/verify_preview.py) with separate
-  profiles for both hosted 0.3.0 previews.
+  profiles for the dev.1 and dev.2 previews.
 
 ## Next end-to-end milestone
 

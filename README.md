@@ -9,7 +9,7 @@ Check for Flutter updates with one API. Let users review a release, save
 their work and approve installation or reload. Keep your own desktop feed
 and signing keys. Mobile apps use the official stores for code delivery.
 
-**0.3.0-dev.2 is a preview.** See the [release notes](CHANGELOG.md) for adaptive AOT transfer,
+**0.3.0-dev.3 is a preview.** See the [release notes](CHANGELOG.md) for adaptive AOT transfer,
 offline recovery controls and localized prompts. See [migration](MIGRATION.md),
 [platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart),
 [release readiness](BACKLOG.md) and [remaining publisher work](PUBLISHER_STATUS.md).
@@ -41,7 +41,7 @@ covers interval changes and optional timestamp history.
 
 ```yaml
 dependencies:
-  flutter_update_kit: 0.3.0-dev.2
+  flutter_update_kit: 0.3.0-dev.3
 ```
 
 ```dart
@@ -92,7 +92,7 @@ from `update_kit.yaml` on Windows and Linux.
 | Package a Linux bundle | [AppImage](MIGRATION.md#package-a-linux-appimage) |
 | Prepare two notarized Mac builds | [Signed Sparkle appcast and delta](MIGRATION.md#package-a-macos-sparkle-release) |
 | Reuse a previous installer in CI | [Verified installer cache](MIGRATION.md#fetch-an-earlier-installer-on-a-clean-build-machine) |
-| Check staged HTTPS assets and rotate keys (main only) | [Verification before promotion](MIGRATION.md#verify-staged-https-files-before-promotion) |
+| Check staged HTTPS assets and rotate keys | [Verification before promotion](MIGRATION.md#verify-staged-https-files-before-promotion) |
 | Export files or stage a release | [Local export, static promotion and GitHub drafts](MIGRATION.md#export-and-promote-a-verified-desktop-feed) |
 | Update disconnected installations | [Offline release directories](MIGRATION.md#install-from-a-local-directory-or-removable-drive) |
 
