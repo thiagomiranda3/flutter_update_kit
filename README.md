@@ -13,7 +13,7 @@ and signing keys. Mobile apps use the official stores for code delivery.
 [unreleased changes](CHANGELOG.md), including adaptive AOT transfer,
 offline recovery controls and localized prompts. See [migration](MIGRATION.md),
 [platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart)
-and [release readiness](BACKLOG.md).
+[release readiness](BACKLOG.md) and [remaining publisher work](PUBLISHER_STATUS.md).
 
 <img src="doc/available.png" width="310" alt="Example offering version 1.1.0 with release notes"> <img src="doc/current.png" width="310" alt="Example showing the installed version after a simulated update">
 
