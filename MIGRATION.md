@@ -329,8 +329,8 @@ the output and signing material outside the bundle. For a runner named
 `demo`, run
 
 ```sh
-fvm dart run flutter_update_kit:update_kit release linux-x64 update_kit.yaml \\
-  build/linux/x64/release/bundle demo icon.png \\
+fvm dart run flutter_update_kit:update_kit release linux-x64 update_kit.yaml \
+  build/linux/x64/release/bundle demo icon.png \
   /opt/tools/appimagetool /opt/tools/runtime-x86_64 < protected-seed
 ```
 
