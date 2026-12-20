@@ -56,6 +56,51 @@ void main() {
     return kit;
   }
 
+  test('recover a confirmed module without media, then import a withdrawal without the payload', () async {
+    Future<void> publish(
+      int sequence,
+      String version, {
+      bool withdraw = false,
+    }) async {
+      final module = await File(p.join(media.path, 'demo.evc'))
+          .writeAsString(version);
+      final policy = Release(
+        app: 'offline',
+        target: 'linux-x64',
+        abi: 'app',
+        channel: 'stable',
+        version: version,
+        sequence: sequence,
+        rollout: withdraw ? 0 : 100,
+        revoked: withdraw ? {'1.1.0', '1.2.0'} : const {},
+        module: await Artifact.fromFile(module),
+      );
+      await feed.writeAsString(await policy.sign(signer));
+      if (withdraw) await module.delete();
+    }
+
+    final first = open();
+    await publish(1, '1.1.0');
+    await first.download((await first.check())!);
+    expect((await first.boot(utf8.decode))?.value, '1.1.0');
+    await first.confirm();
+    await publish(2, '1.2.0');
+    await first.download((await first.check())!);
+    expect((await first.boot(utf8.decode))?.value, '1.2.0');
+    await first.close();
+    final removed = await media.rename(p.join(root.path, 'disconnected'));
+    final recovered = open();
+    expect((await recovered.boot(utf8.decode))?.value, '1.1.0');
+    await removed.rename(media.path);
+    await publish(3, '1.2.0', withdraw: true);
+    expect(await recovered.check(), isNull);
+    await recovered.close();
+    await media.delete(recursive: true);
+    final next = open();
+    expect(await next.boot(utf8.decode), isNull);
+    expect(await next.revokedVersions(), {'1.1.0', '1.2.0'});
+  });
+
   test(
     'offline release survives removal of media after private staging',
     () async {
