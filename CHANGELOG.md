@@ -6,7 +6,9 @@
 * Reproduce a [Linux release](doc/rehearsal.md) on a second host, exercise
   native Sparkle relaunch and check signed MSIX upgrades in the
   [desktop test matrix](doc/exports.md#evidence-by-format).
-
+* Measure [macOS editor startup and delta sizes](doc/comparison.md) with
+  auto_updater and Velopack. Exercise [Getman recovery](AOT.md#run-the-getman-desktop-pilot)
+  through a signed loopback feed and a compiled launcher.
 * Resume optional check schedules across launches and review an immutable
   copy of local diagnostics. Add [host lifecycle events](doc/lifecycle.md)
   and [optional WinSparkle integration](doc/winsparkle.md).

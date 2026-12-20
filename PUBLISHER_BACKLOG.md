@@ -12,9 +12,10 @@ and CI evidence must identify the exact kit tag or commit they require.
 
 ## Start here — Flutter integration and distribution
 
-**Next verification is DX-05 on trusted desktop systems.** The single-approval
-Windows installer and installed code checks passed. Continue through the open
-DX-01 to DX-16 criteria in order, ahead of the
+**Next verification is DX-06 with a new contributor.** The desktop
+[installation matrix](doc/exports.md#evidence-by-format) and native Sparkle
+relaunch passed with disposable credentials. Time the [Linux walkthrough](doc/rehearsal.md)
+after prerequisites. Continue through the open DX criteria ahead of the
 [earlier publisher initiatives](#publisher-independence-tests) and further
 Shorebird comparisons. P0, P1 and P2 describe order within this queue.
 Use overlapping OSS checks as acceptance tests along the way. Keep the
@@ -110,7 +111,7 @@ publisher's secure environment.
 **20 Dec · `6f5574c`.** [Project fixtures](doc/project.md) cover static, GitHub,
 policy and packaging settings plus a separate Sparkle plist contract. Tests
 compare legacy inputs, public assets, rejected fields, signer and version
-mismatches. Production macOS approval remains in DX-05.
+mismatches. Production macOS approval remains a [release gate](BACKLOG.md).
 
 - [x] Check in a minimal static-host example and an advanced GitHub example.
   Test overrides, invalid combinations, stale metadata and unknown keys.
@@ -188,10 +189,17 @@ rendered both versions from TAR.GZ, DEB and RPM. The [local Getman
 exercise](doc/exports.md#test-a-local-macos-export) launched three builds
 from DMG and expanded PKG payloads. [Windows steps at `e979255`](doc/exports.md#evidence-by-format)
 checked both MSI builds and all three Inno and NSIS launches.
-Trusted MSIX and system installation
-on macOS remain open.
 
-- [ ] Produce and upgrade two real desktop builds on each supported host.
+**20 Dec · `514d86a` and `383b357`.** A [Windows VM](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636000312/job/156245269810)
+installed two signed MSIX versions with temporary trust and checked identity,
+AOT and both editor frames. A [macOS VM](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636548650/job/156246984855)
+verified the mounted DMG for each build. Installer installed v1, upgraded to
+v2 and v3, and the editor passed all three checks in `/Applications`.
+[Native Sparkle](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
+also passed in a separate sandbox. Interactive prompts and production
+signing remain release gates.
+
+- [x] Produce and upgrade two real desktop builds on each supported host.
   Verify Windows EXE, MSI and MSIX, macOS DMG, PKG and Sparkle ZIP, Linux
   AppImage, DEB, RPM and TAR.GZ. Track portable Windows ZIP in DX-12.
   Separate first-install formats from supported in-app update formats.
@@ -216,6 +224,12 @@ the signed feed last. Preserve preview and explicit publication controls.
 passed. The [clean clone](doc/rehearsal.md#measured-setup-and-builds) took
 93 s including 9 s of scripted setup and 12/11/13 s of compilation.
 Measure an independent contributor's hands-on time separately.
+
+**20 Dec · `f400e90` and `93d650e`.** [Two Linux runners](doc/rehearsal.md#reproduce-from-a-clean-checkout)
+published and consumed the same releases without sharing signing keys.
+The [private GET check](doc/providers.md) verified the expected HTTPS
+objects and byte ranges with disposable credentials. Live provider access
+and manual timing still need independent verification.
 
 - [ ] Complete [OSS-01](#oss-01--publish-twice-from-a-clean-checkout) and
   [OSS-02](#oss-02--prove-network-independence) with one disposable Linux app.
@@ -528,6 +542,15 @@ unverified. No change of upstream default is inferred from the baseline.
   kit's publisher-owned desktop traffic. Here mobile executable delivery
   stays with the stores. No mobile patch benchmark applies.
 
+**20 Dec · `0254e7d`.** [Reproducible comparisons](doc/comparison.md)
+extend DX-01, DX-09 and OSS-07. Both the kit and auto_updater 2.0.0
+rendered and saved the editor during a stalled check. Six launches each
+gave medians of 291.65 and 307.75 ms, with overlapping timings. On the
+same three macOS bundles, Sparkle 2.11.0 produced smaller deltas than
+Velopack 1.2.161 on all three routes. Both reconstructed the targets.
+The comparison excludes Velopack installation and mobile patches. Repeat
+with independent setup timing and external hosting before generalizing.
+
 ### How to record the next review
 
 1. Read the current kit code, [changelog](CHANGELOG.md) and [published package](https://pub.dev/packages/flutter_update_kit).
@@ -599,6 +622,10 @@ versions and restored the draft and selections. Scripted setup took 9 s,
 Flutter builds 22/14/15 s. [A fresh clone at `9d78f40`](doc/rehearsal.md#measured-setup-and-builds)
 passed with the local entry point and credentials removed on that job's runner.
 Independent hands-on timing remains open.
+
+**20 Dec · `f400e90`.** [Fresh clone and second VM](doc/rehearsal.md#reproduce-from-a-clean-checkout)
+passed. The automatic run took 123.04 seconds including 11 seconds of setup
+and 17/16/17 seconds of compilation. `handsOnSeconds` stays null in CI.
 
 - [x] Supply a minimal publisher template, a copyable terminal walkthrough
   and a local HTTPS fixture with disposable trust confined to the test.
@@ -750,14 +777,20 @@ delta and with the full recovery ZIP. All six frames and editor checks passed.
 [Windows at `e979255`](doc/exports.md#evidence-by-format) rebuilt the v3
 publisher in a fresh workspace from source, key and signed v2 export, retried
 a failed upload and launched three versions through both installers.
-On macOS the harness chose the fallback and launched each binary. Native Sparkle
-installation and automatic relaunch remain open.
+That macOS harness chose the fallback and launched each binary.
+
+**20 Dec · `383b357`.** The [native rehearsal](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
+started v1 only. Sparkle installed and reopened v2 via delta, then v3 via
+ZIP after a missing delta. Both selections and drafts survived. The
+[mobile run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50635913946)
+and [Chrome tests](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636548650/job/156246984773)
+cover cancellation with pending edits. Store delivery remains a release gate.
 
 - [x] Turn the [existing probes](BACKLOG.md#verification-notes) into a table
   per OS, package type, SDK and kit revision. Distinguish mock responses,
   real local installs, signed distribution and production validation.
   Report handoff, installed version and successful launch separately.
-- [ ] Repeat OSS-01 on Windows with an installer and on macOS with Sparkle.
+- [x] Repeat OSS-01 on Windows with an installer and on macOS with Sparkle.
   Keep production signing and notarization checks in the release roadmap.
   For Android, iOS and web, demonstrate the supported store or reload path
   with an unsaved edit and a cancelled action.
@@ -793,6 +826,11 @@ in clean clones with external networking blocked. Publisher checks took
 50.96 s at `67638a2` and 52.61 s at `9d2461a`. Both produced the same 60,000-byte
 synthetic installer. Signed policy and AOT hashes differed across disposable
 keys and revisions. A contributor still needs to reproduce a tagged release.
+
+**20 Dec · `f400e90`.** The [clean-checkout command](tool/reproduce.py)
+checks the supplied release tag against an independently approved full
+commit before running the tagged code. Tests reject mismatches. CI used a
+commit alone. No release tag was available for independent reproduction.
 
 - [x] Provide a contributor guide with a no-account local test command,
   supported SDK policy, security reporting route and release checklist.

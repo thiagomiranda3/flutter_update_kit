@@ -1,7 +1,7 @@
 # Rehearse a signed release and recovery
 
-Use a disposable checkout including `9d78f40` for the isolated Linux test
-and the retained-inventory drill. Start with the
+Use a disposable checkout including `f400e90` for the clean-checkout
+command and second-host transfer. Start with the
 [Linux template](../example/update_kit.linux.yaml). The rehearsal creates a
 temporary copy with the fixture's own key, feed and sequence. The private
 CA is scoped to the test HTTP client. No system certificate is installed.
@@ -9,10 +9,20 @@ All local test servers stop at teardown.
 
 ## Reproduce from a clean checkout
 
-After installing the prerequisites below, run `python3 -B tool/reproduce.py`
-on Linux x86_64. It clones the committed revision, strips provider variables
-from the subprocess environment, runs three builds and checks both upgrade
-pairs over HTTPS and offline. Keep the final JSON line.
+On Linux x86_64, install the [build prerequisites](#build-three-appimages)
+and prime the SDK and package caches in the checkout.
+
+```sh
+fvm install
+fvm flutter pub get
+fvm flutter precache --linux
+python3 -B tool/reproduce.py
+```
+
+The last command runs without a provider token. It clones the committed
+revision, strips provider variables from the subprocess environment, runs
+three builds and checks both upgrade pairs over HTTPS and offline.
+Keep the final JSON line.
 
 For a tagged build, verify the full commit against the approved release
 record before executing the script. Pass both values from that record.
@@ -45,6 +55,26 @@ received 4,924,576 and 4,924,588 HTTP body bytes respectively, with 601 and
 599 ms from handoff to frame. Offline, it recorded 521 and 506 ms and no
 requests. This measures automated transfer between machines. External
 hosting and an independent contributor's setup time remain unmeasured.
+
+### Independent contributor report
+
+Start timing after the SDK, package cache and system tools are ready.
+Count time spent reading instructions, configuring and troubleshooting.
+Pause the hands-on timer while waiting for commands to finish. A maintainer
+can reproduce a failure after the trial. Record any assistance during the
+trial so the result can be interpreted correctly.
+
+| Record | What to keep |
+|---|---|
+| Starting point | Date, OS and architecture, Flutter and Dart versions, commit and approved tag if applicable |
+| Active time | First-time contributor, hands-on seconds, manual fixes and help received |
+| Automation | Last JSON line with setup, build and elapsed seconds, plus any failed step |
+| Result | Versions, editor recovery, HTTPS bytes and offline request counts for both upgrades |
+| Reproduction | Differences between artifacts and any change to a prerequisite or instruction |
+
+Keep the report free of keys, local paths and signed URLs. A failed trial
+is useful evidence. Report the step that blocked progress and time spent
+there even when there is no final JSON line.
 
 ## Build three AppImages
 

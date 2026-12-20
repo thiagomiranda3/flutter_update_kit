@@ -7,13 +7,14 @@ and the [roadmap](BACKLOG.md) for release criteria.
 
 ## Development branch verification
 
-On 20 December 2026, [desktop CI](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582474767)
-and [six platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582474840)
-passed at `94d48a3`. The [web job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582474840/job/156078456119)
+The [desktop tests](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970868)
+and [six platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970899)
+passed at `0254e7d` on 20 December 2026. The [web job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970899/job/156251408576)
 confirmed 160/160 Pana points, all six platform tags, WebAssembly and
-Swift Package Manager. The [publisher checklist](PUBLISHER_BACKLOG.md)
-identifies earlier and later runs for the independent installer checks.
-The development branch does not change the published package version.
+Swift Package Manager. Local checks through `0254e7d` passed with 483 package
+tests, five example tests, 24 Python tests and 15 Node feed cases. The
+publication dry run reported zero warnings. The development branch keeps
+the published version unchanged.
 
 ## Reproducible publisher checks
 
@@ -31,21 +32,28 @@ The development branch does not change the published package version.
   old key. The test ends at the verified pending installer.
 - [x] Run [compatibility checks](tool/verify_preview.py) with separate
   profiles for the dev.1, dev.2 and dev.3 previews.
+- [x] Check [private read URLs and ranges](doc/providers.md#check-private-gets-before-rollout)
+  over HTTPS using temporary grants on a disposable server. The CLI takes
+  the URL map on stdin. The client reused 2 MiB from an earlier installer.
+- [x] Verify desktop installs and launches with [temporary credentials](doc/exports.md#evidence-by-format).
+  Windows installed two signed MSIX releases. macOS Installer installed one
+  PKG and upgraded twice in `/Applications`. In a separate [Sparkle rehearsal](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
+  the editor reopened automatically through 1 → 2 → 3, including a missing
+  delta and ZIP recovery. Linux ran both updates on a [second VM](doc/rehearsal.md#reproduce-from-a-clean-checkout).
 
 ## Remaining publisher checks
 
-The [Windows installer run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129) passed at `e979255`.
-The [disk image probe](doc/portable.md#exercise-an-actual-volume-on-macos)
-passed locally with the `94d48a3` library. The five remaining publisher
-criteria need the following evidence, in order.
+The [publisher checklist](PUBLISHER_BACKLOG.md) records **42 of 45 criteria**
+complete. DX-05 and OSS-07 passed in the test environments. The three open
+criteria require independent reproduction. These counts measure the
+publisher workflow. The [release roadmap](BACKLOG.md) tracks production
+readiness separately.
 
 | Criterion | Evidence still required |
 |---|---|
-| DX-05 | Trusted MSIX installation and launch, macOS system installation and native Sparkle handoff |
-| DX-06 | Independent timing for the OSS-01 rehearsal, including hands-on setup |
-| OSS-01 | Run the Linux walkthrough on a separate contributor workstation and report setup and build durations |
-| OSS-07 | Confirm installation and relaunch through Sparkle itself with the editor intact |
-| OSS-09 | Have another contributor reproduce an approved release tag with disposable keys. No tags were available on the remote |
+| DX-06 | Complete the OSS-01 rehearsal and verify the 15-minute hands-on target independently |
+| OSS-01 | A new contributor runs the [Linux walkthrough](doc/rehearsal.md#reproduce-from-a-clean-checkout) and reports active setup and build durations separately |
+| OSS-09 | A contributor reproduces an approved release tag with disposable keys. Only commit-based CI evidence is available |
 
 ## Next end-to-end milestone
 
@@ -63,25 +71,30 @@ checks the saved request and restores two different selections.
 - [ ] Repeat on a network-isolated machine with physical removable media.
   Compare real request counts, body bytes, restart latency and editor state
   with the runner measurements.
-- [ ] Rehearse withdrawal and recovery on that host. Repeat the comparison
-  with auto_updater and Velopack on matching builds.
+- [ ] Rehearse withdrawal and recovery on that host. Extend the
+  [local macOS comparison](doc/comparison.md) with independent setup and
+  installation timing. The current results cover auto_updater startup
+  and Velopack packaging and reconstruction.
 
 ## Release gates
 
 - [ ] **Desktop trust and recovery.** Exercise Developer ID, notarization,
   Gatekeeper and Sparkle in the actual install location on a clean Mac.
-  Test Authenticode, trusted MSIX and interactive DEB/RPM prompts on clean
-  systems. Force power loss and disk exhaustion during installation and
-  restoration. Verify installed identity and health after handoff. Full
+  Test production Authenticode, App Installer and interactive DEB/RPM
+  prompts on clean systems. Force power loss and disk exhaustion during
+  installation and restoration. Verify installed identity and health after handoff. Full
   EXE installs do not inherit the AOT supervisor's rollback guarantees.
 - [ ] **Getman dev.** Integrate signed Windows and Linux feeds and the
   external launcher into the distributed app. Repeat the macOS production
-  upgrade. Existing [Getman trials](AOT.md#run-the-getman-desktop-pilot)
-  use isolated builds and profiles.
+  upgrade. The [Windows and Linux pilots](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637545697)
+  selected the new version after migration and recovered after exit 17.
+  The [macOS pilot](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
+  reopened the saved tab in build 204. All used isolated builds and profiles.
 - [ ] **Mobile.** Validate flexible and immediate Play updates and the
   StoreKit flow with eligible accounts on physical devices. Include
-  interruption, backgrounding, cancellation and relaunch. Device CI uses
-  a simulated Play service and an iPhone simulator. Keep mobile code delivery
+  interruption, backgrounding, cancellation and relaunch. [Device CI](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50638138724)
+  passed five tests with simulated Play on Android and two on the iPhone
+  simulator at `766f0e4`. Keep mobile code delivery
   with the stores and offline content limited to allowlisted data.
 - [ ] **Publication.** Verify domain ownership and publisher access before
   any package transfer. Confirm the next release version, review compatibility,
@@ -99,7 +112,7 @@ Each CI link records its own source revision.
 | Priority | Local evidence | Next external check |
 |---|---|---|
 | P0 · DX-01–04 | Both Flutter setup styles, persisted intervals, [project settings](doc/project.md), doctor, OS locks and shared cache cleanup | Windows confirmed one save and exit per upgrade, installed bytes and all three frames. Validate OS dialogs in distribution |
-| P0 · DX-05–06 | [Exports](doc/exports.md), Sparkle reconstruction, read-only live comparison, interrupted stage and retry | [Retained backup and loopback isolation passed](doc/rehearsal.md#measured-setup-and-builds). Time a new contributor and repeat on staging |
+| P0 · DX-05–06 | [Exports](doc/exports.md), native Sparkle relaunch, private GET verification, interrupted stage and retry | [Retained backup and loopback isolation passed](doc/rehearsal.md#measured-setup-and-builds). Time a new contributor and repeat on staging |
 | P1 · DX-07–09 | Simulated disconnection, verified repository baselines, [transfer study](doc/transfer-study.md) with Getman and Rust inputs | Physical removal and private providers. The [three complete archives](doc/transfer-study.md#three-complete-getman-archives) used ad hoc signing |
 | P1 · DX-10–13 | Windows template checks, [Getman lifecycle](doc/lifecycle.md), [portable recovery](doc/portable.md), [provider contracts](doc/providers.md) | Interactive runtime installation, physical removal and live conditional writes and range requests |
 | P2 · DX-14–16 | [Optional WinSparkle](doc/winsparkle.md), [runtime graph](doc/runtime-study.md), [Rust indexing](doc/rust-study.md) | WinSparkle checked native signatures and intercepted handoff. Test the interactive installer on a clean host. Dart indexing remains in use |

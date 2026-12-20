@@ -6,9 +6,10 @@ The Getman reference app lives on its dev branch.
 
 ## Start here — Next implementation queue
 
-**Next verification is [DX-05](PUBLISHER_BACKLOG.md#dx-05-generate-installers-from-flutter-builds).**
-The first-frame and editing tests passed during a stalled check. Inno and
-NSIS each reached the expected Windows frame with one approval per upgrade.
+**Next verification is [DX-06](PUBLISHER_BACKLOG.md#dx-06-publish-verified-artifacts-through-one-command).**
+The [desktop installer checks](doc/exports.md#evidence-by-format) passed with
+test credentials. Two Linux runners completed the [AppImage rehearsal](doc/rehearsal.md).
+Measure active setup time with a contributor new to the project.
 See [CI revisions and remaining distribution checks](PUBLISHER_STATUS.md).
 Continue with the remaining checks below. This queue takes priority over the earlier
 publisher backlog and further Shorebird comparisons. Each link opens the
@@ -97,6 +98,8 @@ an interrupted publication leaves the previous release available.
 - [x] Exercise public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted
   mirrors with simulated responses, including temporary GETs and resumption.
 - [ ] Validate temporary GETs and ranges against live private S3 and R2 buckets.
+  [Private verification](doc/providers.md) at `93d650e` passed with temporary
+  GET grants on loopback HTTPS. No live bucket was used.
 - [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
 - [x] Restore the old AppImage and its mode after a launch failure.
@@ -112,6 +115,8 @@ an interrupted publication leaves the previous release available.
   and stop an unsigned MSIX before installer handoff in the
   [Windows SDK probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50533301961/job/155924467485).
 - [ ] Exercise a trusted MSIX with App Installer and confirm the installed version.
+  [Signed MSIX](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636000312/job/156245269810)
+  passed through Add-AppxPackage at `514d86a`. The interactive UI remains open.
 - [x] Verify DEB and RPM installation and subsequent launch with real package managers.
   [Ubuntu package test](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50534081350/job/155926904621)
   installed a minimal 1.0.0 fixture, launched it, delivered 2.0.0 via the
@@ -145,7 +150,12 @@ an interrupted publication leaves the previous release available.
   2 MiB prefix, fetches the tail once, vetoes exit and restores the
   verified installer in a new session. It uses simulated GitHub responses.
 - [ ] Integrate the Windows and Linux signed feeds and ship an external launcher.
+  The [Getman pilot at `93d650e`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637545697)
+  passed both upgrades and forced rollback with a compiled launcher and a
+  signed loopback feed. The distributed builds still need integration.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
+  The [local Sparkle pilot](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
+  restored Getman 204 after updating from 203 with ad hoc signing.
 
 ## Desktop AOT code push — stock SDK experiment
 
@@ -187,6 +197,8 @@ an interrupted publication leaves the previous release available.
 - [x] Isolate publisher/compiler dependencies for runtime-only installs.
 - [x] Keep mobile content restricted to allowlisted resources.
 - [ ] Test store-managed updates with eligible accounts on physical devices.
+  [Emulator and simulator checks at `766f0e4`](doc/mobile-edits.md#session-restart-and-fresh-approval)
+  passed, including a renewed Play approval and an iOS prompt veto.
 - [x] Revisit desktop code push and patch layout efficiency after the platform work.
 
 ## 1.0 — Stable release

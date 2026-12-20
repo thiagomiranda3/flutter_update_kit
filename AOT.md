@@ -204,7 +204,7 @@ keys and simulated HTTP, without exercising production OS signing.
 ### Run the Getman desktop pilot
 
 Run **Getman desktop recovery** in GitHub Actions to build the pinned
-[Getman dev revision](https://github.com/thiagomiranda3/Getman/commit/dacd399ea10b38f95d65a242a30219a690e7b43f)
+[Getman dev revision](https://github.com/thiagomiranda3/Getman/commit/80ee5e82bace95ab30497516ace9704b29e4ce4a)
 on Windows and Linux. It also runs when the workflow or its Getman
 entry point changes on main. The two jobs use disposable checkout
 directories, keys and application profiles. No artifact is published.
@@ -250,8 +250,27 @@ frames, with and without a previous file. Only the ordinary packages are
 installed. The uncompressed installer is also the fallback a client may
 have to download, and remains the required size for local staging.
 
-The pilot uses a simulated feed and an instrumented entry point. It
-neither updates an installed Getman nor changes its distribution feed.
+From kit `687aa65` the pilot serves its signed test feed and patch over
+loopback HTTPS with a private CA scoped to the client. It uses an
+instrumented entry point, a copy of Getman and temporary profiles.
+The distributed app and its production feed stay unchanged.
+
+On Linux the workflow uses the compiled `bin/launch.dart` executable.
+For a manual Windows run at `93d650e` it signs the runner, destroys
+the temporary private key, temporarily trusts the public test certificate
+on the disposable VM and verifies the Authenticode signer. It pins this
+certificate for the external launcher and removes the trust entry after
+the test. Windows push runs without a test certificate verify the refusal
+and then exercise recovery through the in-process supervisor.
+
+The 20 December 2026 manual run used Getman `80ee5e82` and kit `93d650e`.
+The [Windows job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637545697/job/156250118639)
+applied a 932,374-byte patch. The [Linux job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637545697/job/156250118389)
+applied 753,377 bytes. The external launcher selected the candidate after
+migration, then the original after exit 17 on each OS. The probe read
+the original and retained requests and drafts from both profiles. These
+are instrumented builds. Distribution credentials and the production feed
+still need an independent trial.
 
 With Getman dev `dacd399e` and kit `0b0d4e2`, the
 [Linux pilot](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50556591974/job/155997282920)

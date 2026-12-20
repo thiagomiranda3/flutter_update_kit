@@ -23,7 +23,7 @@ fvm flutter test --no-pub test/store_edits_test.dart
 fvm flutter test --no-pub --platform chrome test/browser_test.dart
 ```
 
-Both [store edit tests](../test/store_edits_test.dart) and all eight
+The original two [store edit tests](../test/store_edits_test.dart) and all eight
 [Chrome tests](../test/browser_test.dart) passed. The example also produced
 both `main.dart.wasm` and its JavaScript fallback in a generated web host
 using `flutter build web --no-pub --wasm --no-web-resources-cdn
@@ -47,14 +47,21 @@ passed two tests covering the installed host channel, the product prompt
 veto and data recovery. Both used the revised draft checks. Actual store
 upgrades and relaunch still require eligible accounts on physical devices.
 
-
 ## Session restart and fresh approval
 
 The [device run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50635913946)
-at `b20dd3f` passed on Android and iOS. An additional local widget test
-closes the original Play session while paused and creates a new session
+at `b20dd3f` passed on Android and iOS. An additional local widget
+test at `93d650e` closes the original Play session while paused and creates a new session
 on resume. It checks a 42% transfer, refuses the previous approval, resumes
 the immediate flow with a fresh request ID and keeps an accented draft and
 backwards selection. This uses a simulated store channel and a live editor.
 A physical device still needs to demonstrate persistence across process
 death and the actual store installation.
+
+At `766f0e4` the [Android emulator](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50638138724/job/156251959186)
+passed all five tests. The flexible update test closed the Dart session
+after the Kotlin adapter reported a ready download. It kept the editor and
+FakeAppUpdateManager alive. The new session rejected the earlier offer,
+verified installation had not started and completed only after fresh
+approval. The editor value and selection survived. The [iPhone simulator](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50638138724/job/156251958797)
+passed both the prompt veto and signed data recovery tests.
