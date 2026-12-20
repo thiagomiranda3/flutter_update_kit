@@ -1,10 +1,13 @@
 $ErrorActionPreference = 'Stop'
+# runas inherits the pwsh parent environment. Load only modules shipped
+# with this Windows PowerShell host and its .NET Framework runtime.
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $work = $PSScriptRoot
 if ([IO.Path]::GetFileName($work) -notmatch '^inno\.[a-zA-Z0-9]{8}$' -or
     !(Test-Path "$work/launcher/bundle/bin/portable.json")) { throw 'Missing disposable fixture' }
 function Invoke-Launcher {
-    & "$app/bin/portable.exe" @args
-    if ($LASTEXITCODE) { throw "Launcher failed ($LASTEXITCODE)" }
+    $output = & "$app/bin/portable.exe" @args 2>&1
+    if ($LASTEXITCODE) { throw "Launcher failed ($LASTEXITCODE): $output" }
 }
 try {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -17,17 +20,19 @@ try {
     if (!(Test-Path "$app/bin/portable.exe")) { throw 'Missing portable launcher copy' }
     New-Item -ItemType Directory "$app/bin/data/original" | Out-Null
     Set-Content "$app/bin/data/original/draft" 'saved' -Encoding ascii -NoNewline
-    Expand-Archive "$work/export1/app.zip" "$app/bin/versions/1.0.0"
+    # Extract only ZIPs built by this workflow to fresh directories.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory("$work/export1/app.zip", "$app/bin/versions/1.0.0")
     Invoke-Launcher
     foreach ($v in 2..3) {
-        Expand-Archive "$work/export$v/app.zip" "$work/tree$v"
+        [IO.Compression.ZipFile]::ExtractToDirectory("$work/export$v/app.zip", "$work/tree$v")
         Invoke-Launcher '--stage' "$work/tree$v" "$v.0.0" (Get-Content "$work/$v.sig")
         Invoke-Launcher
         if ($v -eq 2) {
             # The launcher has exited. Retry briefly while Windows releases handles.
             for ($attempt = 0; $attempt -lt 10; $attempt++) {
                 try {
-                    Move-Item -LiteralPath $app -Destination "$work/moved app" -ErrorAction Stop
+                    [IO.Directory]::Move($app, "$work/moved app")
                     break
                 } catch [System.UnauthorizedAccessException], [System.IO.IOException] {
                     if ($attempt -eq 9) { throw }
