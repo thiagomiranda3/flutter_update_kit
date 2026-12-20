@@ -10,10 +10,12 @@ import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
-import 'package:flutter_update_kit/src/windows_build.dart';
+import 'package:flutter_update_kit/src/github_releases.dart'
+    show releaseFilename;
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
+import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
@@ -624,6 +626,17 @@ Future<void> _stageOutput(
   }
 }
 
+// Rename only files generated inside the private staging directory.
+// Publish distinct basenames for every build on a static feed.
+String _assetName(Map<String, dynamic> config, String name) {
+  if (config['versionedAssets'] != true) return name;
+  final value = 'v${config['version']}-${config['sequence'] ?? 0}-$name';
+  if (!releaseFilename.hasMatch(value)) {
+    throw const FormatException('Invalid or oversized versioned filename');
+  }
+  return value;
+}
+
 Future<void> _writeRelease(
   Map<String, dynamic> config,
   Directory? output, {
@@ -665,6 +678,21 @@ Future<void> _writeRelease(
   if (generateInstaller != null) {
     config['installer'] = (await generateInstaller()).path;
     config['differential'] = true;
+  }
+  if (config['versionedAssets'] == true) {
+    if (output == null) {
+      throw ArgumentError('Versioned files need a staged release');
+    }
+    for (final field in ['installer', 'module']) {
+      if (config[field] case final String path) {
+        if (!p.equals(p.dirname(path), output.path)) {
+          throw const FormatException('Expected a staged asset');
+        }
+        final name = _assetName(config, p.basename(path));
+        config[field] = (await File(path).rename(p.join(output.path, name)))
+            .path;
+      }
+    }
   }
   var installer = await asset('installer');
   final module = await asset('module');
@@ -751,8 +779,9 @@ Future<void> _writeRelease(
         }),
       );
       if (bytes != null) {
-        final file = await File(p.join(output!.path, 'code.aot'))
-            .create(exclusive: true);
+        final file = await File(
+          p.join(output!.path, _assetName(config, 'code.aot')),
+        ).create(exclusive: true);
         await file.writeAsBytes(bytes, flush: true);
         config['aot'] = file.path;
       }

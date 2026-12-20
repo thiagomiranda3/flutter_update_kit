@@ -101,6 +101,13 @@ build:
     run("build", project, data=feed + runner)
     run("verify", destination / "update.json", public)
     check((destination / "code.aot").is_file(), "Missing AOT from project build")
+    versioned = root / "immutable-release"
+    project.write_text(project.read_text().replace("out: project-release",
+                       "out: immutable-release\n  versionedAssets: true"))
+    run("build", project, data=feed + runner)
+    names = json.loads(run("verify", versioned / "update.json", public).stdout)["files"]
+    check(set(names) == {"update.json", "v1.1.0-7-code.aot", "v1.1.0-7-demo.AppImage"},
+          "Incorrect versioned installer or code filename")
     project.write_text(project.read_text() + "token: PRIVATE-PROJECT-INPUT\n")
     invalid = run("doctor", project, "--json", success=False)
     check(invalid.returncode == 1 and not json.loads(invalid.stdout)["ok"]

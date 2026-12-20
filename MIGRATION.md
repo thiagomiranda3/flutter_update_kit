@@ -301,6 +301,16 @@ the next line. Keep both outside the source trees and output. Neither
 command uploads the result. Native installer authoring, packaging shortcuts,
 store publication and macOS signing use their existing platform tools.
 
+### Keep signed assets immutable on static hosting
+
+Set `build.versionedAssets: true` for `build` or a generated Windows or
+Linux `release`. The publisher prefixes staged filenames with the version
+and sequence, for example `v2.0.0-20-demo.AppImage`, before hashing and
+signing. Increase the sequence for each new release. Update
+`autoMapFrom` to point to the previous versioned installer. The feed
+retains the name `update.json`. Omit this option to keep existing names.
+The signing-only command does not rename input files.
+
 ### Package a macOS Sparkle release
 
 From a macOS publisher checkout, prepare two Developer ID signed and

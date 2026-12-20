@@ -161,7 +161,7 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
           invalid();
         }
         out[key] = value;
-      case 'fastCdc' || 'mandatory' || 'restoreAssets':
+      case 'fastCdc' || 'mandatory' || 'restoreAssets' || 'versionedAssets':
         if (value is! bool) invalid();
         out[key] = value;
       case 'assets' || 'serviceFunctions' || 'revoked':
