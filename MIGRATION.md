@@ -649,8 +649,8 @@ The tool copies the supplied bundle without discovering additional system librar
 ## Verify upgrades and rollback against the published preview
 
 Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if
-all three previews and their dependencies are already cached. For each hosted
-version (`0.3.0-dev.1`, `0.3.0-dev.2` and `0.3.0-dev.3`), the probe alternates eight fresh
+all four previews and their dependencies are already cached. For each hosted
+version (`0.3.0-dev.1` through `0.3.0-dev.4`), the probe alternates eight fresh
 processes between that version and this checkout. Each run shares its own
 disposable store and temporary signing identity. The probe checks
 a confirmed module, an unconfirmed trial, offline recovery, a newer signed

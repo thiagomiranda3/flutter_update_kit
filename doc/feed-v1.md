@@ -154,7 +154,8 @@ and an altered outer envelope across restarts. The Python harness resolves
 the actual cached pub.dev releases one at a time and runs the identical
 corpus and an eight-step update/recovery drill. Omit `--offline` when
 provisioning the cache. The `accept` column in the fixture applies to the
-checkout and the independent reader, while `legacy` applies to each preview.
+checkout, `dev.4` and the independent reader. The `legacy` column applies to
+`dev.1` through `dev.3`.
 Acceptance means a structurally valid signed policy, including withdrawal.
 
 To intentionally replace the disposable test data, run

@@ -121,6 +121,16 @@ the draft after the volume was detached again. The test covers filesystem
 disappearance. Physical device failure or loss of power while the controller
 is writing requires a separate hardware test.
 
+A follow-up rehearsal also forced actual ENOSPC on the 32 MiB HFS+
+image. A stale capacity estimate let staging begin. The failed write left
+no partial tree and v1 opened the original draft. A second installation
+held a 12 MiB document and 12 MiB of filler. An independent copy failed
+with OS error 28. With the same stale estimate, the launcher discarded
+the incomplete migration, ran v1 and kept v2 eligible. Removing the
+filler and reopening activated v2. Both document copies matched every
+byte. This is a filesystem test on a disk image. It cannot simulate a
+controller losing power mid-write.
+
 ## Standard user on Windows
 
 On 20 December 2026 [the hosted Windows job at `e979255`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474)
