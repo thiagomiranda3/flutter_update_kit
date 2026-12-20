@@ -85,8 +85,16 @@ to omit the compiler and evaluators. The full package includes the publisher CLI
 
 On main, use [one desktop project](MIGRATION.md#use-one-desktop-project)
 to generate public settings, check a Flutter bundle and build releases
-from `update_kit.yaml` on Windows and Linux. For a compiled Flutter Linux
-bundle, see [package a Linux AppImage](MIGRATION.md#package-a-linux-appimage).
+from `update_kit.yaml` on Windows and Linux.
+
+| Publisher task on main | Guide |
+|---|---|
+| Package a Windows x64 EXE | [Inno Setup or NSIS](MIGRATION.md#package-a-windows-x64-installer) |
+| Package a Linux bundle | [AppImage](MIGRATION.md#package-a-linux-appimage) |
+| Prepare two notarized Mac builds | [Signed Sparkle appcast and delta](MIGRATION.md#package-a-macos-sparkle-release) |
+| Reuse a previous installer in CI | [Verified installer cache](MIGRATION.md#fetch-an-earlier-installer-on-a-clean-build-machine) |
+| Export files or stage a release | [Local export, static promotion and GitHub drafts](MIGRATION.md#export-and-promote-a-verified-desktop-feed) |
+| Update disconnected installations | [Offline release directories](MIGRATION.md#install-from-a-local-directory-or-removable-drive) |
 
 Choose delivery based on what changed and which capabilities the host already includes.
 
