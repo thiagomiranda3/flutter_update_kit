@@ -27,7 +27,12 @@ try {
         if ($LASTEXITCODE) { throw 'MSIX signing failed' }
         & $sdk.FullName verify /pa $package
         if ($LASTEXITCODE) { throw 'MSIX verification failed' }
-        Add-AppxPackage -Path $package
+        if ($v -eq 2 -and $env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            . "$PSScriptRoot/msix_dialog.ps1"
+            Invoke-FixtureUpgrade -Package $package -Thumbprint $id
+        } else {
+            Add-AppxPackage -Path $package
+        }
         $app = Get-AppxPackage -Name 'example.desktop'
         if ($app.Version -ne "$v.0.0.0" -or $app.Publisher -ne $cert.Subject -or
             $app.Status -ne 'Ok') { throw 'Unexpected installed package' }
