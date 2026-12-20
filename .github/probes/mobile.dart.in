@@ -225,7 +225,7 @@ void main() {
         return http.Response(wire, 200);
       });
       addTearDown(client.close);
-      UpdateKit open({bool overlays = true}) => UpdateKit(
+      UpdateKit open({bool overlays = true, Directory? drive}) => UpdateKit(
         app: 'mobile',
         target: Platform.operatingSystem,
         channel: 'stable',
@@ -233,9 +233,10 @@ void main() {
         abi: 'labels-v1',
         storage: root,
         publicKey: public,
-        feed: Uri.https('updates.invalid', '/feed.json'),
+        feed: drive == null ? Uri.https('updates.invalid', '/feed.json') : null,
+        offlineDirectory: drive,
         overlays: overlays,
-        client: client,
+        client: drive == null ? client : null,
       );
       expect(() => open(overlays: false), throwsUnsupportedError);
       TextEditingController? original;
@@ -344,6 +345,48 @@ void main() {
       final offline = open();
       addTearDown(offline.close);
       await render(offline, 5, trial: false);
+
+      final last = (await offline.policyObservation())!;
+      expect(last.release.sequence, 5);
+      expect(last.offline, isFalse);
+      await offline.close();
+
+      // Simulate a signed data-only export prepared by the publisher.
+      final drive = await Directory.systemTemp.createTemp('kit-export-');
+      addTearDown(() async {
+        if (await drive.exists()) await drive.delete(recursive: true);
+      });
+      revision = 6;
+      online = true;
+      for (final file in ['feed.json', 'labels.overlay']) {
+        final response = await client.get(
+          Uri.https('updates.invalid', '/$file'),
+        );
+        final name = file == 'feed.json' ? 'update.json' : file;
+        await File('${drive.path}/$name')
+            .writeAsBytes(response.bodyBytes, flush: true);
+      }
+      online = false;
+      final local = open(drive: drive);
+      addTearDown(local.close);
+      final update = (await local.check())!;
+      expect(update.kind, UpdateKind.module);
+      await local.download(update);
+      await drive.delete(recursive: true);
+      await render(local, 6, trial: true);
+      await local.confirm();
+      final observation = (await local.policyObservation())!;
+      expect(observation.release.sequence, 6);
+      expect(observation.offline, isTrue);
+      expect(observation.firstSeenAt, isNotNull);
+      await local.close();
+      final restored = open();
+      addTearDown(restored.close);
+      await render(restored, 6, trial: false);
+      expect(
+        (await restored.policyObservation())?.firstSeenAt,
+        observation.firstSeenAt,
+      );
     },
   );
 }

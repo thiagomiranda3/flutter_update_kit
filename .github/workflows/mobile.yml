@@ -20,6 +20,9 @@ on:
       - lib/src/setup_binding.dart
       - lib/src/store_driver.dart
       - lib/overlay.dart
+      - lib/src/offline_source.dart
+      - lib/src/recovery.dart
+      - lib/src/updates.dart
 permissions:
   contents: read
 jobs:
