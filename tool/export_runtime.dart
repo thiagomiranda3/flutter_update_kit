@@ -15,6 +15,7 @@ Future<void> main(List<String> args) async {
   const excluded = {
     'lib/pack.dart',
     'lib/src/project_config.dart',
+    'lib/src/project_doctor.dart',
     'lib/src/project_bundle.dart',
     'lib/aot_patch.dart',
     'lib/aot_plan.dart',

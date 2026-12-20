@@ -59,6 +59,17 @@ def verify(root):
     configure()
     project = root / "update_kit.yaml"
     (root / "pubspec.yaml").write_text("name: demo\nversion: 1.1.0+12\n")
+    (root / "linux").mkdir()
+    target = "linux-x64"
+    init_args = [root, "demo", target, "https://example.invalid/update.json", public]
+    run("init", *init_args)
+    initial = project.read_bytes()
+    run("init", *init_args, success=False)
+    check(project.read_bytes() == initial, "Repeated init changed the configuration")
+    report = run("doctor", project, "--json")
+    check(json.loads(report.stdout)["ok"], "Valid staging configuration rejected")
+    usage = run("doctor", project, "--unexpected", success=False)
+    check(usage.returncode == 64, "Expected a usage error")
     project.write_text(f"""schema: 1
 app: demo
 target: linux-x64
@@ -91,6 +102,10 @@ build:
     run("verify", destination / "update.json", public)
     check((destination / "code.aot").is_file(), "Missing AOT from project build")
     project.write_text(project.read_text() + "token: PRIVATE-PROJECT-INPUT\n")
+    invalid = run("doctor", project, "--json", success=False)
+    check(invalid.returncode == 1 and not json.loads(invalid.stdout)["ok"]
+          and b"PRIVATE-PROJECT-INPUT" not in invalid.stdout + invalid.stderr,
+          "Invalid doctor diagnostics")
     for command in ["plan", "runtime-config", "build"]:
         result = run(command, project, success=False)
         check(b"PRIVATE-PROJECT-INPUT" not in result.stdout + result.stderr,

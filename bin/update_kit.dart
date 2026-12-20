@@ -10,6 +10,7 @@ import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
+import 'package:flutter_update_kit/src/project_doctor.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:path/path.dart' as p;
 
@@ -62,6 +63,24 @@ Release _fit(Release release) {
 }
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'doctor') {
+    final flags = args.skip(2).toSet();
+    if (args.length < 2 ||
+        args[1].startsWith('-') ||
+        flags.length != args.length - 2 ||
+        flags.difference({'--json', '--probe'}).isNotEmpty) {
+      stderr.writeln('update_kit doctor update_kit.yaml [--json] [--probe]');
+      exitCode = 64;
+      return;
+    }
+    final report = await diagnoseProject(
+      File(args[1]),
+      probe: flags.contains('--probe'),
+    );
+    stdout.writeln(flags.contains('--json') ? jsonEncode(report) : report.text);
+    if (report.failed) exitCode = 1;
+    return;
+  }
   if (args.isNotEmpty && args.first == 'init') {
     if (args.length != 6) {
       stderr.writeln(
