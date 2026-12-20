@@ -1,5 +1,6 @@
 // Offline checks for a trusted build pipeline. The machine headers establish
 // the build target, not authenticity. See the PE and ELF references in MIGRATION.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -107,5 +108,81 @@ Future<void> checkDesktopBundle(
     throw const FormatException(
       'Bundled release settings differ from the project',
     );
+  }
+}
+
+/// Copy a checked release tree to an empty, private package workspace.
+Future<void> stageDesktopBundle(
+  DesktopConfig config,
+  Directory bundle,
+  String runner,
+  Directory bin,
+) async {
+  final source = await bundle.resolveSymbolicLinks();
+  final work = await bin.resolveSymbolicLinks();
+  if (p.equals(source, work) || p.isWithin(source, work)) {
+    throw const FormatException('Choose an output outside the Flutter bundle');
+  }
+  await checkDesktopBundle(config, bundle, runner);
+  await for (final node in Directory(
+    source,
+  ).list(recursive: true, followLinks: false)) {
+    final relative = p.relative(node.path, from: source);
+    final target = p.join(bin.path, relative);
+    final name = p.basename(relative).toLowerCase();
+    if (name == '.env' ||
+        name.endsWith('.key') ||
+        name.endsWith('.p12') ||
+        name.endsWith('.pfx') ||
+        name == 'update_kit.yaml') {
+      throw const FormatException(
+        'Remove private project inputs from the bundle',
+      );
+    }
+    if (node is Directory) {
+      await Directory(target).create(recursive: true);
+    } else if (node is File &&
+        (await node.stat()).type == FileSystemEntityType.file) {
+      await node.copy(target);
+    } else {
+      throw const FormatException(
+        'Use a self-contained bundle without links or special files',
+      );
+    }
+  }
+  await checkDesktopBundle(config, bin, runner);
+}
+
+/// A trusted local packager gets explicit inputs, no signing material on
+/// stdin and a bounded execution window. Do not relay tool output to CI.
+Future<void> runPackager(
+  String executable,
+  List<String> args,
+  Directory work,
+  Map<String, String> environment,
+) async {
+  final process = await Process.start(
+    executable,
+    args,
+    workingDirectory: work.path,
+    includeParentEnvironment: false,
+    environment: environment,
+  );
+  final drained = Future.wait([
+    process.stdout.drain<void>(),
+    process.stderr.drain<void>(),
+  ]);
+  drained.ignore();
+  try {
+    await process.stdin.close();
+    final code = await process.exitCode.timeout(const Duration(minutes: 10));
+    await drained.timeout(const Duration(seconds: 10));
+    if (code != 0) {
+      throw StateError('Desktop packager failed with exit code $code');
+    }
+  } on TimeoutException {
+    process.kill(ProcessSignal.sigkill);
+    await process.exitCode.timeout(const Duration(seconds: 10));
+    rethrow;
   }
 }

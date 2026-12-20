@@ -1,6 +1,5 @@
 // Publisher-only Linux packaging. The host supplies trusted local tools.
 // No code is downloaded or executed from the Flutter release bundle.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -30,11 +29,6 @@ Future<Directory> prepareAppDir({
       'Expected a Linux desktop project and a simple runner basename',
     );
   }
-  final source = await bundle.resolveSymbolicLinks();
-  final work = await parent.resolveSymbolicLinks();
-  if (p.equals(source, work) || p.isWithin(source, work)) {
-    throw const FormatException('Choose an output outside the Flutter bundle');
-  }
   await _regular(icon);
   final png = await icon
       .openRead(0, 24)
@@ -47,37 +41,10 @@ Future<Directory> prepareAppDir({
       await icon.length() > 8 * 1024 * 1024) {
     throw const FormatException('Supply a square PNG icon up to 8 MiB');
   }
-  await checkDesktopBundle(config, bundle, runner);
   final app = await parent.createTemp('flutter.AppDir-');
   final bin = await Directory(p.join(app.path, 'usr', 'bin'))
       .create(recursive: true);
-  await for (final node in Directory(
-    source,
-  ).list(recursive: true, followLinks: false)) {
-    final relative = p.relative(node.path, from: source);
-    final target = p.join(bin.path, relative);
-    final name = p.basename(relative).toLowerCase();
-    if (name == '.env' ||
-        name.endsWith('.key') ||
-        name.endsWith('.p12') ||
-        name.endsWith('.pfx') ||
-        name == 'update_kit.yaml') {
-      throw const FormatException(
-        'Remove private project inputs from the bundle',
-      );
-    }
-    if (node is Directory) {
-      await Directory(target).create(recursive: true);
-    } else if (node is File &&
-        (await node.stat()).type == FileSystemEntityType.file) {
-      await node.copy(target);
-    } else {
-      throw const FormatException(
-        'Use a self-contained bundle without links or special files',
-      );
-    }
-  }
-  await checkDesktopBundle(config, bin, runner);
+  await stageDesktopBundle(config, bundle, runner, bin);
   await _regular(File(p.join(bin.path, 'lib', 'libapp.so')));
   if ((await File(p.join(bin.path, runner)).stat()).mode & 0x49 == 0) {
     throw const FormatException('The Flutter runner must be executable');
@@ -126,12 +93,11 @@ Future<File> buildAppImage({
       parent: work,
     );
     final image = File(p.join(output.path, '$runner.AppImage')).absolute;
-    final process = await Process.start(
+    await runPackager(
       tool.path,
       ['--runtime-file', runtime.path, app.absolute.path, image.path],
-      workingDirectory: work.path,
-      includeParentEnvironment: false,
-      environment: {
+      work,
+      {
         'PATH': '/usr/bin:/bin',
         'HOME': work.absolute.path,
         'APPIMAGE_EXTRACT_AND_RUN': '1',
@@ -139,20 +105,6 @@ Future<File> buildAppImage({
         'VERSION': config.version,
       },
     );
-    await process.stdin.close();
-    final drained = Future.wait([
-      process.stdout.drain<void>(),
-      process.stderr.drain<void>(),
-    ]);
-    final code = await process.exitCode.timeout(
-      const Duration(minutes: 10),
-      onTimeout: () {
-        process.kill(ProcessSignal.sigkill);
-        throw TimeoutException('appimagetool timed out');
-      },
-    );
-    await drained.timeout(const Duration(seconds: 10));
-    if (code != 0) throw StateError('appimagetool failed with exit code $code');
     await _regular(image);
     final magic = await image
         .openRead(8, 11)
