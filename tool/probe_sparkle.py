@@ -42,6 +42,24 @@ def probe(build, global_fvm):
         verify = [sys.executable, '-B', Path(__file__).with_name('verify_sparkle.py'),
                   sdk, key, archives, '--require-signed-feed']
         subprocess.run(verify, check=True)
+        publisher = [*fvm, 'dart', 'run', 'bin/update_kit.dart']
+        check = [*publisher, 'verify-sparkle', sdk, archives]
+        with key.open('rb') as seed:
+            subprocess.run(check, stdin=seed, check=True)
+        wrong = subprocess.run(check, input=b'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=',
+                               capture_output=True)
+        if not wrong.returncode or b'BwcHBwcH' in wrong.stderr + wrong.stdout:
+            raise RuntimeError('Unexpected handling of a different signer')
+        print('Rejected different signer without logging seed')
+        dest = root / 'production'
+        with key.open('rb') as seed:
+            attempt = subprocess.run(
+                [*publisher, 'release', 'macos', sdk, root / '1' / source.name,
+                 root / '2' / source.name, dest, 'https://example.invalid/'],
+                stdin=seed, capture_output=True)
+        if not attempt.returncode or dest.exists() or list(root.glob('.sparkle-*')):
+            raise RuntimeError('Production release must reject ad hoc builds')
+        print('Production release rejected ad hoc builds')
         delta, = archives.glob('*.delta')
         for path in [archives / 'appcast.xml', delta, archives / 'example-2.zip']:
             with path.open('r+b') as file:

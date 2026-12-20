@@ -1,6 +1,7 @@
 // Offline signing tool. The private seed is read from stdin, never argv.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/aot_patch.dart';
@@ -64,7 +65,99 @@ Release _fit(Release release) {
   return selected;
 }
 
+// Resolve the bundled publisher tools through the package installation.
+// The caller's working directory must never select the Python scripts.
+Future<void> _sparkle(List<String> args, {required bool verify}) async {
+  if (args.length != (verify ? 3 : 7)) {
+    stderr.writeln(
+      verify ? 'update_kit verify-sparkle SDK ARCHIVES < seed' : 'update_kit release macos SDK BEFORE.app AFTER.app OUT HTTPS_PREFIX < seed',
+    );
+    exitCode = 64;
+    return;
+  }
+  if (!Platform.isMacOS) {
+    throw UnsupportedError('Sparkle packaging requires macOS');
+  }
+  final lib = await Isolate.resolvePackageUri(
+    Uri.parse('package:flutter_update_kit/flutter_update_kit.dart'),
+  );
+  if (lib == null || lib.scheme != 'file') {
+    throw StateError('Use dart run with the installed publisher package');
+  }
+  final script = File.fromUri(
+    lib.resolve(verify ? '../tool/verify_sparkle.py' : '../tool/pack_macos.py'),
+  );
+  if (!await script.exists()) {
+    throw StateError('Missing bundled Sparkle publisher');
+  }
+  final sdk = Directory(args[verify ? 1 : 2]).absolute;
+  for (final name in [
+    'sign_update',
+    'BinaryDelta',
+    if (!verify) 'generate_appcast',
+  ]) {
+    final program = File(p.join(sdk.path, name));
+    if (!await program.exists() || (await program.stat()).mode & 0x49 == 0) {
+      throw FormatException('Missing Sparkle SDK executable $name');
+    }
+  }
+  final key = await _singleSigner();
+  final public = base64Encode((await key.extractPublicKey()).bytes);
+  final work = await Directory.systemTemp.createTemp('kit-sparkle-');
+  try {
+    final private = File(p.join(work.path, 'signer.key'));
+    await private.create(exclusive: true);
+    final mode = await Process.run('/bin/chmod', ['600', private.path]);
+    if (mode.exitCode != 0 || (await private.stat()).mode & 0x3f != 0) {
+      throw StateError('Cannot prepare a private Sparkle signing file');
+    }
+    await private.writeAsString(
+      base64Encode(await key.extractPrivateKeyBytes()),
+      flush: true,
+    );
+    await runPackager(
+      '/usr/bin/python3',
+      [
+        '-B',
+        '-E',
+        '-s',
+        script.path,
+        sdk.path,
+        private.path,
+        if (verify) ...[
+          Directory(args[2]).absolute.path,
+          '--require-signed-feed',
+        ] else ...[
+          for (final path in args.sublist(3, 6)) Directory(path).absolute.path,
+          args[6],
+        ],
+        '--expected-public-key',
+        public,
+      ],
+      work,
+      {
+        'HOME': work.path,
+        'TMPDIR': '${work.path}/',
+        'PATH': '/usr/bin:/bin:/usr/sbin:/sbin',
+      },
+    );
+    stdout.writeln(
+      verify
+          ? 'Verified signed Sparkle appcast and rebuilt app'
+          : 'Prepared signed Sparkle appcast with verified delta',
+    );
+  } finally {
+    await work.delete(recursive: true);
+  }
+}
+
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'verify-sparkle') {
+    return _sparkle(args, verify: true);
+  }
+  if (args.length >= 2 && args.first == 'release' && args[1] == 'macos') {
+    return _sparkle(args, verify: false);
+  }
   if (args.isNotEmpty && args.first == 'release') {
     if (args.length != 8 && args.length != 6) {
       stderr.writeln(

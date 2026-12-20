@@ -301,6 +301,38 @@ the next line. Keep both outside the source trees and output. Neither
 command uploads the result. Native installer authoring, packaging shortcuts,
 store publication and macOS signing use their existing platform tools.
 
+### Package a macOS Sparkle release
+
+From a macOS publisher checkout, prepare two Developer ID signed and
+notarized .app bundles with the same identifier and Sparkle public key.
+Increase `CFBundleVersion`. Configure a signed feed named `appcast.xml`
+before building both apps. Use a trusted
+[Sparkle SDK](https://sparkle-project.org/documentation/) bin directory,
+Apple command line tools and system Python 3.9 or later. The release
+directory must be new with an existing parent. Supply one base64
+32-byte Ed25519 seed via redirected stdin.
+
+```sh
+fvm dart run flutter_update_kit:update_kit release macos /opt/Sparkle/bin \
+  before/Demo.app after/Demo.app releases/new https://example.org/downloads/ < sparkle-seed
+fvm dart run flutter_update_kit:update_kit verify-sparkle /opt/Sparkle/bin \
+  releases/new < sparkle-seed
+```
+
+The publisher checks Apple signatures and Gatekeeper acceptance before
+archiving, then uses Sparkle to generate a signed feed and delta. It
+requires a usable delta for this pair. Both commands verify the signed
+feed, archives and delta, match the app's public key to the supplied
+seed, reconstruct the updated app and compare it with the full archive.
+The standalone verification command does not perform Gatekeeper assessment.
+No files are uploaded. Sign and notarize with Apple before packaging.
+
+The SDK receives the key through a temporary file with owner-only access.
+The CLI removes its private workspace on return or handled failure.
+Use an isolated build machine with ephemeral storage to cover abrupt
+termination. Run through Dart with a package configuration so it can
+locate the included Python scripts.
+
 ### Package a Windows x64 installer
 
 On main, start with a Windows project as above. Bundle the generated

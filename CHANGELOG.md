@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Prepare a signed macOS appcast with `release macos`. Check an existing
+  Sparkle delta and both Flutter bundles with `verify-sparkle`.
+
 * Generate per-user Inno Setup and NSIS releases for Windows x64. Select the
   installer profile locally when binding a bundled desktop configuration.
 
