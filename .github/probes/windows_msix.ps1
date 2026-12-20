@@ -4,6 +4,8 @@ if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'tru
     $env:RUNNER_OS -ne 'Windows' -or $env:KIT_FORMAT -ne 'inno') {
     throw 'Requires a disposable GitHub Windows runner'
 }
+$ui = Get-AppxPackage -Name Microsoft.DesktopAppInstaller
+Write-Host "App Installer registered: $([bool]$ui), interactive: $([Environment]::UserInteractive), session: $((Get-Process -Id $PID).SessionId)"
 $work = (Get-Item -LiteralPath $env:KIT_INSTALL_FIXTURE).FullName
 if ([IO.Path]::GetDirectoryName($work) -ne [IO.Path]::GetFullPath($env:RUNNER_TEMP) -or
     [IO.Path]::GetFileName($work) -notmatch '^inno\.[a-zA-Z0-9]{8}$' -or

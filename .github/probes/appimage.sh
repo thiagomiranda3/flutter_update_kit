@@ -86,6 +86,9 @@ PY
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   build_start=$SECONDS
   (cd example && "${sdk[@]}" flutter build linux --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
+  if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+    cp -R example/build/linux/x64/release/bundle "$work/editor-$revision"
+  fi
   printf '{"revision":%d,"flutterBuildSeconds":%d}\n' "$revision" "$((SECONDS - build_start))"
   "${publisher[@]}" release linux-x64 example/update_kit.yaml example/build/linux/x64/release/bundle update_kit_example example/web/icons/Icon-192.png "$tool" "$runtime" < "$signer"
   "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
@@ -103,6 +106,10 @@ PY
 done
 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
 KIT_OFFLINE=1 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
+
+if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+  python3 -B tool/compare_desktop.py "$work"
+fi
 
 # Transfer only the signed public example releases. Never archive the work directory.
 if [[ ${KIT_TRANSFER_FIXTURE:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
