@@ -5,6 +5,8 @@
   and [optional WinSparkle integration](doc/winsparkle.md).
 * Share verified chunks across independently locked installations. Exercise
   removable sources and [portable trial recovery](doc/portable.md).
+  Stop before reopening an old profile if the activation journal is lost
+  after migration.
 * Configure packaging, public policy, Windows prerequisites, shortcuts and
   Sparkle checks through [project files](doc/project.md). Export prebuilt
   desktop, web and store artifacts. See [tested formats](doc/exports.md).

@@ -114,6 +114,17 @@ build:
     invalid_key = run("verify-remote", versioned / "update.json", "PRIVATE-KEY!",
                       "https://host/update.json", success=False)
     check(b"PRIVATE-KEY" not in invalid_key.stdout + invalid_key.stderr, "Leaked key argument")
+    short_key = run("verify-remote", versioned / "update.json", "AA==",
+                    "https://example.invalid/update.json", "--json", success=False)
+    check(short_key.returncode == 1 and not short_key.stderr and
+          json.loads(short_key.stdout) == {"verified": False, "message": "Check the signed manifest and public key"},
+          "Wrong-length public key bypassed the sanitized JSON diagnostic")
+    for bad_key in ("AA==", "PRIVATE-KEY!"):
+        rejected = run("publish", "--provider", "s3", versioned / "update.json", bad_key,
+                       "https://example.invalid/update.json", "--dry-run", success=False)
+        check(rejected.returncode == 1 and not rejected.stdout and
+              rejected.stderr.strip() == b"Check the signed manifest and public key",
+              "Expected sanitized object-store key error")
     for url in ["http://localhost/update.json", "https://host/update.json?token=PRIVATE-URL",
                 "https://PRIVATE-URL@host/update.json", "https://[PRIVATE-URL"]:
         rejected = run(*verify_remote, url, success=False)
@@ -140,6 +151,10 @@ build:
     local, static = root / "export", root / "static"
     for provider, path in [("local", local), ("static", static)]:
         command = ["publish", "--provider", provider, versioned / "update.json", public, path]
+        bad = run(*command[:-2], "AA==", path, "--dry-run", success=False)
+        check(bad.returncode == 1 and not bad.stdout and
+              bad.stderr.strip() == b"Check the signed manifest and public key",
+              "Expected sanitized publication key error")
         check(run(*command[:-1], "--dry-run", success=False).returncode == 64,
               "A missing destination consumed the preview flag")
         run(*command, "--typo", success=False)

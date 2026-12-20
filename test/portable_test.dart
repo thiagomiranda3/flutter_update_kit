@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -59,6 +60,90 @@ printf edited > "$UPDATE_PROFILE/draft"''');
     second = await seal(source, '2.0.0');
   });
   tearDown(() => root.delete(recursive: true));
+
+  test('a later base requires a journal even if its profile is gone', () async {
+    final third = await seal(source, '3.0.0');
+    await File(p.join(home.path, 'slots.json')).writeAsString(
+      jsonEncode([
+        ['2.0.0', second],
+        ['3.0.0', third],
+      ]),
+    );
+    var checks = 0;
+    final installation = open(
+      check: (_) async {
+        checks++;
+        return true;
+      },
+    );
+    await expectLater(installation.run(), throwsA(isA<RecoveryRequired>()));
+    expect(checks, 0);
+    expect(await File(p.join(home.path, 'journal.json')).exists(), isFalse);
+    expect(await draft.readAsString(), 'saved');
+  });
+
+  test(
+    'a missing journal cannot reopen the original profile or stage over edits',
+    () async {
+      final journal = File(p.join(home.path, 'journal.json'));
+      final slots = File(p.join(home.path, 'slots.json'));
+      final data = Directory(p.join(home.path, 'data'));
+      await open().stage(source, '2.0.0', second);
+      expect((await open().run()).version, '2.0.0');
+      final record = await journal.readAsString();
+      final profile = jsonDecode(record)['profile'] as String;
+      final edited = File(p.join(data.path, profile, 'draft'));
+      await edited.writeAsString('only copy');
+      final third = await seal(source, '3.0.0');
+      await journal.delete();
+      // The first pair still refers to the original base.
+      await expectLater(open().run(), throwsA(isA<RecoveryRequired>()));
+      await journal.writeAsString(record);
+      await open().stage(source, '3.0.0', third);
+      await journal.delete();
+      await expectLater(open().run(), throwsA(isA<RecoveryRequired>()));
+      await slots.delete();
+      await expectLater(open().run(), throwsA(isA<RecoveryRequired>()));
+      await expectLater(
+        open().stage(source, '3.0.0', third),
+        throwsA(isA<RecoveryRequired>()),
+      );
+      expect(await journal.exists(), isFalse);
+      expect(await slots.exists(), isFalse);
+      expect(await data.list().length, 2);
+      expect(await draft.readAsString(), 'saved');
+      expect(await edited.readAsString(), 'only copy');
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'an interrupted first snapshot can retry but a started trial rolls back',
+    () async {
+      final journal = File(p.join(home.path, 'journal.json'));
+      await open().stage(source, '2.0.0', second);
+      // A staged pair without a journal is valid before the first trial.
+      expect(await journal.exists(), isFalse);
+      free = 0;
+      expect((await open().run()).version, '1.0.0');
+      expect(jsonDecode(await journal.readAsString()), {'active': first});
+      free = 1024 * 1024;
+      final scratch = await Directory(p.join(home.path, 'data'))
+          .createTemp('trial-');
+      expect((await open().run()).version, '2.0.0');
+      expect(await scratch.exists(), isTrue);
+      await journal.writeAsString(
+        jsonEncode({'active': first, 'trial': second}),
+      );
+      expect((await open().run()).version, '1.0.0');
+      expect(jsonDecode(await journal.readAsString()), {
+        'active': first,
+        'rejected': second,
+      });
+      expect(await draft.readAsString(), 'saved');
+    },
+    skip: Platform.isWindows,
+  );
 
   test(
     'preserves the active draft across relocation and a failed next trial',

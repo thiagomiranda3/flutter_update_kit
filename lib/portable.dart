@@ -91,8 +91,9 @@ final class PortableInstallation {
   // Serialize pair selection with staging and hold the outer lock for the
   // entire child lifetime. Always take the supervisor lock second.
   Future<T> _owned<T>(
-    Future<T> Function(BundleSlot, BundleSlot?) action,
-  ) async {
+    Future<T> Function(BundleSlot, BundleSlot?) action, {
+    bool launching = false,
+  }) async {
     final path = await _root.resolveSymbolicLinks();
     if (!_owners.add(path)) {
       throw const RecoveryRequired('Portable installation is busy');
@@ -143,6 +144,19 @@ final class PortableInstallation {
             throw const RecoveryRequired('Invalid portable slot');
           }
         }
+        // A fresh installation and a first staged pair can both lack a
+        // journal. Once a snapshot exists we cannot infer which profile
+        // contains the latest edits, even if slots.json is missing too.
+        if (!await _regularOrAbsent(_supervisor.journal)) {
+          if (base.signature != _initial.signature ||
+              base.version != _initial.version ||
+              await _supervisor.profiles!.root
+                  .list(followLinks: false)
+                  .any((node) => p.basename(node.path).startsWith('trial-'))) {
+            throw const RecoveryRequired('Missing portable activation journal');
+          }
+          if (launching && next != null) await _initializeJournal();
+        }
         return await action(base, next);
       } finally {
         await handle.close();
@@ -150,6 +164,21 @@ final class PortableInstallation {
     } finally {
       _owners.remove(path);
     }
+  }
+
+  // Persist the initial selection under the portable lock before the
+  // supervisor starts copying. An interruption during that first snapshot
+  // can then retry without mistaking its scratch directory for lost state.
+  Future<void> _initializeJournal() async {
+    final journal = _supervisor.journal;
+    final temp = File('${journal.path}.next');
+    if (await _regularOrAbsent(temp)) await temp.delete();
+    await temp.create(exclusive: true);
+    await temp.writeAsString(
+      jsonEncode({'active': _initial.signature}),
+      flush: true,
+    );
+    await temp.rename(journal.path);
   }
 
   static Future<bool> _regularOrAbsent(File file) async {
@@ -167,6 +196,7 @@ final class PortableInstallation {
     (base, next) => next == null
         ? _supervisor.runInitial(base)
         : _supervisor.run(base, next),
+    launching: true,
   );
 
   /// With the app stopped, copy an approved, already extracted bundle from

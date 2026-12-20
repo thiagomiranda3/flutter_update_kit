@@ -36,6 +36,14 @@ Future<SimpleKeyPair> _signer(String seed) async {
   throw const FormatException('Expected a base64-encoded 32-byte signing seed');
 }
 
+SimplePublicKey _verificationKey(String encoded) {
+  final bytes = base64Decode(encoded);
+  if (bytes.length != 32) {
+    throw const FormatException('Expected a 32-byte Ed25519 public key');
+  }
+  return SimplePublicKey(bytes, type: KeyPairType.ed25519);
+}
+
 Future<String> _credentialInput(int limit) async {
   if (stdin.hasTerminal) {
     throw const FormatException('Use redirected credential input');
@@ -304,10 +312,7 @@ Future<void> main(List<String> args) async {
     }
     late final Publication source;
     try {
-      source = await Publication.open(
-        File(args[1]),
-        SimplePublicKey(base64Decode(args[2]), type: KeyPairType.ed25519),
-      );
+      source = await Publication.open(File(args[1]), _verificationKey(args[2]));
     } on Exception {
       report('Check the signed manifest and public key');
       exitCode = 1;
@@ -646,11 +651,14 @@ Future<void> main(List<String> args) async {
     if (args[2] == 'github') {
       return main(['publish', ...args.skip(3)]);
     }
-    final key = SimplePublicKey(
-      base64Decode(args[4]),
-      type: KeyPairType.ed25519,
-    );
-    final source = await Publication.open(File(args[3]), key);
+    late final Publication source;
+    try {
+      source = await Publication.open(File(args[3]), _verificationKey(args[4]));
+    } on Exception {
+      stderr.writeln('Check the signed manifest and public key');
+      exitCode = 1;
+      return;
+    }
     late final destination = Directory(args[5]).absolute;
     final dry = flags.contains('--dry-run');
     final promote = flags.contains('--promote');

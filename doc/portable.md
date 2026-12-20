@@ -76,6 +76,13 @@ original installation and retry. Avoid a second staging operation until
 the previous trial has been resolved. Startup failures can signal damaged
 media. Restore the complete backup if journal or slot data is missing.
 
+The launcher writes the initial journal atomically before copying a first
+trial profile. If `journal.json` is missing and a later base or a
+`data/trial-*` directory survives, startup and staging stop. Preserve the
+whole directory before recovery. Avoid deleting trial profiles to force
+startup. Without the journal, slots or any surviving profiles the launcher
+cannot distinguish total state loss from a fresh installation.
+
 On Linux the same launcher can supervise an extracted, signed executable
 tree. Preserve POSIX modes and use a matching Linux seal. For a single
 self-replacing AppImage, use the [existing installer flow](../MIGRATION.md#package-a-linux-appimage).
