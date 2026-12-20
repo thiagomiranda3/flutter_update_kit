@@ -1,4 +1,20 @@
 /// Cross-platform release checks, store handoff and user-approved browser reloads.
+///
+/// {@canonicalFor check_history.CheckHistory}
+/// {@canonicalFor desktop_config.DesktopConfig}
+/// {@canonicalFor platform_contract.CheckCooldown}
+/// {@canonicalFor platform_contract.DesktopFeed}
+/// {@canonicalFor platform_contract.DownloadControl}
+/// {@canonicalFor platform_contract.GitHubDesktopFeed}
+/// {@canonicalFor platform_contract.InstallerStaging}
+/// {@canonicalFor platform_contract.PausableDownload}
+/// {@canonicalFor platform_contract.PlatformDriver}
+/// {@canonicalFor platform_contract.PlatformOffer}
+/// {@canonicalFor platform_contract.StoreProgress}
+/// {@canonicalFor platform_contract.TransferMetrics}
+/// {@canonicalFor platform_session.PlatformUpdates}
+/// {@canonicalFor platform_status.PlatformOperation}
+/// {@canonicalFor platform_status.PlatformStatus}
 library;
 
 export 'src/check_history.dart' show CheckHistory;

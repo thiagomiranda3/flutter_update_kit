@@ -4,7 +4,7 @@ part of 'core.dart';
 
 /// Snapshot of local module and installer choices, excluding native AOT slots.
 /// These are signed descriptors. Boot and installation still revalidate the
-/// bytes and current policy. [floor] is the highest confirmed module version.
+/// bytes and current policy. `floor` is the highest confirmed module version.
 typedef RecoveryStatus = ({
   String floor,
   Release? pending,
