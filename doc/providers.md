@@ -241,4 +241,8 @@ FVM, OpenSSL and boto3, run `python3 -B tool/rehearse_minio.py --minio /path/to/
 It starts a temporary server on loopback HTTPS with disposable storage
 and trust scoped to the test clients. Three releases passed staging,
 retry, conditional promotion, full reads and ranges. Anonymous requests
-and an expired grant were rejected. Live S3 and R2 still need separate tests.
+and an expired grant were rejected. A follow-up stopped the v2 PUT halfway
+after the server acknowledged the headers with HTTP 100. The missing object
+returned 404 and v1 remained live. A retry succeeded and a stale write using
+the v1 ETag returned 412 after v2 promotion. Live S3 and R2 still need
+separate tests.

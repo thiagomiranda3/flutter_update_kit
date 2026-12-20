@@ -272,6 +272,17 @@ the original and retained requests and drafts from both profiles. These
 are instrumented builds. Distribution credentials and the production feed
 still need an independent trial.
 
+At `be1258a` the [Windows](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50643166982/job/156267745609)
+and [Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50643166982/job/156267745943)
+pilots also copied the launcher beside the application in a separate
+directory. Windows signed and pinned both executables on the disposable
+VM. After rollback the test added an unexpected file to each slot. The
+launcher refused to run either tree with exit 78. The supervisor restored
+only the selected base from a clean sibling directory. The damaged tree
+remained available and the journal was unchanged. An offline launch then
+confirmed the saved request, original draft and newer edit. This used a
+private fixture and left the distributed Getman build unchanged.
+
 With Getman dev `dacd399e` and kit `0b0d4e2`, the
 [Linux pilot](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50556591974/job/155997282920)
 measured these response body bytes, excluding manifests. The last two

@@ -551,6 +551,14 @@ Velopack 1.2.161 on all three routes. Both reconstructed the targets.
 The comparison excludes Velopack installation and mobile patches. Repeat
 with independent setup timing and external hosting before generalizing.
 
+**20 Dec · after `0.3.0-dev.4`.** [Windows and Linux installer measurements](doc/comparison.md#windows-and-linux-installer-bytes)
+at `d1908a2` used identical compressed installers for all three algorithms.
+Velopack 1.2.161 produced smaller delta files than FastCDC response bodies
+on all six routes. FastCDC improved on fixed blocks. The [Getman pilot](AOT.md#run-the-getman-desktop-pilot)
+at `be1258a` recovered from damage to both slots. The [private MinIO rehearsal](doc/providers.md#publish-with-private-read-access)
+exercised authenticated staging, read-back and promotion. The remaining
+three independent criteria still require contributors outside these runs.
+
 ### How to record the next review
 
 1. Read the current kit code, [changelog](CHANGELOG.md) and [published package](https://pub.dev/packages/flutter_update_kit).

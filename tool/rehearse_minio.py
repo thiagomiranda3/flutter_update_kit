@@ -11,10 +11,12 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler, ProxyHandler, build_opener
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError
 
 
 def require(ok, message):
@@ -78,6 +80,40 @@ Future<void> main(List<String> args) async {{
             method + "_object", Params={"Bucket": bucket, "Key": name}, ExpiresIn=seconds
         )
 
+    def interrupt_upload(name, file):
+        # Require a positive response to the signed headers before deliberately
+        # closing the loopback TLS stream halfway through a single-object PUT.
+        url = urlsplit(grant("put", name))
+        require(url.hostname == "127.0.0.1" and url.port, "Not a local grant")
+        tls = ssl.create_default_context(cafile=str(ca))
+        length = file.stat().st_size
+        with (
+            socket.create_connection((url.hostname, url.port), timeout=8) as raw,
+            tls.wrap_socket(raw, server_hostname=url.hostname) as channel,
+        ):
+            channel.sendall(
+                (
+                    f"PUT {url.path}?{url.query} HTTP/1.1\r\n"
+                    f"Host: {url.netloc}\r\nContent-Length: {length}\r\n"
+                    "Expect: 100-continue\r\nIf-None-Match: *\r\n"
+                    "Cache-Control: private, no-store\r\nConnection: close\r\n\r\n"
+                ).encode("ascii")
+            )
+            reply = bytearray()
+            while b"\r\n\r\n" not in reply:
+                data = channel.recv(1024)
+                require(data and len(reply) < 8192, "Missing interim response")
+                reply.extend(data)
+            require(reply.startswith(b"HTTP/1.1 100 "), "Expected 100 Continue")
+            with file.open("rb") as stream:
+                channel.sendall(stream.read(length // 2))
+        try:
+            client.head_object(Bucket=bucket, Key=name)
+            raise RuntimeError("Partial object became visible")
+        except ClientError as error:
+            require(error.response["ResponseMetadata"]["HTTPStatusCode"] == 404, "Expected 404")
+        print("Disconnected during private PUT, no partial asset visible", flush=True)
+
     def denied(url):
         try:
             with connect.open(url, timeout=5):
@@ -131,12 +167,24 @@ Future<void> main(List<String> args) async {{
         def live():
             return client.get_object(Bucket=bucket, Key="update.json")["Body"].read()
 
+        if n == 2:
+            interrupt_upload(name, file)
+            require(live() == previous, "Interrupted upload changed the live feed")
         publish(promote=True, success=False)
         publish()
         publish()  # Conditional PUT retry must preserve the existing asset.
         if previous is not None:
             require(live() == previous, "Staging changed the live feed")
+        if n == 2:
+            old_tag = client.head_object(Bucket=bucket, Key="update.json")["ETag"]
         publish(promote=True)
+        if n == 2:
+            try:
+                client.put_object(Bucket=bucket, Key="update.json", Body=previous, IfMatch=old_tag)
+                raise RuntimeError("Stale ETag allowed a rollback")
+            except ClientError as error:
+                require(error.response["ResponseMetadata"]["HTTPStatusCode"] == 412, "Expected 412")
+            print("Rejected stale promotion after feed switch", flush=True)
         require(live() == manifest.read_bytes(), "Incorrect promotion")
         previous = manifest.read_bytes()
         denied(feed)
