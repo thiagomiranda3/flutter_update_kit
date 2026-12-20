@@ -36,6 +36,10 @@ class UpdateKitProvider extends StatefulWidget {
   /// Localized prompt text.
   final UpdatePromptLabels labels;
 
+  /// Optional host preferences for this session. Keep this object stable
+  /// for its lifetime, and use separate histories for independent feeds.
+  final CheckHistory? history;
+
   /// Optional foreground polling interval.
   final Duration? checkInterval;
 
@@ -61,6 +65,7 @@ class UpdateKitProvider extends StatefulWidget {
     this.updates,
     this.labels = const UpdatePromptLabels(),
     this.checkInterval,
+    this.history,
     this.require,
     this.onError,
     this.beforeApply,
@@ -86,6 +91,7 @@ class _ProviderState extends State<UpdateKitProvider> {
     country: widget.country,
     desktop: widget.desktop,
     updates: widget.updates,
+    history: widget.history,
     // The prompt owns the initial check, lifecycle and foreground timer.
     checkOnStart: false,
   );

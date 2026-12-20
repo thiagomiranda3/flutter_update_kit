@@ -9,6 +9,7 @@ import 'setup_stub.dart'
     if (dart.library.ui) 'setup_frame.dart'
     show afterFirstFrame;
 import 'platform_contract.dart';
+import 'check_history.dart';
 import 'platform_status.dart';
 
 part 'setup_binding.dart';
@@ -49,6 +50,7 @@ class PlatformUpdates {
     _notify();
   }
 
+  CheckHistory? _history;
   DateTime? _lastAttempt, _lastSuccess;
   Object? _error;
   StoreProgress? _sample;
@@ -242,6 +244,7 @@ class PlatformUpdates {
       if (!_disposed) _error = error;
       rethrow;
     } finally {
+      if (!_disposed) _history?.record(_lastAttempt!, _lastSuccess);
       _checking = null;
       _schedule();
       _notify();
@@ -337,7 +340,7 @@ class PlatformUpdates {
   }
 
   /// Stops new requests and waits for the current driver operation to
-  /// settle. A store or external installer may continue after handoff.
+  /// settle and any history writes to flush. A store or external installer may continue after handoff.
   /// Observe errors on the operation itself. Use [dispose] inside host
   /// callbacks, since awaiting their own completion would block shutdown.
   Future<void> close() => _closing ??= _shutdown();
@@ -345,12 +348,14 @@ class PlatformUpdates {
   Future<void> _shutdown() async {
     final active = _checking ?? _applying;
     dispose();
-    if (active == null) return;
-    try {
-      await active;
-    } on Object {
-      // Preserve the outcome on the original check, stage or apply future.
+    if (active != null) {
+      try {
+        await active;
+      } on Object {
+        // Preserve the outcome on the original check, stage or apply future.
+      }
     }
+    await _history?.flush();
   }
 
   /// Releases the native event subscription and any owned HTTP connections.

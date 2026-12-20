@@ -11,6 +11,7 @@ PlatformUpdates setup({
   PlatformUpdates? updates,
   bool checkOnStart = true,
   Duration? checkInterval,
+  CheckHistory? history,
   void Function(PlatformOffer? offer)? onChecked,
   void Function(Object error)? onError,
 }) {
@@ -28,6 +29,14 @@ PlatformUpdates setup({
       session._waitingForFrame ||
       session._interval != null) {
     throw StateError('Session already scheduled');
+  }
+  if (history != null) {
+    if (session._lastAttempt != null || session._history != null) {
+      throw StateError('Configure history before the first check');
+    }
+    session._history = history;
+    session._lastAttempt = history.lastAttempt;
+    session._lastSuccess = history.lastSuccess;
   }
   session._version = version;
   session._interval = checkInterval;

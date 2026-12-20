@@ -1,6 +1,7 @@
 /// Cross-platform release checks, store handoff and user-approved browser reloads.
 library;
 
+export 'src/check_history.dart' show CheckHistory;
 export 'src/github_releases.dart' show GitHubReleases;
 export 'src/platform_contract.dart'
     show
