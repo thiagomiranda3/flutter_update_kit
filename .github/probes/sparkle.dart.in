@@ -1,0 +1,71 @@
+// Disposable sandbox only. The harness launches v1 once, Sparkle owns v2 and v3.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_update_kit/macos.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const version = String.fromEnvironment('KIT_PACKAGE_VERSION');
+  const token = String.fromEnvironment('KIT_TEMP_ID');
+  const port = int.fromEnvironment('KIT_PORT');
+  final build = int.parse(version.split('.').first);
+  final client = HttpClient()..findProxy = (_) => 'DIRECT';
+  Future<void> report(String action) async {
+    final url = Uri.http('127.0.0.1:$port', '/$token/$action/$build');
+    final request = await client.getUrl(url);
+    request.followRedirects = false;
+    final response = await request.close();
+    await response.drain<void>();
+    if (response.statusCode != 204) throw StateError('Unexpected $action');
+  }
+
+  try {
+    if (!Platform.isMacOS || port == 0 || !token.startsWith('com.example.updateKitExample.pilot')) {
+      throw StateError('Invalid probe');
+    }
+    final profile = Directory('${Directory.systemTemp.path}/editor-$token');
+    final type = await FileSystemEntity.type(profile.path, followLinks: false);
+    if (build == 1) {
+      if (type != FileSystemEntityType.notFound) throw StateError('Existing editor');
+      await profile.create();
+    } else if (type != FileSystemEntityType.directory) {
+      throw StateError('Missing editor');
+    }
+    await _renderEditor(profile.path, version);
+    await report('frame');
+    if (build == 3) {
+      await profile.delete(recursive: true);
+      await report('done');
+      client.close();
+      exit(0);
+    }
+    final ready = MacUpdates.events.firstWhere(
+      (event) => const {'readyOnQuit', 'current', 'aborted', 'cancelled'}.contains(event['phase']),
+    );
+    await MacUpdates.start(manageRelaunch: true);
+    await MacUpdates.check(background: true);
+    final event = await ready.timeout(const Duration(seconds: 60));
+    if (event['phase'] != 'readyOnQuit' || event['build'] != '${build + 1}' ||
+        event['readyId'] == null) {
+      throw StateError('Unexpected Sparkle event $event');
+    }
+    await MacUpdates.quitAndInstall(
+      build: event['build']!,
+      readyId: event['readyId'],
+      flush: () async {
+        await File('${profile.path}/draft.json').readAsString();
+        await report('saved');
+      },
+    );
+    await Future<void>.delayed(const Duration(seconds: 40));
+    throw StateError('Sparkle did not quit');
+  } catch (error) {
+    stderr.writeln('Sparkle failed in $version: $error');
+    await report('failure');
+    exit(1);
+  }
+}
+

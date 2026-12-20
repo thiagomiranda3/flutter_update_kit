@@ -1,5 +1,6 @@
 """Reconstruct three isolated macOS examples, optionally rendering a test editor."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -13,6 +14,7 @@ from urllib.parse import unquote, urlparse
 import xml.etree.ElementTree as ET
 
 from sparkle_archives import bundle_identity, check_archive
+from sparkle_host import SparkleHost
 
 KIT = Path(__file__).resolve().parents[1]
 NAME = 'update_kit_example.app'
@@ -30,7 +32,7 @@ def require(ok, reason):
         raise RuntimeError(reason)
 
 
-def prepare_editor(repo, identifier):
+def prepare_editor(repo, identifier, host=None):
     app = repo / 'example'
     config = app / 'macos/Runner/Configs/AppInfo.xcconfig'
     setting = 'PRODUCT_BUNDLE_IDENTIFIER = ' + IDENTIFIER
@@ -39,6 +41,17 @@ def prepare_editor(repo, identifier):
     config.write_text(text.replace(setting, 'PRODUCT_BUNDLE_IDENTIFIER = ' + identifier))
     source = (repo / '.github/probes/frame.dart').read_text()
     editor = source[source.index('Future<void> _renderEditor('):]
+    if host:
+        rights = app / 'macos/Runner/Release.entitlements'
+        info = plistlib.loads(rights.read_bytes())
+        require(info['com.apple.security.app-sandbox'], 'Expected sandbox')
+        info['com.apple.security.network.client'] = True
+        info['com.apple.security.temporary-exception.mach-lookup.global-name'] = [
+            '$(PRODUCT_BUNDLE_IDENTIFIER)-spks', '$(PRODUCT_BUNDLE_IDENTIFIER)-spki']
+        rights.write_bytes(plistlib.dumps(info))
+        probe = (KIT / '.github/probes/sparkle.dart.in').read_text()
+        (app / 'lib/frame_probe.dart').write_text(probe + editor)
+        return
     (app / 'lib/frame_probe.dart').write_text(r"""import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/widgets.dart';
@@ -73,7 +86,7 @@ Future<void> main() async {
 """ + editor)
 
 
-def build(root, revision, frames=False):
+def build(root, revision, frames=False, host=None):
     repo = root / 'repo'
     repo.mkdir()
     commit = subprocess.check_output(
@@ -91,10 +104,12 @@ def build(root, revision, frames=False):
     identifier = IDENTIFIER
     if frames:
         identifier += '.pilot' + secrets.token_hex(12)
-        prepare_editor(repo, identifier)
+        prepare_editor(repo, identifier, host)
     for n in (1, 2, 3):
         target = ['--target=lib/frame_probe.dart', f'--dart-define=KIT_TEMP_ID={identifier}',
                   f'--dart-define=KIT_PACKAGE_VERSION={n}.0.0'] if frames else []
+        if host:
+            target.append(f'--dart-define=KIT_PORT={host.server_port}')
         run('fvm', 'flutter', 'build', 'macos', '--release', '--no-pub',
             f'--build-name={n}.0.0', f'--build-number={n}',
             f'--dart-define=APP_VERSION={n}.0.0+{n}', *target, cwd=app)
@@ -143,7 +158,8 @@ def render_editor(bundle, version, identifier, expected):
     print(marker, bundle.parent.name, bundle.name, flush=True)
 
 
-def rehearse(root, identifier=IDENTIFIER):
+def rehearse(root, identifier=IDENTIFIER, host=None):
+    prefix = host.prefix if host else PREFIX
     repo = root / 'repo'
     sdk = repo / 'example/build/macos/SourcePackages/artifacts/sparkle/Sparkle/bin'
     archives = root / 'archives'
@@ -164,10 +180,12 @@ def rehearse(root, identifier=IDENTIFIER):
     def verified(item):
         url = item.attrib['url']
         path = archives / Path(unquote(urlparse(url).path)).name
-        require(url == PREFIX + path.name and path.is_file() and not path.is_symlink(),
+        require(url == prefix + path.name and path.is_file() and not path.is_symlink(),
                 'Unexpected enclosure location')
         require(path.stat().st_size == int(item.attrib['length']), 'Incorrect length')
         run(*verify, path, item.attrib[NS + 'edSignature'], env=env)
+        if host:
+            host.assets['/' + path.name] = path
         return path
 
     expected = {}
@@ -189,7 +207,11 @@ def rehearse(root, identifier=IDENTIFIER):
         require(rights.get('com.apple.security.app-sandbox') is True, 'Expected sandbox')
         metadata.update(SURequireSignedFeed=True, SUVerifyUpdateBeforeExtraction=True,
                         SURequireFeedBundleIdentifier=True, SUPublicEDKey=public,
-                        SUFeedURL=PREFIX + 'appcast.xml')
+                        SUFeedURL=prefix + 'appcast.xml')
+        if host:
+            metadata.update(SUEnableInstallerLauncherService=True, SUAllowsAutomaticUpdates=True,
+                            SUAutomaticallyUpdate=True, SUEnableAutomaticChecks=False,
+                            FlutterUpdateKitLocalTesting=True, SUSignedFeedFailureExpirationInterval=0)
         info.write_bytes(plistlib.dumps(metadata))
         run('codesign', '--force', '--sign', '-', '--preserve-metadata=entitlements', bundle)
         require(entitlements(bundle) == rights, 'Changed entitlements')
@@ -200,7 +222,7 @@ def rehearse(root, identifier=IDENTIFIER):
         run('ditto', '-c', '-k', '--keepParent', bundle, archive)
         zips[archive] = digest(archive)
         run(sdk / 'generate_appcast', '--ed-key-file', key,
-            '--download-url-prefix', PREFIX, archives, env=env)
+            '--download-url-prefix', prefix, archives, env=env)
         feed = archives / 'appcast.xml'
         run(*verify, feed, env=env)
         channel = ET.parse(feed).find('./channel')
@@ -252,9 +274,15 @@ def rehearse(root, identifier=IDENTIFIER):
                 summary['delta'][number] = delta.stat().st_size
                 if number == n - 1:
                     current = result
+        if host:
+            host.feeds[n] = feed.read_bytes()
         chain.append(current)
         print(json.dumps(summary), flush=True)
-    if identifier != IDENTIFIER:
+    if host:
+        installed = root / 'Applications' / NAME
+        run('ditto', chain[0], installed)
+        host.exercise(installed, identifier, expected, inventory)
+    elif identifier != IDENTIFIER:
         # The third release clears the disposable profile before the next run.
         for route in (chain, [chain[0], chain[1], fallback / NAME]):
             for n, bundle in enumerate(route, 1):
@@ -263,7 +291,10 @@ def rehearse(root, identifier=IDENTIFIER):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--frames', action='store_true',
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--native', action='store_true',
+                       help='Let Sparkle install and relaunch two sandboxed updates')
+    modes.add_argument('--frames', action='store_true',
                         help='Launch sandboxed editor probes after reconstruction')
     parser.add_argument('revision', nargs='?', default='HEAD')
     args = parser.parse_args()
@@ -271,5 +302,6 @@ if __name__ == '__main__':
         parser.error('Requires macOS, Xcode and FVM')
     with tempfile.TemporaryDirectory(prefix='kit-sparkle-', dir='/private/tmp') as work:
         directory = Path(work)
-        bundle_id = build(directory, args.revision, args.frames)
-        rehearse(directory, bundle_id)
+        with (SparkleHost() if args.native else nullcontext()) as server:
+            bundle_id = build(directory, args.revision, args.frames or args.native, server)
+            rehearse(directory, bundle_id, server)

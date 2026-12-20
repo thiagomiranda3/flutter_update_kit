@@ -152,6 +152,11 @@ jobs:
         run: |
           python3 -B -m unittest discover -s test -p '*_test.py'
           python3 -B tool/probe_sparkle.py example/build/macos --global-fvm
+      - name: Install three macOS packages and verify mounted DMGs on a disposable VM
+        if: matrix.platform == 'macos' && github.event_name == 'push'
+        run: |
+          export PATH="${PUB_CACHE:-$HOME/.pub-cache}/bin:$PATH"
+          python3 -B .github/probes/macos_install.py
       - name: Verify StoreKit presentation ownership
         if: matrix.platform == 'ios'
         run: |

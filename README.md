@@ -5,13 +5,19 @@
 [![Platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/workflows/platforms.yml/badge.svg)](https://github.com/thiagomiranda3/flutter_update_kit/actions/workflows/platforms.yml)
 [![License MIT](https://img.shields.io/badge/license-MIT-176b56)](LICENSE)
 
-Check for Flutter updates with one API. Let users review a release, save
-their work and approve installation or reload. Keep your own desktop feed
-and signing keys. Mobile apps use the official stores for code delivery.
+Open-source updates for Flutter on **Android, iOS, web, macOS, Windows and Linux**.
+Use one API to check for a release, let users save their work and apply the update.
 
-**0.3.0-dev.3 is a preview.** See the [release notes](CHANGELOG.md) for adaptive AOT transfer,
-offline recovery controls and localized prompts. See [migration](MIGRATION.md),
-[platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart),
+On desktop, host your own signed releases, keep your keys and deliver changes
+through differential downloads or offline media. Supervised desktop bundles
+can recover automatically after a failed launch. The kit requires no hosted
+account. You pay for your chosen storage and bandwidth.
+
+**[0.3.0-dev.3](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.3) is a preview.**
+Mobile code updates go through the stores. Web updates reload the page.
+Desktop AOT patches are experimental. Full EXE installers have their own
+recovery behavior. See [release notes](CHANGELOG.md), [migration](MIGRATION.md),
+[platform setup](PLATFORMS.md), the [example](example/lib/main.dart),
 [release readiness](BACKLOG.md) and [remaining publisher work](PUBLISHER_STATUS.md).
 
 **Working from source.** Features in [Unreleased](CHANGELOG.md#unreleased)
