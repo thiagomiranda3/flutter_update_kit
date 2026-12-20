@@ -22,6 +22,7 @@ function Invoke-FixtureUpgrade {
         throw 'Expected a fresh App Installer session'
     }
     $invoked = $false
+    $confirmedLocal = $false
     $observed = ''
     $packagePath = (Get-Item -LiteralPath $Package).FullName
     $expected = Join-Path $installer.InstallLocation 'AppInstaller.exe'
@@ -58,7 +59,28 @@ function Invoke-FixtureUpgrade {
                     $observed = $labels
                     Write-Host "App Installer: $labels"
                 }
-                if ($invoked -or $labels -notmatch 'Kit Fixture' -or $labels -notmatch '\b2\.0\.0\.0\b') { continue }
+                # Only this signed, local fixture is eligible. It has no
+                # external package dependencies or remote installer URI.
+                $names = @($items | ForEach-Object { $_.Current.Name })
+                if ($names -notcontains 'Update Kit Fixture?' -or
+                    $names -notcontains 'Publisher: Kit Fixture' -or
+                    $names -notcontains 'Version: 2.0.0.0' -or
+                    $names -notcontains "Source: $packagePath") { continue }
+                if ($invoked) {
+                    if (!$confirmedLocal -and $names -contains 'Warning: Metered Connection' -and
+                        $names -contains 'The network you are connected to is metered. Would you like to proceed? (extra charges may apply).') {
+                        $yes = @($items | Where-Object {
+                            $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and
+                            $_.Current.Name -eq 'Yes' -and $_.Current.IsEnabled
+                        })
+                        if ($yes.Count -eq 1) {
+                            $confirmedLocal = $true
+                            $yes[0].GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+                            Write-Host 'Confirmed local MSIX source on the hosted VM'
+                        }
+                    }
+                    continue
+                }
                 $launch = @($items | Where-Object {
                     $_.Current.ControlType -eq [Windows.Automation.ControlType]::CheckBox -and
                     $_.Current.Name -match '^Launch'
