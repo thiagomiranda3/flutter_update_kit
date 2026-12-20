@@ -1,3 +1,15 @@
+## Unreleased
+
+* Check native package trust and space on the [actual installation volume](PLATFORMS.md)
+  through `InstallerPreflight`. Rehearse failed staging and a failed profile
+  copy on a [full disk image](doc/portable.md).
+* Restore the exact selected signed installation from a prepared sibling
+  directory after confirmation. Retain damaged files and existing profiles.
+* Stage and promote on [private object storage](doc/providers.md#publish-with-private-read-access)
+  with separate temporary GET and PUT grants. Rehearse on isolated MinIO.
+* [Verify the published archive](CONTRIBUTING.md#verify-the-published-preview)
+  against an approved Git revision. Check compatibility with all four previews.
+
 ## 0.3.0-dev.4
 
 * Verify private desktop downloads and range responses with

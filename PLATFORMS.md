@@ -549,6 +549,26 @@ of the staged file and the manifest version, including when restored in
 a new session. Return false to keep the host open. Choose an explicit
 mapping from app versions to the package versions your builds produce.
 
+**Unreleased in this checkout.** To check the destination separately
+from the download volume, import `package:flutter_update_kit/preflight.dart`
+and pass `policy.verify` as `verifyPackage`. For a Windows EXE, for example,
+
+```dart
+final policy = InstallerPreflight(
+  destination: installParent, // Existing absolute directory on the target drive.
+  requiredBytes: unpackedBytes + setupScratchBytes,
+  reserveBytes: 64 * 1024 * 1024,
+  trust: (file, version) => windowsDistributionTrust(file, pinnedThumbprint),
+);
+```
+
+The host supplies the publisher pin and the peak disk budget, including
+backups. Combine identity and signature checks inside `trust` when needed.
+A refused signature stops the install. An insufficient budget throws
+`UpdateSpaceException` with phase `install`. A successful estimate cannot
+reserve space or predict a later change of destination in the native UI.
+Keep the download, snapshot and AppImage backup checks enabled separately.
+
 On Linux, import `dart:io` and
 `package:flutter_update_kit/preflight.dart` in the native adapter. To
 reject packages for another application or architecture, add a callback

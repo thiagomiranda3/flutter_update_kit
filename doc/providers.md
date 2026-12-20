@@ -62,7 +62,8 @@ fvm dart run bin/update_kit.dart verify-remote out/update.json "$PUBLIC_KEY" \
 Each installer or sidecar grant must allow both the full GET and a GET with
 `Range: bytes=0-0`. Allow time for both requests. The check downloads full
 objects and may incur egress charges. Omit `--live` to verify staged objects
-before switching the feed. The object publisher still requires public reads.
+before switching the feed. The `dev.4` publisher requires public reads.
+The source checkout adds [private publication](#publish-with-private-read-access).
 
 The [private HTTPS test](../test/https_publication_test.dart) denies a bare
 URL, checks the signed feed and installer, requests a one-byte range and
@@ -74,7 +75,7 @@ Private S3 and R2 grants still require a deployment trial.
 These profiles implement a single-object HTTP contract tested with local
 doubles. Verify support with a disposable bucket before production. In
 particular, require [conditional object writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html),
-a strong ETag on the current feed and direct public byte ranges. The Azure
+a strong ETag on the current feed and direct byte ranges. The Azure
 profile also sets [x-ms-blob-type to BlockBlob](https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob).
 Use a publisher-controlled gateway if the storage endpoint cannot enforce
 these preconditions or requires distinct read and write origins. A provider
@@ -195,3 +196,49 @@ test backup. An altered inventory fingerprint and a one-bit change to a
 copy of 4/v3.AppImage each failed with exit 1. All originals were unchanged.
 This tests recovery of signed files and trust continuity. The exercise
 does not demonstrate independent custody of production keys.
+
+## Publish with private read access
+
+**Unreleased in this checkout.** For `s3`, `r2`, `minio`, `b2` or `azure`,
+add `--private-reads` to both phases. Feed the command one private ASCII
+JSON object of at most 128 KiB on standard input. Use two maps keyed by
+exact basenames. A single-file stage has this structure with dummy grants.
+
+```json
+{
+  "get": {
+    "update.json": "https://objects.example.org/linux/update.json?read=REPLACE",
+    "v2.AppImage": "https://objects.example.org/linux/v2.AppImage?read=REPLACE"
+  },
+  "put": {
+    "v2.AppImage": "https://objects.example.org/linux/v2.AppImage?write=REPLACE"
+  }
+}
+```
+
+Include GET grants for the feed and every asset and sidecar in **both**
+phases. For promotion, replace the entire `put` map with a single grant
+for `update.json`. Generate fresh grants for retries. Keep signed URLs
+out of shell arguments, app manifests, logs and version control.
+
+```sh
+kit publish --provider minio "$manifest" "$PUBLIC_KEY" "$url" --private-reads < "$STAGE_GRANTS"
+kit publish --provider minio "$manifest" "$PUBLIC_KEY" "$url" --private-reads --promote < "$PROMOTION_GRANTS"
+kit verify-remote "$manifest" "$PUBLIC_KEY" "$url" --get-urls-stdin --live < "$GET_GRANTS"
+```
+
+The verifier takes only the contents of the `get` map. Grants must retain
+the exact origin and path and support full and one-byte range reads without
+redirects. Authenticated requests for missing keys must return 404, including
+the first feed. A 403 stops publication. A gateway may be needed for stores
+that hide missing keys. Existing assets are checked byte for byte before
+promotion. New private writes specify `Cache-Control: private, no-store`.
+Configure bucket access controls separately.
+
+The [MinIO rehearsal](../tool/rehearse_minio.py) ran at `008f5e1` with
+MinIO RELEASE.2025-10-15T17-29-55Z and boto3 1.45.5. From a checkout with
+FVM, OpenSSL and boto3, run `python3 -B tool/rehearse_minio.py --minio /path/to/minio`.
+It starts a temporary server on loopback HTTPS with disposable storage
+and trust scoped to the test clients. Three releases passed staging,
+retry, conditional promotion, full reads and ranges. Anonymous requests
+and an expired grant were rejected. Live S3 and R2 still need separate tests.

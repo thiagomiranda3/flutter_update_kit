@@ -458,6 +458,22 @@ says nothing about runtime health. Keep profiles and the launcher journal
 when repairing the application. The [standalone CLI](MIGRATION.md#launch-and-recovery)
 also provides `--check-installations` and `--list-profiles`.
 
+**Unreleased in this checkout.** To offer a local restore, replace `onRepair`
+with `replacement: preparedSibling`. With the app closed, prepare a private
+directory beside the selected slot containing its exact trusted release.
+Keep other writers out. The panel requests confirmation and the supervisor
+rechecks the report, signed inventory and configured native trust. An
+interrupted trial, rejected candidate or ambiguous selection blocks repair.
+
+`BundleSupervisor.restoreSelectedInstallation` moves the verified directory
+into place, checks it again and returns the retained damaged directory
+(or null for a missing slot). It leaves the journal and profiles alone.
+The panel never downloads a replacement or starts the app. Inspect any
+`.retained-*/damaged` folder before manual cleanup. The two renames can
+be interrupted. Keep an independent backup and recheck both slots after
+a crash. See [full-volume recovery](doc/portable.md) and
+[private publication](doc/providers.md#publish-with-private-read-access).
+
 ### Manually restoring a confirmed installation
 
 Use the external two-slot launcher with the app closed and the trusted
