@@ -13,19 +13,39 @@ import 'publication.dart';
 import 'response_body.dart';
 
 /// Verify the signed bytes at [feed]'s origin before promoting a release.
-/// The caller owns [client]. This check requires direct public HTTPS hosting.
+/// The caller owns [client]. For private hosting supply one temporary GET
+/// URL per exact object in [getGrants], valid with and without Range.
 Future<void> verifyRemoteAssets(
   Publication source,
   Uri feed,
   http.Client client, {
   bool live = false,
+  Map<String, String>? getGrants,
 }) async {
   checkPublicationFeed(feed);
+  final release = source.release;
+  final assets = [release.installer, release.module, release.aot].nonNulls;
+  if (assets.isEmpty) {
+    throw const FormatException('No signed static assets to check');
+  }
+  final targets = <String, Uri>{};
+  for (final name in [
+    if (live) 'update.json',
+    for (final asset in assets) ...[
+      asset.name,
+      if (asset.hasZstd) '${asset.name}.zst',
+    ],
+  ]) {
+    final object = feed.resolve(name);
+    targets[name] = getGrants == null
+        ? object
+        : temporaryObjectUrl(object, getGrants[name], 'GET');
+  }
   if (live) {
     final bytes = utf8.encode(source.envelope);
     var index = 0;
     try {
-      await _read(client, feed, bytes.length, (part) {
+      await _read(client, targets['update.json']!, bytes.length, (part) {
         for (final value in part) {
           if (value != bytes[index++]) throw const FormatException();
         }
@@ -36,17 +56,12 @@ Future<void> verifyRemoteAssets(
       );
     }
   }
-  final release = source.release;
-  final assets = [release.installer, release.module, release.aot].nonNulls;
-  if (assets.isEmpty) {
-    throw const FormatException('No signed static assets to check');
-  }
   for (final asset in assets) {
-    await _verify(client, feed.resolve(asset.name), [
+    await _verify(client, targets[asset.name]!, [
       (asset.size, asset.digest),
     ], probe: asset == release.installer);
     if (asset.hasZstd) {
-      await _verify(client, feed.resolve('${asset.name}.zst'), [
+      await _verify(client, targets['${asset.name}.zst']!, [
         for (final chunk in asset.chunks)
           (chunk.frameSize!, chunk.frameDigest!),
       ], probe: true);
@@ -174,4 +189,29 @@ void checkPublicationFeed(Uri feed) {
       feed.pathSegments.any((s) => !releaseFilename.hasMatch(s))) {
     throw const FormatException('Expected a direct HTTPS update.json URL');
   }
+}
+
+/// Bind a temporary grant to the exact public object before starting I/O.
+/// Reject aliases that URI normalization might otherwise silently accept.
+Uri temporaryObjectUrl(Uri object, String? grant, String method) {
+  final raw = grant ?? '';
+  final signed =
+      raw.length <= 16384 &&
+          raw.startsWith('$object?') &&
+          !RegExp(r'[^!-~]').hasMatch(raw)
+      ? Uri.tryParse(raw)
+      : null;
+  if (signed == null ||
+      signed.userInfo.isNotEmpty ||
+      signed.hasFragment ||
+      signed.query.isEmpty ||
+      signed.scheme != 'https' ||
+      signed.host.isEmpty ||
+      signed.origin != object.origin ||
+      signed.path != object.path) {
+    throw FormatException(
+      'Supply a temporary $method URL for each exact object',
+    );
+  }
+  return signed;
 }

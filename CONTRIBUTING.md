@@ -65,8 +65,8 @@ outcome without publishing any private endpoint or grant.
    [distribution gates](BACKLOG.md). Publish measured limitations with results.
 3. Have a second contributor check out the candidate tag in a separate clone,
    verify its commit against the approved release record and run
-   `python3 -B tool/verify_publisher.py` and the Linux rehearsal with fresh
-   keys. Compare verified inventories, versions, file contents and outcomes.
+   the [tagged reproduction command](doc/rehearsal.md#reproduce-from-a-clean-checkout)
+   with fresh keys. Compare verified inventories, versions, file contents and outcomes.
    Different keys change signatures and embedded trust. Build paths, compiler
    versions, timestamps, archive metadata and platform signing can change
    bytes. Compare exact digests only for identical controlled inputs.

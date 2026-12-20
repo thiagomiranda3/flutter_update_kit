@@ -45,6 +45,30 @@ The latest matching tag with a manifest wins within the scanned pages.
 A missing installer can justify a full build. Stop and investigate any
 signature, ABI, policy or checksum mismatch.
 
+## Check private GETs before rollout
+
+Use the signed local manifest and independently pinned verification key.
+Supply the canonical feed address without a query string. Pass a JSON object
+on standard input with temporary read URLs keyed by exact filenames.
+Include compressed sidecars and, for `--live`, the `update.json` grant.
+Limit input to 128 KiB of ASCII and each URL to 16 KiB. Keep grants out
+of logs and the export. Redirects and changes to the origin or path fail.
+
+```sh
+fvm dart run bin/update_kit.dart verify-remote out/update.json "$PUBLIC_KEY" \
+  https://storage.example.org/beta/update.json --get-urls-stdin --live --json < "$GET_GRANTS_FILE"
+```
+
+Each installer or sidecar grant must allow both the full GET and a GET with
+`Range: bytes=0-0`. Allow time for both requests. The check downloads full
+objects and may incur egress charges. Omit `--live` to verify staged objects
+before switching the feed. The object publisher still requires public reads.
+
+The [private HTTPS test](../test/https_publication_test.dart) denies a bare
+URL, checks the signed feed and installer, requests a one-byte range and
+reuses a 2 MiB local prefix. A test query token simulates the gateway.
+Private S3 and R2 grants still require a deployment trial.
+
 ## Stage on an object store
 
 These profiles implement a single-object HTTP contract tested with local

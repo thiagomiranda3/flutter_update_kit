@@ -409,6 +409,11 @@ to simple release filenames. Credentials, query parameters, fragments and
 redirects are rejected. Verification uses the local signed manifest and
 leaves the live feed untouched, even on the first release.
 
+For private hosting the development branch also accepts
+[`--get-urls-stdin`](doc/providers.md#check-private-gets-before-rollout). Keep
+the feed argument free of credentials and provide a separate JSON map of
+temporary GET URLs. Verification leaves the remote files untouched.
+
 The command downloads each signed file once, including AOT patches, modules
 and compressed sidecars. Budget for the full transfer. It checks HTTP 200,
 the exact content length, identity encoding and SHA-256 while streaming.

@@ -11,6 +11,66 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  testWidgets('Play resume requires a fresh offer after the session restarts', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final starts = <Map>[];
+    messenger.setMockMethodCallHandler(StoreDriver.channel, (call) async {
+      if (call.method == 'check') {
+        return {
+          'phase': starts.isEmpty ? 'idle' : 'downloading',
+          'version': '43',
+          'immediate': starts.isEmpty,
+          'resume': starts.isNotEmpty,
+          'priority': 4,
+          'bytes': starts.isEmpty ? 0 : 420,
+          'total': 1000,
+        };
+      }
+      expectSync(call.method, 'start');
+      starts.add(call.arguments as Map);
+      return true;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(StoreDriver.channel, null),
+    );
+    await tester.pumpWidget(
+      const MaterialApp(home: Scaffold(body: TextField())),
+    );
+    final draft = tester
+        .widget<EditableText>(find.byType(EditableText))
+        .controller;
+    const edit = TextEditingValue(
+      text: 'PATCH /ação',
+      selection: TextSelection(baseOffset: 11, extentOffset: 7),
+    );
+    draft.value = edit;
+    final original = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+    addTearDown(original.dispose);
+    final offer = (await original.check())!;
+    expect(await original.apply(expected: offer, immediate: true), isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await original.close();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final resumed = PlatformUpdates.withDriver(StoreDriver(true, 'BR'));
+    addTearDown(resumed.close);
+    final replacement = (await resumed.check())!;
+    expect(replacement.resume, isTrue);
+    expect(replacement.downloadFraction, 0.42);
+    await expectLater(resumed.apply(expected: offer), throwsStateError);
+    expect(starts, hasLength(1));
+    expect(await resumed.apply(expected: replacement), isTrue);
+    expect(starts.map((e) => e['resume']), [false, true]);
+    expect(starts.every((e) => e['immediate'] == true), isTrue);
+    expect(starts.first['request'], isNot(starts.last['request']));
+    expect(draft.value, edit);
+  });
+
   for (final android in [true, false]) {
     testWidgets(
       '${android ? "Play" : "StoreKit"} preserves the editor when the native request is cancelled',

@@ -46,3 +46,15 @@ retry and flexible Play delivery through the simulated service. The
 passed two tests covering the installed host channel, the product prompt
 veto and data recovery. Both used the revised draft checks. Actual store
 upgrades and relaunch still require eligible accounts on physical devices.
+
+
+## Session restart and fresh approval
+
+The [device run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50635913946)
+at `b20dd3f` passed on Android and iOS. An additional local widget test
+closes the original Play session while paused and creates a new session
+on resume. It checks a 42% transfer, refuses the previous approval, resumes
+the immediate flow with a fresh request ID and keeps an accented draft and
+backwards selection. This uses a simulated store channel and a live editor.
+A physical device still needs to demonstrate persistence across process
+death and the actual store installation.

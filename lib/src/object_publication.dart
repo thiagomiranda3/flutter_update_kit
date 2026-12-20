@@ -56,28 +56,11 @@ Future<void> publishObjects(
         : files.skip(1).map(p.basename).toList();
     final destinations = <String, Uri>{};
     for (final name in names) {
-      final raw = grants[name] ?? '';
-      // Require the literal public object URL before the query. URI
-      // normalization otherwise turns aliases such as /old/../ into a match.
-      final signed =
-          raw.length <= 16384 &&
-              raw.startsWith('${feed.resolve(name)}?') &&
-              !RegExp(r'[^!-~]').hasMatch(raw)
-          ? Uri.tryParse(raw)
-          : null;
-      if (signed == null ||
-          signed.userInfo.isNotEmpty ||
-          signed.hasFragment ||
-          signed.query.isEmpty ||
-          signed.scheme != 'https' ||
-          signed.host.isEmpty ||
-          signed.origin != feed.origin ||
-          signed.path != feed.resolve(name).path) {
-        throw const FormatException(
-          'Supply a temporary PUT URL for each exact object',
-        );
-      }
-      destinations[name] = signed;
+      destinations[name] = temporaryObjectUrl(
+        feed.resolve(name),
+        grants[name],
+        'PUT',
+      );
     }
     final previous = await _current(feed, client);
     if (previous != null) {

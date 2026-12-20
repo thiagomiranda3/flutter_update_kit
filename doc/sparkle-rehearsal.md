@@ -111,10 +111,32 @@ draft with `?q=café` and a selection from 16 to 20. Version 2 restores
 both, changes the query to `?q=chá` and reverses the selection from 19
 to 16. Version 3 must restore that second edit and selection.
 
+## Native installation and automatic relaunch
+
+Run `python3 -B tool/rehearse_sparkle.py --native` in a logged-in macOS
+desktop session. This mode uses the actual `MacUpdates` channel and
+a loopback server. The harness starts v1 in a temporary sandboxed editor
+with a unique identifier. The signed appcast advances after v2 restores
+the editor and matches the expected signed application tree.
+
+On 20 December 2026 the fixture introduced in `383b357` ran on macOS
+27.2.1 with Flutter 3.50.3 and Sparkle 2.11.0. The initial run archived
+kit `b20dd3f`. It served a 239,270-byte delta for v2 and deliberately
+returned HTTP 404 for the second delta. Sparkle requested the 16,833,487-byte
+v3 ZIP, installed it and relaunched the editor. The signed inventory matched
+on all three frames. Both draft values and selections survived. The server
+observed exactly two save callbacks and the final completion marker.
+
+The [Getman dev pilot](https://github.com/thiagomiranda3/Getman/tree/80ee5e82bace95ab30497516ace9704b29e4ce4a/tool/update_pilot)
+also ran with kit `b20dd3f`. Getman 203 flushed its tab, Sparkle installed
+the 1,400,222-byte delta and 204 reopened the saved tab. The alternative
+ZIP was 46,283,584 bytes. The separate launcher recovered from crash,
+timeout, late exit, repeat failure and a corrupt signature.
+
 ## Release limits
 
-Sparkle warned about mismatched code signing identities for the ad hoc
-builds. Developer ID, notarization and Gatekeeper remain unverified.
-The harness selected the full ZIP itself after signature rejection.
-Native Sparkle installation, relaunch, automatic fallback and distribution
-through a live host still need separate end-to-end tests.
+Sparkle warned about mismatched signing identities on the ad hoc builds.
+The native exercise uses a private application directory and disposable
+keys. Developer ID, notarization, Gatekeeper and production hosting remain
+unverified. The older `--frames` mode selects and launches each result
+itself for offline reconstruction tests.

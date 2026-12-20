@@ -1,5 +1,12 @@
 ## Unreleased
 
+* Verify private desktop downloads and range responses with
+  [`verify-remote --get-urls-stdin`](doc/providers.md#check-private-gets-before-rollout).
+  Supply temporary read URLs separately from the public feed address.
+* Reproduce a [Linux release](doc/rehearsal.md) on a second host, exercise
+  native Sparkle relaunch and check signed MSIX upgrades in the
+  [desktop test matrix](doc/exports.md#evidence-by-format).
+
 * Resume optional check schedules across launches and review an immutable
   copy of local diagnostics. Add [host lifecycle events](doc/lifecycle.md)
   and [optional WinSparkle integration](doc/winsparkle.md).

@@ -7,6 +7,38 @@ temporary copy with the fixture's own key, feed and sequence. The private
 CA is scoped to the test HTTP client. No system certificate is installed.
 All local test servers stop at teardown.
 
+## Reproduce from a clean checkout
+
+After installing the prerequisites below, run `python3 -B tool/reproduce.py`
+on Linux x86_64. It clones the committed revision, strips provider variables
+from the subprocess environment, runs three builds and checks both upgrade
+pairs over HTTPS and offline. Keep the final JSON line.
+
+For a tagged build, verify the full commit against the approved release
+record before executing the script. Pass both values from that record.
+The command checks the tag in both copies and runs the publisher suite
+with disposable keys. No tag is created.
+
+```sh
+python3 -B tool/reproduce.py --tag "$RELEASE_TAG" --commit "$APPROVED_COMMIT"
+```
+
+Record active setup and troubleshooting time after prerequisites separately
+from unattended commands. Keep this value with the report or pass a prior
+measurement with `--hands-on-seconds` outside CI. Automated runs leave
+this field null. The target is at most 900 seconds of hands-on work.
+Report the SDK, host, changes needed and differences in artifact metadata.
+Signing keys, signatures and build paths can change sizes.
+
+The [publisher job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636393051/job/156246510057)
+at `f400e90` ran the fresh checkout in 123.04 seconds. Scripted setup took
+11 seconds and builds took 17, 16 and 17 seconds. Each update transferred
+4,033,552 HTTP body bytes in six requests including three ranges. Both
+offline runs made zero requests. CI keeps only the three public example
+exports in a one-day artifact. The second runner checks its SHA-256 and
+receives the verification key separately through the first job's output.
+Both runners host their own isolated HTTPS origin.
+
 ## Build three AppImages
 
 Use Linux x86_64 with FVM, Python 3, Git, curl, OpenSSL, zstd, compiler,

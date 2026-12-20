@@ -76,6 +76,71 @@ void main() {
   });
 
   test(
+    'private promotion checks use exact grants for feed, body and range',
+    () async {
+      final grants = {
+        'update.json': '$feed?access=secret',
+        installer: '${feed.resolve(installer)}?token=secret',
+      };
+      final calls = <String?>[];
+      final client = MockClient((req) async {
+        expect(req.followRedirects, isFalse);
+        expect(req.url.toString(), grants[req.url.pathSegments.last]);
+        final range = req.headers['range'];
+        calls.add(range);
+        if (req.url.path == feed.path) {
+          return http.Response(plain.envelope, 200);
+        }
+        if (range == null) return http.Response.bytes(payload, 200);
+        return http.Response.bytes(
+          [payload.first],
+          206,
+          headers: {'content-range': 'bytes 0-0/3'},
+        );
+      });
+      for (final wrong in [
+        '',
+        'https://elsewhere.test/app.exe?t=secret',
+        '${feed.resolve(installer)}?t=secret#fragment',
+        '${feed.resolve("other")}/../app.exe?t=secret',
+      ]) {
+        await expectLater(
+          verifyRemoteAssets(
+            plain,
+            feed,
+            client,
+            live: true,
+            getGrants: {...grants, installer: wrong},
+          ),
+          throwsFormatException,
+        );
+      }
+      expect(calls, isEmpty);
+      await verifyRemoteAssets(
+        plain,
+        feed,
+        client,
+        live: true,
+        getGrants: grants,
+      );
+      expect(calls, [null, null, 'bytes=0-0']);
+      final expired = MockClient(
+        (req) async => throw http.ClientException('expired ${req.url}'),
+      );
+      await expectLater(
+        verifyRemoteAssets(plain, feed, expired, getGrants: grants),
+        throwsA(
+          isA<FormatException>().having(
+            (e) => e.toString(),
+            'redacted',
+            isNot(contains('secret')),
+          ),
+        ),
+      );
+    },
+  );
+
+  test(
     'only signed assets are fetched directly, never the live feed',
     () async {
       final calls = <(Uri, String?)>[];

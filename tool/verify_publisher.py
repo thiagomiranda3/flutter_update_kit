@@ -119,6 +119,12 @@ build:
     check(short_key.returncode == 1 and not short_key.stderr and
           json.loads(short_key.stdout) == {"verified": False, "message": "Check the signed manifest and public key"},
           "Wrong-length public key bypassed the sanitized JSON diagnostic")
+    for urls, code in [(b'{"broken":"PRIVATE', 64),
+                       (b'{"update.json":"https://other.invalid/update.json?token=PRIVATE"}', 1)]:
+        rejected = run(*verify_remote, "https://example.invalid/update.json", "--get-urls-stdin",
+                       "--live", "--json", data=urls, success=False)
+        check(rejected.returncode == code and b"PRIVATE" not in rejected.stdout + rejected.stderr
+              and json.loads(rejected.stdout)["verified"] is False, "Unexpected GET grant result")
     for bad_key in ("AA==", "PRIVATE-KEY!"):
         rejected = run("publish", "--provider", "s3", versioned / "update.json", bad_key,
                        "https://example.invalid/update.json", "--dry-run", success=False)

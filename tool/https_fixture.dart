@@ -12,14 +12,20 @@ final class HttpsFixture {
   final Directory _root;
   final HttpServer _server;
   final SecurityContext _trust;
+  final String? _requiredQuery;
   final Uri feed;
   // Optional loopback-only latency and status faults for transfer studies.
   final Future<int?> Function(HttpRequest)? _beforeResponse;
   final _tags = <(String, int, DateTime, DateTime), Future<String>>{};
   int _bytes = 0, _ranges = 0, _requests = 0;
 
-  HttpsFixture._(this._root, this._server, this._trust, this._beforeResponse)
-    : feed = Uri.https('127.0.0.1:${_server.port}', '/update.json');
+  HttpsFixture._(
+    this._root,
+    this._server,
+    this._trust,
+    this._beforeResponse,
+    this._requiredQuery,
+  ) : feed = Uri.https('127.0.0.1:${_server.port}', '/update.json');
 
   int get bytesServed => _bytes;
   int get rangeRequests => _ranges;
@@ -28,6 +34,7 @@ final class HttpsFixture {
   static Future<HttpsFixture> start(
     Directory root, {
     Future<int?> Function(HttpRequest)? beforeResponse,
+    String? requiredQuery,
   }) async {
     if (!Platform.isLinux && !Platform.isMacOS && !Platform.isWindows) {
       throw UnsupportedError('HTTPS fixture requires a desktop host');
@@ -43,7 +50,13 @@ final class HttpsFixture {
       0,
       identity,
     );
-    final host = HttpsFixture._(canonical, server, trust, beforeResponse);
+    final host = HttpsFixture._(
+      canonical,
+      server,
+      trust,
+      beforeResponse,
+      requiredQuery,
+    );
     server.listen(host._serve);
     return host;
   }
@@ -93,7 +106,7 @@ final class HttpsFixture {
         ? name.substring(0, name.length - 4)
         : name;
     if (uri.hasAuthority ||
-        uri.hasQuery ||
+        (_requiredQuery == null ? uri.hasQuery : uri.query != _requiredQuery) ||
         uri.hasFragment ||
         !releaseFilename.hasMatch(base) ||
         base.endsWith('.')) {

@@ -289,9 +289,13 @@ Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'verify-remote') {
     final options = args.skip(4).toSet();
     if (args.length != 4 + options.length ||
-        options.difference({'--live', '--json'}).isNotEmpty) {
+        options.difference({
+          '--live',
+          '--json',
+          '--get-urls-stdin',
+        }).isNotEmpty) {
       stderr.writeln(
-        'update_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json]',
+        'update_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json] [--get-urls-stdin]',
       );
       exitCode = 64;
       return;
@@ -318,6 +322,18 @@ Future<void> main(List<String> args) async {
       exitCode = 1;
       return;
     }
+    Map<String, String>? grants;
+    if (options.contains('--get-urls-stdin')) {
+      try {
+        grants = Map<String, String>.from(
+          jsonDecode(await _credentialInput(128 * 1024)),
+        );
+      } on Object {
+        report('Supply temporary GET URLs as a JSON object on stdin');
+        exitCode = 64;
+        return;
+      }
+    }
     final client = http.Client();
     try {
       await verifyRemoteAssets(
@@ -325,6 +341,7 @@ Future<void> main(List<String> args) async {
         feed,
         client,
         live: options.contains('--live'),
+        getGrants: grants,
       );
       stdout.writeln(
         jsonEncode({
@@ -867,7 +884,7 @@ Future<void> main(List<String> args) async {
       'update_kit release macos PROJECT < private.key\n'
       'update_kit fetch-previous PROJECT MANIFEST|--feed CACHE\n'
       'update_kit publish --provider github|local|static|s3|r2|minio|b2|azure MANIFEST PUBLIC DEST [--dry-run] [--promote]\n'
-      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json]\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json] [--get-urls-stdin]\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;
