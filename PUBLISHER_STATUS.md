@@ -29,7 +29,11 @@ The [Getman pilot](https://github.com/thiagomiranda3/flutter_update_kit/actions/
 recovered the selected version after damage to both installations. Local
 checks passed 492 package tests with Zstandard, five example tests,
 27 Python tests and 15 Node feed cases. The compatibility probe exercises
-all four published previews. See the [maintainer review](doc/release-review.md).
+all four published previews. The [desktop suite](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50644359840)
+and [six platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50644359807)
+passed at `2f73828`, including the Windows preflight and full Pana score.
+Two additional interrupted repair and selection tests ran locally at
+`89bf789`. See the [maintainer review](doc/release-review.md).
 
 ## Earlier preview verification
 

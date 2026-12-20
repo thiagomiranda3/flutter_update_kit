@@ -51,7 +51,13 @@ an interrupted publication leaves the previous release available.
 - [x] Recover interrupted trials and interrupted data restoration.
 - [x] Watch for crashes after readiness during a probation period.
 - [x] Detect repeated failures and enter recovery when neither slot boots.
-- [ ] Verify platform signatures and available space before installing.
+- [x] Verify platform signatures and available space before installing.
+  The opt-in `InstallerPreflight` combines host trust and the destination
+  budget. [Windows at `2f73828`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50644359840/job/156271472262)
+  accepted a pinned SDK executable, refused a mismatched certificate and
+  an oversized installation, and blocked an unsigned MSIX. The [host
+  configuration](PLATFORMS.md) must supply a platform policy. Production
+  credentials and interactive distribution checks remain separate.
 - [x] Test early exits, readiness timeouts and failed profile migrations.
   The [compiled Linux launcher](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50540448526/job/155946869538)
   also recovered after abrupt termination with a migrated copy and a
