@@ -29,6 +29,9 @@ fi
 for revision in 1 2 3; do
   signer="$work/seed"
   if [[ $revision == 3 ]]; then
+    # Keep v2 available for the independent MSI, prerequisites and ZIP checks.
+    printf 'KIT_INSTALL_FIXTURE=%s\n' "$work" >> "$GITHUB_ENV"
+
     # Rebuild from committed source, the retained seed and the signed v2 export.
     mkdir "$work/fresh"
     tar xf - -C "$work/fresh" < "$work/source.tar"
@@ -84,4 +87,3 @@ YAML
 done
 popd > /dev/null
 MSYS2_ARG_CONV_EXCL='*' KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work" "$public" "$KIT_FORMAT"
-printf 'KIT_INSTALL_FIXTURE=%s\n' "$work" >> "$GITHUB_ENV"

@@ -11,7 +11,10 @@ try {
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Expected a standard user token' }
     $env:NODE_OPTIONS = "--require=$work/fixture.cjs"
     $app = "$work/application"
-    Move-Item "$work/launcher/bundle" $app
+    # The compiler created the source as the build user. A standard user
+    # needs only read access to that distribution and owns the installed copy.
+    Copy-Item -LiteralPath "$work/launcher/bundle" -Destination $app -Recurse
+    if (!(Test-Path "$app/bin/portable.exe")) { throw 'Missing portable launcher copy' }
     New-Item -ItemType Directory "$app/bin/data/original" | Out-Null
     Set-Content "$app/bin/data/original/draft" 'saved' -Encoding ascii -NoNewline
     Expand-Archive "$work/export1/app.zip" "$app/bin/versions/1.0.0"
@@ -21,7 +24,16 @@ try {
         Invoke-Launcher '--stage' "$work/tree$v" "$v.0.0" (Get-Content "$work/$v.sig")
         Invoke-Launcher
         if ($v -eq 2) {
-            Move-Item $app "$work/moved app"
+            # The launcher has exited. Retry briefly while Windows releases handles.
+            for ($attempt = 0; $attempt -lt 10; $attempt++) {
+                try {
+                    Move-Item -LiteralPath $app -Destination "$work/moved app" -ErrorAction Stop
+                    break
+                } catch [System.UnauthorizedAccessException], [System.IO.IOException] {
+                    if ($attempt -eq 9) { throw }
+                    Start-Sleep -Milliseconds 300
+                }
+            }
             $app = "$work/moved app"
         }
         Invoke-Launcher
@@ -33,6 +45,7 @@ try {
     $result = 'ok'
 } catch {
     $result = "$_ at $($_.ScriptStackTrace)"
+    if (Test-Path "$work/events") { $result += ' events: ' + (Get-Content "$work/events" -Raw) }
 }
 Set-Content "$work/status.tmp" $result
 Move-Item "$work/status.tmp" "$work/result.txt"
