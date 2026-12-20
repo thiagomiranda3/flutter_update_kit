@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           repository: thiagomiranda3/Getman
-          ref: dacd399ea10b38f95d65a242a30219a690e7b43f
+          ref: 80ee5e82bace95ab30497516ace9704b29e4ce4a
           persist-credentials: false
           path: getman
       - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
@@ -68,7 +68,7 @@ jobs:
           from pathlib import Path
           path = Path("pubspec.yaml")
           text = path.read_text()
-          start = text.index("  flutter_update_kit:\n")
+          start = text.index("  flutter_update_kit:")
           end = text.index("  get_it:", start)
           path.write_text(text[:start] + "  flutter_update_kit:\n    path: ../kit\n" + text[end:])
           PY
@@ -101,7 +101,16 @@ jobs:
         if: failure() && matrix.target == 'windows'
         run: |
           find getman/build/windows -name CMakeConfigureLog.yaml -exec grep -Ei 'error |failed|not found|D_SILENCE|compiler identification' {} \; | cut -c1-320 | tail -35
+      - name: Compile the external launcher
+        working-directory: kit
+        run: dart pub global run fvm:main dart build cli --target=bin/launch.dart --output=build/launcher
+      - name: Verify a signed Getman runner on a disposable Windows host
+        if: matrix.target == 'windows' && github.event_name == 'workflow_dispatch'
+        working-directory: kit
+        shell: powershell
+        run: ./.github/probes/getman_windows.ps1
       - name: Verify patch delivery, vault rotation, saved request, draft and rollback
+        if: matrix.target == 'linux' || github.event_name != 'workflow_dispatch'
         working-directory: kit
         run: |
           display=()

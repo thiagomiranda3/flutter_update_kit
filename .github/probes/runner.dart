@@ -10,9 +10,9 @@ import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/preflight.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/supervisor.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
+
+import '../../tool/https_fixture.dart';
 
 Future<void> main(List<String> args) async {
   final getman = args.length == 1 && args.single == '--getman';
@@ -74,20 +74,28 @@ Future<void> main(List<String> args) async {
   var feedRequests = 0;
   var patchRequests = 0;
   var nativeRequests = 0;
-  final transport = MockClient((request) async {
-    final path = request.url.pathSegments.last;
-    if (path == 'update.json') {
-      feedRequests++;
-      return http.Response(wire, 200);
-    }
-    if (path == 'code.aot') {
-      patchRequests++;
-      return missing ? http.Response('', 404) : http.Response.bytes(patch, 200);
-    }
-    if (path != name) throw StateError('Unknown asset');
-    nativeRequests++;
-    return http.Response.bytes(fallback, 200);
-  });
+  final site = await staging.createTemp('site-');
+  await File(p.join(site.path, 'update.json')).writeAsString(wire);
+  await File(p.join(site.path, 'code.aot')).writeAsBytes(patch);
+  await File(p.join(site.path, name)).writeAsBytes(fallback);
+  final host = await HttpsFixture.start(
+    site,
+    beforeResponse: (request) async {
+      final path = request.uri.pathSegments.last;
+      if (path == 'update.json') {
+        feedRequests++;
+      } else if (path == 'code.aot') {
+        patchRequests++;
+        if (missing) return 404;
+      } else if (path == name) {
+        nativeRequests++;
+      } else {
+        return 404;
+      }
+      return null;
+    },
+  );
+  final transport = host.client();
   final kit = UpdateKit(
     app: app,
     target: release.target,
@@ -96,7 +104,7 @@ Future<void> main(List<String> args) async {
     current: '1.0.0',
     publicKey: base64Encode((await signer.extractPublicKey()).bytes),
     storage: staging,
-    feed: Uri.https('updates.invalid', '/update.json'),
+    feed: host.feed,
     freeBytes: availableBytes,
     client: transport,
     recheckAot: true,
@@ -143,6 +151,7 @@ Future<void> main(List<String> args) async {
   } finally {
     kit.dispose();
     transport.close();
+    await host.close();
   }
   final retry = await stageRunnerPatch(
     supervisor: supervisor,
@@ -193,11 +202,70 @@ Future<void> main(List<String> args) async {
   } else {
     await render(staged);
   }
-  Future<LaunchResult> launch(String action) => supervisor.run(
-    installed,
-    staged,
-    environment: {'KIT_PROFILE_ACTION': action},
+  final pin = Platform.environment['KIT_TEST_CERTIFICATE'];
+  final external = getman && (Platform.isLinux || pin != null);
+  final config = File(p.join(staging.path, 'launcher.json'));
+  final launcher = p.join(
+    'build',
+    'launcher',
+    'bundle',
+    'bin',
+    Platform.isWindows ? 'launch.exe' : 'launch',
   );
+  if (getman) {
+    Map<String, String> slot(BundleSlot value) => {
+      'directory': value.root.absolute.path,
+      'version': value.version,
+      'signature': value.signature,
+    };
+    await config.writeAsString(
+      jsonEncode({
+        'app': app,
+        'entry': entry,
+        'publicKey': base64Encode((await key.extractPublicKey()).bytes),
+        'certificate': pin ?? '0' * 40,
+        'journal': supervisor.journal.path,
+        'profiles': profiles.root.path,
+        'base': slot(installed),
+        'candidate': slot(staged),
+      }),
+    );
+    if (!external) {
+      final denied = await Process.run(launcher, [config.path]);
+      if (denied.exitCode != 78 || await supervisor.journal.exists()) {
+        throw StateError('Expected platform trust refusal');
+      }
+      stdout.writeln(
+        'External launcher refused untrusted Getman runner. '
+        'Remaining tests use the in-process supervisor.',
+      );
+    }
+  }
+  Future<LaunchResult> launch(String action) async {
+    final env = {'KIT_PROFILE_ACTION': action};
+    if (!external) return supervisor.run(installed, staged, environment: env);
+    final result = await Process.run(launcher, [
+      config.path,
+    ], environment: env).timeout(const Duration(seconds: 120));
+    if (result.exitCode != 0) {
+      throw StateError('Launcher failed: ${result.stderr}');
+    }
+    final report = await supervisor.inspectInstallations(installed, staged);
+    if (report.selected != JournalSelection.base &&
+        report.selected != JournalSelection.candidate) {
+      throw StateError('Missing launcher selection');
+    }
+    final rollback = report.selected == JournalSelection.base;
+    stdout.writeln(
+      'External Getman launcher selected ${report.selected.name} after $action',
+    );
+    return (
+      version: rollback ? installed.version : staged.version,
+      rolledBack: rollback,
+      exitCode: result.exitCode,
+    );
+  }
+
   final accepted = await launch('migrate');
   if (accepted.rolledBack ||
       accepted.exitCode != 0 ||
