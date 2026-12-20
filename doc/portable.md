@@ -95,3 +95,28 @@ rolls back a failed trial and compares original, edited and failed profiles.
 Other cases simulate missing storage, read-only permissions, an unmounted
 staging tree and low space. This does not validate physical removal, a
 production Windows certificate, or Windows desktop stdout plumbing.
+
+## Exercise an actual volume on macOS
+
+On a development Mac, run this optional probe as a normal user. It creates
+a fresh 32 MiB HFS+ disk image under a private temporary directory, mounts
+it without opening Finder and detaches only that image. It requires
+`hdiutil` and uses disposable signed shell fixtures. The platform callback
+accepts only the test scenario by construction. Do not use it to assess
+distribution trust.
+
+```sh
+fvm dart run tool/portable_volume.dart --isolated-disk-image
+```
+
+Two runs on 20 December 2026 with the `94d48a3` library measured
+32,722,944 free bytes. Staging a signed 40 MiB payload failed before
+activation. After remounting the volume read-only the OS returned EROFS.
+Both attempts preserved the only selected version and the original draft.
+
+For a separate installation the probe detached the source volume after
+resolving the source and before the first copy. Version 1 still opened the
+draft. A new attempt with the source remounted succeeded. Version 2 opened
+the draft after the volume was detached again. The test covers filesystem
+disappearance. Physical device failure or loss of power while the controller
+is writing requires a separate hardware test.
