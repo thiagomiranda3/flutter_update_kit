@@ -10,9 +10,11 @@ PlatformUpdates setup({
   DesktopFeed? desktop,
   PlatformUpdates? updates,
   bool checkOnStart = true,
+  Duration? checkInterval,
   void Function(PlatformOffer? offer)? onChecked,
   void Function(Object error)? onError,
 }) {
+  _validateInterval(checkInterval);
   if (updates != null && (updates.isClosed || desktop != null)) {
     throw ArgumentError('Supply one open session or desktop configuration');
   }
@@ -22,20 +24,26 @@ PlatformUpdates setup({
   if (session._version != null && session._version != version) {
     throw ArgumentError('Installed version differs from the supplied session');
   }
+  if (session._prompt ||
+      session._waitingForFrame ||
+      session._interval != null) {
+    throw StateError('Session already scheduled');
+  }
   session._version = version;
-  if (checkOnStart) {
+  session._interval = checkInterval;
+  session._onChecked = onChecked;
+  session._onError = onError;
+  if (checkOnStart || checkInterval != null) {
+    session._waitingForFrame = true;
     afterFirstFrame(() {
       if (session.isClosed) return;
-      unawaited(
-        session.check().then<void>(
-          (offer) {
-            if (!session.isClosed) onChecked?.call(offer);
-          },
-          onError: (Object error, StackTrace trace) {
-            if (!session.isClosed) onError?.call(error);
-          },
-        ),
-      );
+      session._waitingForFrame = false;
+      if (checkOnStart && session._applying == null) {
+        session._automaticCheck();
+      } else {
+        session._schedule();
+        session._notify();
+      }
     });
   }
   return session;

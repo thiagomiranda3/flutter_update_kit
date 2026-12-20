@@ -413,6 +413,151 @@ void main() {
     },
   );
 
+  testWidgets(
+    'headless checks wait for the first frame and reschedule after settlement',
+    (tester) async {
+      final driver = _PendingSetup();
+      final seen = <Object?>[];
+      final session = FlutterUpdateKit.setup(
+        version: '1',
+        updates: PlatformUpdates.withDriver(driver),
+        checkOnStart: false,
+        checkInterval: const Duration(seconds: 10),
+        onChecked: seen.add,
+        onError: seen.add,
+      );
+      expect(session.status.nextCheck, isNull);
+      await tester.pump();
+      expect(driver.checks, 0);
+      expect(session.status.nextCheck?.isUtc, isTrue);
+      session.setCheckInterval(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(driver.checks, 1);
+      expect(session.status.nextCheck, isNull);
+      session.setCheckInterval(const Duration(seconds: 3));
+      await tester.pump(const Duration(minutes: 1));
+      expect(driver.checks, 1);
+      driver.pending.complete(const PlatformOffer('2'));
+      await tester.pump();
+      expect(session.status.nextCheck, isNotNull);
+      expect(seen, [session.available]);
+      await tester.pump(const Duration(seconds: 2));
+      expect(driver.checks, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(driver.checks, 2);
+      expect(seen, hasLength(2));
+      expect(
+        () => session.setCheckInterval(Duration.zero),
+        throwsArgumentError,
+      );
+      session.setCheckInterval(null);
+      expect(session.status.nextCheck, isNull);
+      await tester.pump(const Duration(minutes: 1));
+      expect(driver.checks, 2);
+      session.setCheckInterval(const Duration(seconds: 1));
+      session.dispose();
+      expect(session.status.nextCheck, isNull);
+      await tester.pump(const Duration(seconds: 2));
+      expect(driver.checks, 2);
+    },
+  );
+
+  testWidgets('a handoff and a retry deadline defer the next automatic check', (
+    tester,
+  ) async {
+    final driver = _ThrottledDriver();
+    final session = FlutterUpdateKit.setup(
+      version: '1',
+      updates: PlatformUpdates.withDriver(driver),
+      checkInterval: const Duration(seconds: 2),
+    );
+    addTearDown(session.dispose);
+    await tester.pump();
+    await tester.pump();
+    expect(driver.checks, 1);
+    await expectLater(session.apply(), throwsStateError);
+    expect(session.status.retryAt, isNotNull);
+    expect(
+      session.status.nextCheck!.difference(DateTime.now()).inSeconds,
+      inInclusiveRange(28, 30),
+    );
+    await tester.pump(const Duration(seconds: 29));
+    expect(driver.checks, 1);
+    driver.checkCooldown = const Duration(seconds: 5);
+    await tester.pump(const Duration(seconds: 1));
+    expect(driver.checks, 1);
+    driver.checkCooldown = Duration.zero;
+    await tester.pump(const Duration(seconds: 5));
+    expect(driver.checks, 2);
+    expect(session.status.error, isNull);
+    expect(session.status.retryAt, isNull);
+    session.dispose();
+  });
+
+  testWidgets('a slow apply holds polling until its own future completes', (
+    tester,
+  ) async {
+    final driver = _Controlled()..phase = 'idle';
+    final seen = <Object?>[];
+    final session = FlutterUpdateKit.setup(
+      version: '1',
+      updates: PlatformUpdates.withDriver(driver),
+      checkInterval: const Duration(seconds: 1),
+      onChecked: seen.add,
+      onError: seen.add,
+    );
+    await tester.pump();
+    await tester.pump();
+    final apply = session.apply();
+    await tester.pump(const Duration(minutes: 1));
+    expect(seen, hasLength(1));
+    expect(session.status.nextCheck, isNull);
+    expect(session.cancelDownload(), isTrue);
+    expect(await apply, isFalse);
+    driver.offline = true;
+    await tester.pump(const Duration(seconds: 1));
+    expect(seen.last, isA<StateError>());
+    expect(session.status.error, same(seen.last));
+    session.dispose();
+  });
+
+  testWidgets(
+    'the provider owns the deadline and suspends it outside the foreground',
+    (tester) async {
+      final driver = _Driver();
+      final session = PlatformUpdates.withDriver(driver);
+      Widget page(int seconds) => MaterialApp(
+        home: Scaffold(
+          body: UpdateKitProvider(
+            version: '1',
+            updates: session,
+            checkInterval: Duration(seconds: seconds),
+            child: const Text('Host'),
+          ),
+        ),
+      );
+      await tester.pumpWidget(page(15));
+      await tester.pumpAndSettle();
+      expect(session.status.nextCheck, isNotNull);
+      expect(
+        () => session.setCheckInterval(const Duration(seconds: 2)),
+        throwsStateError,
+      );
+      await tester.pumpWidget(page(3));
+      await tester.pump(const Duration(seconds: 3));
+      expect(driver.checks, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      expect(session.status.nextCheck, isNull);
+      await tester.pump(const Duration(minutes: 1));
+      expect(driver.checks, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(driver.checks, 3);
+      await tester.pumpWidget(const SizedBox());
+      expect(session.status.nextCheck, isNull);
+    },
+  );
+
   testWidgets('disposing before the first frame keeps setup offline', (
     tester,
   ) async {

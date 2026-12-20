@@ -36,6 +36,9 @@ final class PlatformStatus {
   /// UTC completion of the last successful check, including a current result.
   final DateTime? lastSuccess;
 
+  /// UTC deadline of the active foreground or headless check timer.
+  final DateTime? nextCheck;
+
   /// Earliest UTC retry indicated by the driver when sampled.
   final DateTime? retryAt;
 
@@ -59,6 +62,7 @@ final class PlatformStatus {
     required this.operation,
     required this.lastAttempt,
     required this.lastSuccess,
+    required this.nextCheck,
     required this.retryAt,
     required this.error,
     required this.progress,

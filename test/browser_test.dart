@@ -40,6 +40,11 @@ void main() {
     expect(requests, 1);
     expect(seen, [session.available]);
     expect(session.available?.version, '2.0.0');
+    expect(session.status.currentVersion, '1.0.0');
+    expect(session.status.offeredVersion, '2.0.0');
+    expect(session.status.pendingRestart, isNull);
+    expect(session.status.bytesPerSecond, isNull);
+    expect(session.status.lastSuccess, isNotNull);
     expect(reloads, 0);
   });
 

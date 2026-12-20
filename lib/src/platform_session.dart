@@ -12,6 +12,7 @@ import 'platform_contract.dart';
 import 'platform_status.dart';
 
 part 'setup_binding.dart';
+part 'platform_schedule.dart';
 
 /// One update session per application. Dispose it when its owning host exits.
 ///
@@ -27,6 +28,27 @@ class PlatformUpdates {
   bool _disposed = false;
   Future<void>? _closing;
   String? _version;
+  Duration? _interval;
+  Timer? _timer;
+  DateTime? _nextCheck;
+  bool _prompt = false;
+  bool _waitingForFrame = false;
+  void Function(PlatformOffer?)? _onChecked;
+  void Function(Object)? _onError;
+
+  /// Set or disable periodic headless checks. Configure a mounted prompt
+  /// through its checkInterval instead. A running operation finishes first.
+  void setCheckInterval(Duration? interval) {
+    if (_disposed || _prompt) {
+      throw StateError('Session closed or prompt owned');
+    }
+    _validateInterval(interval);
+    if (_interval == interval) return;
+    _interval = interval;
+    _schedule();
+    _notify();
+  }
+
   DateTime? _lastAttempt, _lastSuccess;
   Object? _error;
   StoreProgress? _sample;
@@ -67,6 +89,7 @@ class PlatformUpdates {
           : PlatformOperation.applying,
       lastAttempt: _lastAttempt,
       lastSuccess: _lastSuccess,
+      nextCheck: _nextCheck,
       retryAt: wait > Duration.zero ? DateTime.now().toUtc().add(wait) : null,
       error: _error,
       progress: _sample,
@@ -184,6 +207,7 @@ class PlatformUpdates {
     _speed = null;
     _ready = null;
     _error = null;
+    if (!_prompt) _cancelTimer();
     _lastAttempt = DateTime.now().toUtc();
     // A host callback can synchronously reenter the session.
     final pending = Completer<PlatformOffer?>();
@@ -219,6 +243,7 @@ class PlatformUpdates {
       rethrow;
     } finally {
       _checking = null;
+      _schedule();
       _notify();
     }
   }
@@ -267,6 +292,7 @@ class PlatformUpdates {
     if (stageOnly && (!supportsStaging || offer.phase == 'ready')) {
       return Future.error(StateError('No installer to stage'));
     }
+    if (!_prompt) _cancelTimer();
     _action = action;
     final pending = Completer<bool>();
     _applying = pending.future;
@@ -305,6 +331,7 @@ class PlatformUpdates {
     } finally {
       _applying = null;
       _action = null;
+      _schedule();
       _notify();
     }
   }
@@ -330,6 +357,9 @@ class PlatformUpdates {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _cancelTimer();
+    _onChecked = null;
+    _onError = null;
     _offer = null;
     _sample = null;
     _speed = null;
