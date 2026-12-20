@@ -64,6 +64,27 @@ void main() {
     },
   );
 
+  test('generated AppImage settings require one matching target and output', () async {
+    await file.writeAsString(
+      '$common${feed}build: {format: appimage, out: dist, autoMapFrom: previous.AppImage}',
+    );
+    final project = await readProject(file);
+    expect(project.build['out'], p.join(root.path, 'dist'));
+    expect(
+      project.build['autoMapFrom'],
+      p.join(root.path, 'previous.AppImage'),
+    );
+    expect(jsonEncode(project.runtime), isNot(contains('previous.AppImage')));
+    for (final config in [
+      'format: appimage',
+      'format: appimage, out: dist, installer: file.AppImage',
+      'format: appimage, out: dist, base: source',
+      'format: invalid, out: dist',
+    ]) {
+      await file.writeAsString('$common${feed}build: {$config}');
+      await expectLater(readProject(file), throwsFormatException);
+    }
+  });
   for (final github in [true, false]) {
     test(
       'public runtime matches the offline project, github=$github',

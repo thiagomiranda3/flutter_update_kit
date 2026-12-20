@@ -8,6 +8,7 @@ import 'package:flutter_update_kit/aot_plan.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
+import 'package:flutter_update_kit/src/appimage_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
@@ -63,6 +64,49 @@ Release _fit(Release release) {
 }
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'release') {
+    if (args.length != 8) {
+      stderr.writeln(
+        'update_kit release TARGET PROJECT BUNDLE RUNNER PNG APPIMAGETOOL RUNTIME < seed',
+      );
+      exitCode = 64;
+      return;
+    }
+    final project = await readProject(File(args[2]));
+    final config = project.build;
+    if (project.runtime.target != args[1] || config['format'] != 'appimage') {
+      throw const FormatException(
+        'Choose the configured Linux target and build.format appimage',
+      );
+    }
+    await _stageOutput(Directory(config['out']).absolute, (output) async {
+      await _writeRelease(
+        config,
+        output,
+        publicKey: project.runtime.publicKey,
+        generateInstaller: () => buildAppImage(
+          config: project.runtime,
+          bundle: Directory(args[3]),
+          runner: args[4],
+          icon: File(args[5]),
+          tool: File(args[6]),
+          runtime: File(args[7]),
+          output: output,
+        ),
+      );
+      final expected = {p.basename(config['installer']), 'update.json'};
+      if (config['zstdPath'] != null) {
+        expected.add('${p.basename(config['installer'])}.zst');
+      }
+      await for (final node in output.list(followLinks: false)) {
+        if (node is! File || !expected.contains(p.basename(node.path))) {
+          throw const FormatException('Unexpected file in release output');
+        }
+      }
+    });
+    stdout.writeln('Prepared signed AppImage release');
+    return;
+  }
   if (args.isNotEmpty && args.first == 'doctor') {
     final flags = args.skip(2).toSet();
     if (args.length < 2 ||
@@ -361,6 +405,9 @@ Future<void> main(List<String> args) async {
       project?.build ??
       jsonDecode(await input.readAsString()) as Map<String, dynamic>;
   if (project != null) {
+    if (config['format'] != null) {
+      throw ArgumentError('Use release for generated packages');
+    }
     if (args.first == 'sign') {
       throw ArgumentError('Use build or pack with a desktop project');
     }
@@ -412,18 +459,7 @@ Future<void> main(List<String> args) async {
     throw ArgumentError('pack selects the module or AOT payload');
   }
   final destination = Directory(config['out']).absolute;
-  Future<void> requireFreshOutput() async {
-    if (await FileSystemEntity.type(destination.path, followLinks: false) !=
-        FileSystemEntityType.notFound) {
-      throw ArgumentError('Use a fresh output directory');
-    }
-  }
-
-  await requireFreshOutput();
-  await destination.parent.create(recursive: true);
-  final output = await destination.parent.createTemp('.update-kit-');
-  var committed = false;
-  try {
+  await _stageOutput(destination, (output) async {
     final file = await pack(result, next, output);
     if (file != null) {
       if (config['baseline'] == null) {
@@ -444,6 +480,26 @@ Future<void> main(List<String> args) async {
       config['differential'] = true;
     }
     await _writeRelease(config, output, publicKey: project?.runtime.publicKey);
+  });
+}
+
+Future<void> _stageOutput(
+  Directory destination,
+  Future<void> Function(Directory) stage,
+) async {
+  Future<void> requireFreshOutput() async {
+    if (await FileSystemEntity.type(destination.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      throw ArgumentError('Use a fresh output directory');
+    }
+  }
+
+  await requireFreshOutput();
+  await destination.parent.create(recursive: true);
+  final output = await destination.parent.createTemp('.update-kit-');
+  var committed = false;
+  try {
+    await stage(output);
     await requireFreshOutput();
     await output.rename(destination.path);
     committed = true;
@@ -458,6 +514,7 @@ Future<void> _writeRelease(
   Map<String, dynamic> config,
   Directory? output, {
   String? publicKey,
+  Future<File> Function()? generateInstaller,
 }) async {
   Future<Artifact?> asset(String field) async {
     final path = config[field] as String?;
@@ -490,6 +547,10 @@ Future<void> _writeRelease(
     throw const FormatException(
       'Manifest signer differs from the desktop project public key',
     );
+  }
+  if (generateInstaller != null) {
+    config['installer'] = (await generateInstaller()).path;
+    config['differential'] = true;
   }
   var installer = await asset('installer');
   final module = await asset('module');

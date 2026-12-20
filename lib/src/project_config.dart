@@ -143,6 +143,9 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
   for (final key in fields.keys) {
     final value = fields[key];
     switch (key) {
+      case 'format':
+        if (value != 'appimage') invalid();
+        out[key] = value;
       case 'base' ||
           'next' ||
           'out' ||
@@ -216,7 +219,22 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
       (out['rollout'] ?? 100) != 100) {
     invalid();
   }
-  if (out['installer'] case final String file) {
+  if (out['format'] == 'appimage') {
+    if (!(out['target'] as String).startsWith('linux-') ||
+        out['out'] == null ||
+        const {
+          'installer',
+          'aotBuild',
+          'base',
+          'next',
+          'assets',
+          'entry',
+          'serviceFunctions',
+          'restoreAssets',
+        }.any(out.containsKey)) {
+      invalid();
+    }
+  } else if (out['installer'] case final String file) {
     final exts = (out['target'] as String).startsWith('windows-')
         ? const ['.exe', '.msix']
         : const ['.AppImage', '.deb', '.rpm'];
