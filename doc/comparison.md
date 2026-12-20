@@ -30,6 +30,32 @@ The observed median difference was smaller than the variation between
 launches. Dependency resolution and hands-on setup are excluded. The kit
 built first. This benchmark does not measure auto_updater installation.
 
+### Windows appcast checks
+
+The [Windows job at `91f20ad`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50644020241/job/156270448751)
+ran both paths in the same release executable, alternating which path
+went first. Each process got an empty profile. Both paths displayed the
+editor, saved the draft and issued a GET to a loopback server that never
+responded. The harness polls for the editor marker every 2 ms. The DLL
+and Flutter plugin are present in both cases.
+
+| Windows adapter | Launches in ms | Median ms | Highest peak RSS, bytes |
+|---|---|---:|---:|
+| Kit WinSparkle preview | 521.1, 520.6, 505.5, 495.7, 526.4, 498.2 | 513.05 | 95,961,088 |
+| auto_updater 2.0.0 with auto_updater_winsparkle 1.0.0 | 623.8, 627.3, 585.8, 153.9, 584.9, 158.8 | 585.35 | 104,214,528 |
+
+The kit's preview made a Dart HTTP request using a fixture transport
+that mapped just the expected HTTPS appcast to loopback HTTP. The plugin
+started a native background check against that same endpoint. The kit
+defers native review until approval. Launch times varied by more than the
+difference between medians. This experiment excludes TLS, delivery and
+interactive installation. The separate native check rejected a damaged
+signature and intercepted the valid payload once, before execution.
+
+Manually dispatch `winsparkle.yml` to rerun. The pinned auto_updater
+package has macOS and Windows adapters. Linux is covered by the installer
+experiment below.
+
 ## Differential package sizes
 
 The [package harness](../tool/compare_macos.py) used kit `383b357` with

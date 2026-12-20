@@ -5,7 +5,33 @@ Development checkpoint for 20 December 2026. The
 adds desktop packaging, offline recovery and private download verification. See the [migration guide](MIGRATION.md)
 and the [roadmap](BACKLOG.md) for release criteria.
 
-## Preview verification
+## Published preview and follow-up work
+
+[`0.3.0-dev.4`](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.4)
+is the [`main` revision `add35d3`](https://github.com/thiagomiranda3/flutter_update_kit/commit/add35d35bab4db302923dd543ffbf938a3c2fd0f).
+[Archive verification](CONTRIBUTING.md#verify-the-published-preview)
+matched all 269 files. All seven suites passed at that revision.
+
+| Suite | Evidence |
+|---|---|
+| Desktop | [Windows, Linux and macOS](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630283) |
+| Platform builds and Pana | [Six builds and 160/160](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630129) |
+| Windows installers | [Inno Setup and NSIS](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630140) |
+| WinSparkle | [Native DLL](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630211) |
+| Getman | [Windows and Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630086) |
+| AppImage | [Publisher and receiver](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630079) |
+| Mobile | [Emulator and simulator](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630118) |
+
+**After publication**, the source branch added [confirmed local repair](README.md#whole-application-recovery),
+installation-volume preflight, [private object publication](doc/providers.md#publish-with-private-read-access),
+[low-space recovery](doc/portable.md) and [Windows and Linux comparisons](doc/comparison.md).
+The [Getman pilot](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50643166982)
+recovered the selected version after damage to both installations. Local
+checks passed 492 package tests with Zstandard, five example tests,
+27 Python tests and 15 Node feed cases. The compatibility probe exercises
+all four published previews. See the [maintainer review](doc/release-review.md).
+
+## Earlier preview verification
 
 The [desktop tests](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970868)
 and [six platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970899)
@@ -71,7 +97,7 @@ checks the saved request and restores two different selections.
   Compare real request counts, body bytes, restart latency and editor state
   with the runner measurements.
 - [ ] Rehearse withdrawal and recovery on that host. Extend the
-  [local macOS comparison](doc/comparison.md) with independent setup and
+  [desktop comparisons](doc/comparison.md) with independent setup and
   installation timing. The current results cover auto_updater startup
   and Velopack packaging and reconstruction.
 

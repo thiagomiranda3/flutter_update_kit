@@ -98,8 +98,10 @@ an interrupted publication leaves the previous release available.
 - [x] Exercise public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted
   mirrors with simulated responses, including temporary GETs and resumption.
 - [ ] Validate temporary GETs and ranges against live private S3 and R2 buckets.
-  [Private verification](doc/providers.md) at `93d650e` passed with temporary
-  GET grants on loopback HTTPS. No live bucket was used.
+  [Private publication](doc/providers.md#publish-with-private-read-access)
+  passed with temporary grants on a disposable MinIO server. At `9cfce29`
+  an interrupted PUT left the previous policy intact. A stale ETag failed
+  after promotion. Live AWS and Cloudflare credentials are still required.
 - [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
 - [x] Restore the old AppImage and its mode after a launch failure.
@@ -150,9 +152,10 @@ an interrupted publication leaves the previous release available.
   2 MiB prefix, fetches the tail once, vetoes exit and restores the
   verified installer in a new session. It uses simulated GitHub responses.
 - [ ] Integrate the Windows and Linux signed feeds and ship an external launcher.
-  The [Getman pilot at `93d650e`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637545697)
-  passed both upgrades and forced rollback with a compiled launcher and a
-  signed loopback feed. The distributed builds still need integration.
+  The [Getman pilot at `be1258a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50643166982)
+  passed on Windows and Linux using the compiled launcher and a signed
+  loopback feed. Both recovered from a crash followed by damage to both
+  slots. Integration into distributed builds remains open.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
   The [local Sparkle pilot](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
   restored Getman 204 after updating from 203 with ad hoc signing.
@@ -203,8 +206,16 @@ an interrupted publication leaves the previous release available.
 
 ## 1.0 — Stable release
 
-- [ ] Pass desktop CI, recovery drills, compatibility and performance tests.
+- [x] Pass desktop CI, recovery drills, compatibility and performance tests.
+  All seven workflows passed for preview `add35d3`, including
+  [desktop tests](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630283),
+  supervised rollback and [transfer checks](test/transfer_study_test.dart).
+  The follow-up checkout also passed [all four hosted previews](MIGRATION.md#verify-upgrades-and-rollback-against-the-published-preview)
+  and [desktop measurements](doc/comparison.md). Repeat at the stable candidate.
 - [ ] Review trust boundaries, document maintenance, sign and publish a stable release.
+  [Review and operational checks](doc/release-review.md) cover this preview
+  and the follow-up changes. Production checks, independent reproduction
+  and stable publication are still pending.
 
 ## Verification notes
 
@@ -306,8 +317,11 @@ an interrupted publication leaves the previous release available.
   recovered the confirmed module offline. The sandbox emitted a warning
   during the ad hoc Sparkle test. Production signing remains unverified.
 - Interruption tests simulate a partially written state and an interrupted
-  trial. Physical power-loss testing and a repair screen for two unusable
-  external launcher slots remain open.
+  trial. The [launcher repair panel](README.md#whole-application-recovery)
+  asks before restoring the exact selected version. Tests cover cancellation,
+  interrupted renames, changed selection and preservation of the damaged
+  directory. [Full-volume rehearsals](doc/portable.md) cover staging and
+  copying a migration profile. Physical power loss remains open.
 - A later Getman dev pilot with the live Sparkle delegate downloaded only
   the 1,267,962 byte delta for a 45,500,839 byte archive. Build 203 quit
   normally. On explicit launch, 204 restored the test tab. The ad hoc

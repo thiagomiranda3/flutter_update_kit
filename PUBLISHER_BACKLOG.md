@@ -559,6 +559,11 @@ at `be1258a` recovered from damage to both slots. The [private MinIO rehearsal](
 exercised authenticated staging, read-back and promotion. The remaining
 three independent criteria still require contributors outside these runs.
 
+**20 Dec · `91f20ad`.** [Windows appcast checks](doc/comparison.md#windows-appcast-checks)
+confirmed both adapters kept the editor available across six stalled-feed
+launches each. The kit median was 513.05 ms and auto_updater 2.0.0 measured
+585.35 ms. The spread warrants more hosts before drawing speed conclusions.
+
 ### How to record the next review
 
 1. Read the current kit code, [changelog](CHANGELOG.md) and [published package](https://pub.dev/packages/flutter_update_kit).

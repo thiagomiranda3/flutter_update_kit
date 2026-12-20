@@ -82,6 +82,40 @@ void main() {
     await expectLater(restore(before), throwsA(isA<RecoveryRequired>()));
     expect(await entry(next.root).readAsString(), 'damaged');
   });
+  test(
+    'a repair interrupted between renames requires fresh confirmation',
+    () async {
+      final before = await inspect();
+      final record = await journal.readAsBytes();
+      final folder = await root.createTemp('.retained-');
+      final retained = await next.root.rename(p.join(folder.path, 'damaged'));
+      await expectLater(restore(before), throwsA(isA<RecoveryRequired>()));
+      final confirmed = await inspect();
+      expect(confirmed.candidate, SlotIntegrity.missing);
+      expect(confirmed.selected, JournalSelection.candidate);
+      expect(await restore(confirmed), isNull);
+      expect((await inspect()).candidate, SlotIntegrity.verified);
+      expect(await entry(retained).readAsString(), 'damaged');
+      expect(await journal.readAsBytes(), record);
+      expect(await draft.readAsString(), 'retained');
+    },
+  );
+  test(
+    'do not revive a rejected candidate or infer an unknown selection',
+    () async {
+      for (final state in [
+        {'active': next.signature, 'rejected': next.signature},
+        {'active': base64Encode(List.filled(64, 0))},
+      ]) {
+        await journal.writeAsString(jsonEncode(state));
+        final report = await inspect();
+        expect(repairTarget(report, base, next), isNull);
+        await expectLater(restore(report), throwsA(isA<RecoveryRequired>()));
+        expect(await entry(prepared).readAsString(), '2.0.0');
+        expect(await entry(next.root).readAsString(), 'damaged');
+      }
+    },
+  );
   test('post-move platform veto rolls the rename back', () async {
     denyFinal = true;
     await expectLater(restore(await inspect()), throwsFormatException);

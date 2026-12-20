@@ -58,7 +58,8 @@ outcome without publishing any private endpoint or grant.
 ## Release checklist
 
 1. Record the exact commit, SDK, host and tool versions. Review public API,
-   trust boundaries, lock order, dependency licenses and the migration guide.
+   [trust boundaries and lock order](doc/release-review.md), dependency
+   licenses and the migration guide.
 2. Run the checks above and the applicable [desktop](.github/workflows/ci.yml)
    and [platform](.github/workflows/platforms.yml) jobs. Exercise the
    [previous clients](tool/verify_preview.py), recovery, first-frame and
