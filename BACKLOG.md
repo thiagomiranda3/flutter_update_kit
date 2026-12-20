@@ -4,6 +4,44 @@ These milestones describe targets, not published versions. Check an item only
 when its acceptance test passes. Track distribution credentials separately.
 The Getman reference app lives on its dev branch.
 
+## Start here — Next implementation queue
+
+**Next verification is [DX-01 on Windows](PUBLISHER_BACKLOG.md#dx-01-simple-flutter-integration).**
+First-frame and editing tests passed during a stalled check. Run the
+single-approval installer probe and verify the installed code and frame.
+Continue with the remaining checks below. This queue takes priority over the earlier
+publisher backlog and further Shorebird comparisons. Each link opens the
+rationale, implementation notes and acceptance checklist. Record progress
+in [one place](PUBLISHER_BACKLOG.md). Existing release gates still apply.
+
+[Repeat the project comparison](PUBLISHER_BACKLOG.md#repeat-the-project-comparison)
+after DX-06, DX-13 and DX-16. Start with auto_updater and Velopack, then
+include Shorebird in the final review.
+
+| Order | Priority | Outcome |
+| --- | --- | --- |
+| [DX-01](PUBLISHER_BACKLOG.md#dx-01-simple-flutter-integration) | P0 | Simple Flutter integration |
+| [DX-02](PUBLISHER_BACKLOG.md#dx-02-one-release-configuration) | P0 | One release configuration |
+| [DX-03](PUBLISHER_BACKLOG.md#dx-03-guided-setup-and-diagnostics) | P0 | Guided setup and diagnostics |
+| [DX-04](PUBLISHER_BACKLOG.md#dx-04-exclusive-update-ownership-across-processes) | P0 | Exclusive update ownership across processes |
+| [DX-05](PUBLISHER_BACKLOG.md#dx-05-generate-installers-from-flutter-builds) | P0 | Generate installers from Flutter builds |
+| [DX-06](PUBLISHER_BACKLOG.md#dx-06-publish-verified-artifacts-through-one-command) | P0 | Publish verified artifacts through one command |
+| [DX-07](PUBLISHER_BACKLOG.md#dx-07-signed-offline-sources) | P1 | Signed offline sources |
+| [DX-08](PUBLISHER_BACKLOG.md#dx-08-retrieve-the-previous-release-in-ci) | P1 | Retrieve the previous release in CI |
+| [DX-09](PUBLISHER_BACKLOG.md#dx-09-choose-the-cheapest-compatible-transfer) | P1 | Choose the cheapest compatible transfer |
+| [DX-10](PUBLISHER_BACKLOG.md#dx-10-windows-prerequisites-and-shortcuts) | P1 | Windows prerequisites and shortcuts |
+| [DX-11](PUBLISHER_BACKLOG.md#dx-11-lifecycle-hooks-for-the-host-app) | P1 | Lifecycle hooks for the host app |
+| [DX-12](PUBLISHER_BACKLOG.md#dx-12-self-updating-portable-applications) | P1 | Self-updating portable applications |
+| [DX-13](PUBLISHER_BACKLOG.md#dx-13-more-publisher-owned-providers) | P1 | More publisher-owned providers |
+| [DX-14](PUBLISHER_BACKLOG.md#dx-14-optional-winsparkle-migration-path) | P2 | Optional WinSparkle migration path |
+| [DX-15](PUBLISHER_BACKLOG.md#dx-15-separate-optional-dependencies) | P2 | Separate optional dependencies |
+| [DX-16](PUBLISHER_BACKLOG.md#dx-16-benchmark-a-reusable-rust-core) | P2 | Benchmark a reusable Rust core |
+
+**First end-to-end milestone** — After DX-06 a developer can configure,
+package, sign, publish and install two successive Linux AppImage updates
+from a publisher-owned static host. Verify a saved draft survives and
+an interrupted publication leaves the previous release available.
+
 ## 0.3 — Recovery and installation
 
 - [x] Integrate verified A/B bundles into a launcher that keeps a working base.
@@ -118,8 +156,11 @@ The Getman reference app lives on its dev branch.
   parser experiment. Pick a full download if the compressed delta costs more.
 - [x] Investigate the macOS sandbox extension warning for temporary app paths
   without changing entitlements or disabling quarantine.
-- [ ] Benchmark cold start, peak memory, disk pressure and patch size with
+- [x] Benchmark cold start, peak memory, disk pressure and patch size with
   code layout changes. Bound download size before entering the method channel.
+  [AOT limits at 6f5574c](doc/aot-limits.md) cover 21 cold process launches,
+  14 signed reconstructions, one-byte shortfalls, child-only write failures
+  and a resumed payload ceiling. Physical disk exhaustion remains separate.
 - [ ] Validate Developer ID, notarization and library validation on clean Macs.
 - [x] Implement and test Windows and Linux runner adapters on their native hosts.
   See the [Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50523484422/job/155893792135)
