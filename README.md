@@ -117,6 +117,10 @@ Choose delivery based on what changed and which capabilities the host already in
 
 This is a developer preview. The delivery paths share release selection, while Sparkle has its own signed feed and trust configuration. There is no arbitrary Flutter AOT hot reload. Native plugins and unsupported Dart or Flutter APIs require a full build. Only run modules from publishers you trust. Signatures authenticate the publisher, they do not isolate malicious code or prevent a hang in the interpreter.
 
+See [Getman as a reference application](doc/getman-reference.md) for an existing
+Flutter editor with signed GitHub installers, a save barrier, an offline
+launcher and a separate Sparkle distribution.
+
 ## Low-level desktop client
 
 Use Flutter 3.50.3 via FVM. Add this repository as a Git dependency named `flutter_update_kit` and pin a reviewed commit. Use Swift Package Manager for macOS. Import `package:flutter_update_kit/flutter_update_kit.dart` on desktop, `package:flutter_update_kit/eval.dart` for interpreted widgets and `package:flutter_update_kit/macos.dart` for Sparkle.

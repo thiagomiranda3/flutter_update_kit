@@ -2,7 +2,7 @@
 
 These milestones describe targets, not published versions. Check an item only
 when its acceptance test passes. Track distribution credentials separately.
-The Getman reference app lives on its dev branch.
+See [Getman integration and verification](doc/getman-reference.md) for the reference checkout and release boundaries.
 
 ## Start here — Next implementation queue
 
@@ -164,7 +164,9 @@ an interrupted publication leaves the previous release available.
   The [Getman pilot at `be1258a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50643166982)
   passed on Windows and Linux using the compiled launcher and a signed
   loopback feed. Both recovered from a crash followed by damage to both
-  slots. Integration into distributed builds remains open.
+  slots. The [reference implementation](doc/getman-reference.md) connects
+  both installers to Getman and packages the separate offline launcher.
+  Native distribution and activation with release credentials remain open.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
   The [local Sparkle pilot](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
   restored Getman 204 after updating from 203 with ad hoc signing.

@@ -1,0 +1,122 @@
+// Run inside the disposable Getman checkout from tool/check_getman.py.
+// The installed images are only read. Never call install or launch them.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:getman/features/updates/data/datasources/desktop_update_io.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import '../tool/update_pilot/sign_desktop.dart';
+
+void main() {
+  test('Getman verifies and reuses real installer bytes', () async {
+    final root = Directory('build/official-assets').absolute;
+    final key = await Ed25519().newKeyPair();
+    final public = base64Encode((await key.extractPublicKey()).bytes);
+    const prior = '1.13.1';
+    const latest = '1.14.0';
+    for (final version in [prior, latest]) {
+      await signDesktop(
+        directory: '${root.path}/$version',
+        tag: 'v$version',
+        publicKey: public,
+        sequence: version == prior ? 1 : 2,
+        notes: 'Getman $version',
+        key: key,
+      );
+    }
+
+    for (final target in ['windows-x64', 'linux-x64']) {
+      final storage = await root.createTemp('private-');
+      final linux = target == 'linux-x64';
+      String name(String version) => linux
+          ? 'getman-v$version-linux-x86_64.AppImage'
+          : 'getman-$version-windows-x64-setup.exe';
+      File installer(String version) =>
+          File('${root.path}/$version/${name(version)}');
+      Future<int> stage(String version) async {
+        final asset = name(version);
+        final manifest = 'stable-$target.json';
+        final payload = await installer(version).readAsBytes();
+        final envelope = await File('${root.path}/$version/$manifest')
+            .readAsString();
+        var bytes = 0;
+        var requests = 0;
+        final session = http.runWithClient(
+          () => DesktopUpdate.create(
+            target: target,
+            current: version == prior ? '1.13.0' : prior,
+            storage: storage,
+            publicKey: public,
+            certificate: '',
+            minimumSequence: 1,
+            appImage: linux ? installer(prior).path : null,
+          ),
+          () => MockClient((request) async {
+            final url = request.url.toString();
+            if (url ==
+                'https://api.github.com/repos/thiagomiranda3/Getman/releases') {
+              return http.Response(
+                jsonEncode([
+                  {
+                    'tag_name': 'v$version',
+                    'draft': false,
+                    'prerelease': false,
+                    'assets': [
+                      for (final file in [asset, manifest])
+                        {'name': file, 'state': 'uploaded'},
+                    ],
+                  },
+                ]),
+                200,
+              );
+            }
+            final base =
+                'https://github.com/thiagomiranda3/Getman/releases/download/v$version/';
+            if (url == '$base$manifest') return http.Response(envelope, 200);
+            expect(url, '$base$asset');
+            requests++;
+            final range = request.headers['Range'];
+            if (range == null) {
+              bytes += payload.length;
+              return http.Response.bytes(payload, 200);
+            }
+            final parts = range.substring(6).split('-');
+            final start = int.parse(parts.first);
+            final end = parts.last.isEmpty
+                ? payload.length - 1
+                : int.parse(parts.last);
+            bytes += end - start + 1;
+            return http.Response.bytes(
+              payload.sublist(start, end + 1),
+              206,
+              headers: {'content-range': 'bytes $start-$end/${payload.length}'},
+            );
+          }),
+        );
+        try {
+          final offer = await session.check(manual: true);
+          expect(offer?.version, version);
+          await session.stage(offer!, (_) {});
+          print(
+            '$target $version bytes=$bytes full=${payload.length} GETs=$requests',
+          );
+          return bytes;
+        } finally {
+          await session.close();
+        }
+      }
+
+      if (!linux) await stage(prior);
+      final transferred = await stage(latest);
+      expect(
+        transferred,
+        inExclusiveRange(0, await installer(latest).length()),
+      );
+      expect(await stage(latest), 0);
+    }
+  });
+}
