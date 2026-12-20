@@ -1,0 +1,79 @@
+# Desktop measurements on the same Flutter editor
+
+On 20 December 2026 the macOS editor restored the saved request and both
+selections through two Sparkle installations. The second delta was deliberately
+unavailable. Sparkle downloaded the full ZIP and automatically reopened v3.
+The two experiments below compare different aspects of that editor.
+
+Both ran on an Apple M3 Max with macOS 27.2.1, Flutter 3.50.3 and Dart 3.14.3.
+They used release builds with disposable identifiers and local signatures.
+Concurrent work and warm caches affect these results. The measurements
+cannot predict production reliability or establish an overall winner.
+
+## Startup with a stalled feed
+
+The [startup harness](../tool/compare_startup.py) builds two fresh hosts.
+Each uses the same Flutter editor, starts its adapter in the background,
+renders the first frame, checks the request and selection, and saves the
+draft. A loopback server observes an appcast request and withholds its
+response through the end of the measurement. Both hosts must succeed on
+all six alternating launches. Time runs from process creation to the
+editor marker and includes saving the draft.
+
+| macOS adapter | Individual launches in ms | Median ms | Single build in seconds |
+|---|---|---:|---:|
+| Kit `687aa65` | 643.2, 263.8, 243.9, 385.3, 272.2, 311.1 | 291.65 | 25.85 |
+| [auto_updater 2.0.0](https://pub.dev/packages/auto_updater/versions/2.0.0) with auto_updater_sparkle 1.0.0 | 594.5, 318.0, 260.9, 353.0, 297.5, 280.7 | 307.75 | 38.31 |
+
+Both integrations displayed the editor without waiting for the feed.
+The observed median difference was smaller than the variation between
+launches. Dependency resolution and hands-on setup are excluded. The kit
+built first. This benchmark does not measure auto_updater installation.
+
+## Differential package sizes
+
+The [package harness](../tool/compare_macos.py) used kit `383b357` with
+Sparkle 2.11.0 and [Velopack CLI 1.2.161](https://github.com/velopack/velopack/releases/tag/1.2.161)
+on .NET 8.0.34. It supplied the same three signed input bundles to the two
+packagers. Each build changes the compiled Dart revision and metadata.
+The third also changes the Swift window title. These are full desktop
+releases, including the native runner. The table reports file lengths,
+excluding manifests, HTTP headers, retries and transport overhead.
+
+| Route | Kit with Sparkle, bytes | Velopack, bytes |
+|---|---:|---:|
+| Full v2 | 16,834,056 | 19,779,180 |
+| Full v3 | 16,833,570 | 19,778,696 |
+| 1 → 2 | 239,498 | 997,947 |
+| 2 → 3 | 253,350 | 994,937 |
+| 1 → 3 direct | 202,574 | 563,016 |
+| Sum of both sequential deltas | 492,848 | 1,992,884 |
+
+Sparkle produced smaller deltas on these bundles. Both direct deltas
+were smaller than their respective two-hop sums. Velopack's direct
+delta was generated explicitly with `vpk delta generate`. Its package
+includes different packaging metadata and updater files. Each Velopack
+reconstruction matched all 96 application payload entries in its full
+package. The CLI rejected a truncated delta and left the base intact.
+This exercises packaging and reconstruction only. A Velopack host
+installation, restart and draft recovery were outside this comparison.
+
+Sparkle verified the direct and sequential reconstructions. The runtime
+test served the first delta and returned HTTP 404 for the second one,
+so actual v3 delivery used 16,833,570 ZIP bytes. The direct delta sizes
+describe an available route, separate from actual traffic on that run.
+
+## Reproduce
+
+Use a logged-in Mac with Xcode, FVM, cached kit dependencies and the
+specified version of `vpk` installed. The startup test fetches the optional
+adapter from pub.dev. Both commands launch disposable Flutter windows.
+
+```sh
+python3 -B tool/compare_startup.py
+python3 -B tool/compare_macos.py --vpk "$(command -v vpk)" 383b357
+```
+
+[Shorebird](https://docs.shorebird.dev/code-push/) remains a reference
+for hosted code patches. These stock-SDK desktop measurements offer no
+comparison of mobile patches or store approval time.

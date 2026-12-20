@@ -23,13 +23,17 @@ Future<void> main() async {
   }
 
   try {
-    if (!Platform.isMacOS || port == 0 || !token.startsWith('com.example.updateKitExample.pilot')) {
+    if (!Platform.isMacOS ||
+        port == 0 ||
+        !token.startsWith('com.example.updateKitExample.pilot')) {
       throw StateError('Invalid probe');
     }
     final profile = Directory('${Directory.systemTemp.path}/editor-$token');
     final type = await FileSystemEntity.type(profile.path, followLinks: false);
     if (build == 1) {
-      if (type != FileSystemEntityType.notFound) throw StateError('Existing editor');
+      if (type != FileSystemEntityType.notFound) {
+        throw StateError('Existing editor');
+      }
       await profile.create();
     } else if (type != FileSystemEntityType.directory) {
       throw StateError('Missing editor');
@@ -43,12 +47,18 @@ Future<void> main() async {
       exit(0);
     }
     final ready = MacUpdates.events.firstWhere(
-      (event) => const {'readyOnQuit', 'current', 'aborted', 'cancelled'}.contains(event['phase']),
+      (event) => const {
+        'readyOnQuit',
+        'current',
+        'aborted',
+        'cancelled',
+      }.contains(event['phase']),
     );
     await MacUpdates.start(manageRelaunch: true);
     await MacUpdates.check(background: true);
     final event = await ready.timeout(const Duration(seconds: 60));
-    if (event['phase'] != 'readyOnQuit' || event['build'] != '${build + 1}' ||
+    if (event['phase'] != 'readyOnQuit' ||
+        event['build'] != '${build + 1}' ||
         event['readyId'] == null) {
       throw StateError('Unexpected Sparkle event $event');
     }
@@ -68,4 +78,3 @@ Future<void> main() async {
     exit(1);
   }
 }
-

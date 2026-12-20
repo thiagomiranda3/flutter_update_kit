@@ -24,6 +24,8 @@ recovery behavior. See [release notes](CHANGELOG.md), [migration](MIGRATION.md),
 require this checkout. Start with [one project file](doc/project.md),
 [build and recover three releases](doc/rehearsal.md) or compare
 [package formats](doc/exports.md) and [hosting options](doc/providers.md).
+The [macOS comparison](doc/comparison.md) measures startup with a stalled feed
+and patch sizes on the same editor using auto_updater and Velopack.
 See [contributing](CONTRIBUTING.md) for local tests without service accounts.
 
 <img src="doc/available.png" width="310" alt="Example offering version 1.1.0 with release notes"> <img src="doc/current.png" width="310" alt="Example showing the installed version after a simulated update">

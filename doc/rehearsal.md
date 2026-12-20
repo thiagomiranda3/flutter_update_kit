@@ -39,6 +39,13 @@ exports in a one-day artifact. The second runner checks its SHA-256 and
 receives the verification key separately through the first job's output.
 Both runners host their own isolated HTTPS origin.
 
+The [second runner](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636393051/job/156248706097)
+restored the editor through 1 → 2 → 3 from the transferred releases. It
+received 4,924,576 and 4,924,588 HTTP body bytes respectively, with 601 and
+599 ms from handoff to frame. Offline, it recorded 521 and 506 ms and no
+requests. This measures automated transfer between machines. External
+hosting and an independent contributor's setup time remain unmeasured.
+
 ## Build three AppImages
 
 Use Linux x86_64 with FVM, Python 3, Git, curl, OpenSSL, zstd, compiler,

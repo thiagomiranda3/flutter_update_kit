@@ -86,7 +86,7 @@ Future<void> main() async {
 """ + editor)
 
 
-def build(root, revision, frames=False, host=None):
+def build(root, revision, frames=False, host=None, change_runner=False):
     repo = root / 'repo'
     repo.mkdir()
     commit = subprocess.check_output(
@@ -106,6 +106,12 @@ def build(root, revision, frames=False, host=None):
         identifier += '.pilot' + secrets.token_hex(12)
         prepare_editor(repo, identifier, host)
     for n in (1, 2, 3):
+        if change_runner and n == 3:
+            window = app / 'macos/Runner/MainFlutterWindow.swift'
+            source = window.read_text()
+            marker = 'super.awakeFromNib()'
+            require(source.count(marker) == 1, 'Unknown Flutter window template')
+            window.write_text(source.replace(marker, marker + '\n    title = "Editor 3"'))
         target = ['--target=lib/frame_probe.dart', f'--dart-define=KIT_TEMP_ID={identifier}',
                   f'--dart-define=KIT_PACKAGE_VERSION={n}.0.0'] if frames else []
         if host:
