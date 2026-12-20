@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_update_kit/src/appimage_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:path/path.dart' as p;
@@ -69,6 +70,54 @@ void main() {
           await engine.writeAsBytes(_header(windows, arm));
           await asset.writeAsString(jsonEncode(config));
           await check();
+          if (!windows && !Platform.isWindows) {
+            final parent = await Directory.systemTemp.createTemp('appdir-test');
+            addTearDown(() => parent.delete(recursive: true));
+            await project.delete();
+            await File(p.join(root.path, 'lib', 'libapp.so'))
+                .writeAsBytes(_header(false, arm));
+            final icon = await File(p.join(parent.path, 'icon.png'))
+                .writeAsBytes(
+                  base64Decode(
+                    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+                  ),
+                );
+            Future<Directory> prepare(Directory work) => prepareAppDir(
+              config: config,
+              bundle: root,
+              runner: entry,
+              icon: icon,
+              parent: work,
+            );
+            await expectLater(prepare(root), throwsFormatException);
+            await expectLater(prepare(parent), throwsFormatException);
+            expect(
+              (await Process.run('/bin/chmod', ['755', runner.path])).exitCode,
+              0,
+            );
+            final app = await prepare(parent);
+            expect(
+              await Link(p.join(app.path, 'AppRun')).target(),
+              'usr/bin/demo',
+            );
+            expect(
+              await File(p.join(app.path, 'demo.desktop')).readAsString(),
+              contains('Exec=demo\n'),
+            );
+            await checkDesktopBundle(
+              config,
+              Directory(p.join(app.path, 'usr', 'bin')),
+              entry,
+            );
+            final secret = await File(p.join(root.path, 'private.key'))
+                .writeAsString('do not ship');
+            await expectLater(prepare(parent), throwsFormatException);
+            await secret.delete();
+            await Link(p.join(root.path, 'redirect')).create(parent.path);
+            await expectLater(prepare(parent), throwsFormatException);
+            await icon.writeAsString('invalid PNG');
+            await expectLater(prepare(parent), throwsFormatException);
+          }
           await expectLater(
             checkDesktopBundle(config, root, '../$entry'),
             throwsFormatException,

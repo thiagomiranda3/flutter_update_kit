@@ -9,7 +9,8 @@ import 'package:path/path.dart' as p;
 import 'desktop_config.dart';
 import 'github_releases.dart';
 
-Future<String> _target(File file) async {
+/// Identify the OS and architecture without launching the file.
+Future<String> desktopImageTarget(File file) async {
   Never invalid() =>
       throw const FormatException('Unsupported desktop image header');
   final stream = await file.open();
@@ -78,8 +79,8 @@ Future<void> checkDesktopBundle(
   final engine = await member(
     windows ? ['flutter_windows.dll'] : ['lib', 'libflutter_linux_gtk.so'],
   );
-  if (await _target(runner) != expected.target ||
-      await _target(engine) != expected.target) {
+  if (await desktopImageTarget(runner) != expected.target ||
+      await desktopImageTarget(engine) != expected.target) {
     throw const FormatException(
       'Runner or engine differs from the desktop target',
     );
