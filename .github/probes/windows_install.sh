@@ -39,6 +39,8 @@ YAML
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   (cd example && "${sdk[@]}" flutter build windows --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
   "${publisher[@]}" release windows-x64 example/update_kit.yaml example/build/windows/x64/runner/Release update_kit_example.exe "$tool" < "$work/seed"
-  "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
+  # A random base64 public key can start with /. Git Bash must not
+  # rewrite it as a Windows path. All paths here are already native.
+  MSYS2_ARG_CONV_EXCL='*' "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
 done
-KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work/release-1" "$work/release-2" "$public" "$KIT_FORMAT"
+MSYS2_ARG_CONV_EXCL='*' KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work/release-1" "$work/release-2" "$public" "$KIT_FORMAT"
