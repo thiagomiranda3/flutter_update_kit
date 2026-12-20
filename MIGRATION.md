@@ -301,6 +301,44 @@ the next line. Keep both outside the source trees and output. Neither
 command uploads the result. Native installer authoring, packaging shortcuts,
 store publication and macOS signing use their existing platform tools.
 
+### Package a Windows x64 installer
+
+On main, start with a Windows project as above. Bundle the generated
+runtime asset and build a clean Flutter release for Windows x64. Keep
+private files, previous releases and output paths outside the bundle.
+
+```yaml
+build:
+  format: inno
+  out: releases/2.0.0
+  sequence: 20
+  autoMapFrom: releases/1.0.0/demo-setup.exe
+```
+
+Omit `autoMapFrom` initially. Use a fresh output directory and a trusted
+local [Inno Setup compiler](https://jrsoftware.org/ishelp/topic_compilercmdline.htm)
+6.3 or later. From cmd.exe run
+
+```bat
+fvm dart run flutter_update_kit:update_kit release windows-x64 update_kit.yaml build\windows\x64\runner\Release demo.exe "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" < protected-seed
+```
+
+This writes `demo-setup.exe` and a signed `update.json`. The generated
+[per-user installation](https://jrsoftware.org/ishelp/topic_setup_privilegesrequired.htm)
+defaults to `%LOCALAPPDATA%\Programs\<app>`. Keep the app ID stable
+and distinct per installation. The template copies the bundle recursively.
+It leaves obsolete files in place. Use a custom installer for migrations,
+prerequisites, shortcuts or managed deployments.
+
+The host defaults to interactive mode. For this template, set
+`windowsInstaller: WindowsInstaller.inno` on `DesktopConfig.desktop`
+to use [silent installation](https://jrsoftware.org/ishelp/topic_setupcmdline.htm)
+after approval. The template relaunches only on the kit's `/RELAUNCH`
+switch. Save work and exit promptly. The generated EXE has no Authenticode
+signature. If required, produce and sign the installer separately before
+supplying it as `build.installer`. Changing the EXE after manifest signing
+invalidates its digest.
+
 ### Package a Linux AppImage
 
 On main the `release` command accepts an existing Flutter Linux release

@@ -144,7 +144,7 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
     final value = fields[key];
     switch (key) {
       case 'format':
-        if (value != 'appimage') invalid();
+        if (value != 'appimage' && value != 'inno') invalid();
         out[key] = value;
       case 'base' ||
           'next' ||
@@ -219,8 +219,11 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
       (out['rollout'] ?? 100) != 100) {
     invalid();
   }
-  if (out['format'] == 'appimage') {
-    if (!(out['target'] as String).startsWith('linux-') ||
+  if (out['format'] != null) {
+    final targetMatches = out['format'] == 'inno'
+        ? out['target'] == 'windows-x64'
+        : (out['target'] as String).startsWith('linux-');
+    if (!targetMatches ||
         out['out'] == null ||
         const {
           'installer',

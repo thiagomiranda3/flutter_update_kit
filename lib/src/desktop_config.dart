@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'github_releases.dart';
 import 'platform_contract.dart';
 import 'release_version.dart';
+import 'windows_installer.dart';
 
 /// Public subset of a desktop update_kit.yaml project.
 final class DesktopConfig {
@@ -90,6 +91,7 @@ final class DesktopConfig {
     required Future<void> Function() quit,
     Future<String> Function()? accessToken,
     bool exclusiveStorage = false,
+    WindowsInstaller windowsInstaller = WindowsInstaller.interactive,
   }) {
     if (github case final source?) {
       return GitHubDesktopFeed(
@@ -103,6 +105,7 @@ final class DesktopConfig {
         quit: quit,
         accessToken: accessToken,
         exclusiveStorage: exclusiveStorage,
+        windowsInstaller: windowsInstaller,
       );
     }
     return DesktopFeed(
@@ -116,6 +119,7 @@ final class DesktopConfig {
       quit: quit,
       accessToken: accessToken,
       exclusiveStorage: exclusiveStorage,
+      windowsInstaller: windowsInstaller,
     );
   }
 }

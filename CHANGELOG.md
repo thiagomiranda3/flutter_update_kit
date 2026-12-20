@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Generate per-user Inno Setup releases for Windows x64. Select the
+  installer profile locally when binding a bundled desktop configuration.
+
 * Package a Linux Flutter bundle into a type 2 AppImage with the
   `release` command, local tools and a signed update manifest.
 

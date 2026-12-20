@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
+import 'package:flutter_update_kit/src/inno_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:path/path.dart' as p;
@@ -70,6 +71,49 @@ void main() {
           await engine.writeAsBytes(_header(windows, arm));
           await asset.writeAsString(jsonEncode(config));
           await check();
+          if (windows) {
+            final parent = await Directory.systemTemp.createTemp('inno-test');
+            addTearDown(() => parent.delete(recursive: true));
+            Future<File> prepare(String name) async => prepareInno(
+              config: config,
+              bundle: root,
+              runner: name,
+              work: await parent.createTemp('build with spaces '),
+            );
+            await project.delete();
+            await expectLater(prepare(entry), throwsFormatException);
+            await File(p.join(root.path, 'data', 'app.so')).writeAsBytes([1]);
+            for (final invalid in [
+              '../demo.exe',
+              'CON.exe',
+              'test".exe',
+              'a..b.exe',
+            ]) {
+              await expectLater(prepare(invalid), throwsFormatException);
+            }
+            if (arm) {
+              await expectLater(prepare(entry), throwsFormatException);
+            } else {
+              final script = await prepare(entry);
+              final source = await script.readAsString();
+              expect(
+                source,
+                contains(
+                  r'DefaultDirName={localappdata}\Programs\example.desktop',
+                ),
+              );
+              expect(source, contains('PrivilegesRequired=lowest'));
+              expect(source, contains('OutputBaseFilename=demo-setup'));
+              expect(source, contains(r'Filename: "{app}\demo.exe"'));
+              expect(source, contains("'/RELAUNCH'"));
+              expect(source, isNot(contains(root.path)));
+              await checkDesktopBundle(
+                config,
+                Directory(p.join(script.parent.path, 'payload')),
+                entry,
+              );
+            }
+          }
           if (!windows && !Platform.isWindows) {
             final parent = await Directory.systemTemp.createTemp('appdir-test');
             addTearDown(() => parent.delete(recursive: true));

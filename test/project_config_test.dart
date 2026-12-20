@@ -64,6 +64,27 @@ void main() {
     },
   );
 
+  test(
+    'Windows packaging is selected at build time and relaunch is host-owned',
+    () async {
+      final input = '$common${feed}build: {format: inno, out: dist}';
+      for (final target in ['windows-arm64', 'linux-x64']) {
+        await file.writeAsString(input.replaceFirst('linux-x64', target));
+        await expectLater(readProject(file), throwsFormatException);
+      }
+      await file.writeAsString(input.replaceFirst('linux-x64', 'windows-x64'));
+      final config = (await readProject(file)).runtime;
+      expect(jsonEncode(config), isNot(contains('inno')));
+      final desktop = config.desktop(
+        directory: root.path,
+        prepareToQuit: () async => true,
+        quit: () async {},
+        windowsInstaller: WindowsInstaller.inno,
+      );
+      expect(desktop.windowsInstaller, WindowsInstaller.inno);
+    },
+  );
+
   test('generated AppImage settings require one matching target and output', () async {
     await file.writeAsString(
       '$common${feed}build: {format: appimage, out: dist, autoMapFrom: previous.AppImage}',
@@ -125,6 +146,7 @@ void main() {
           prepareToQuit: () async => false,
           quit: () async {},
         );
+        expect(desktop.windowsInstaller, WindowsInstaller.interactive);
         expect(desktop.publicKey, key);
         expect(desktop.channel, 'stable');
         expect(desktop.accessToken, isNull);

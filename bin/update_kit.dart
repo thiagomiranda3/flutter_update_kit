@@ -9,6 +9,7 @@ import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/pack.dart';
 import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
+import 'package:flutter_update_kit/src/inno_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
@@ -65,7 +66,10 @@ Release _fit(Release release) {
 
 Future<void> main(List<String> args) async {
   if (args.isNotEmpty && args.first == 'release') {
-    if (args.length != 8) {
+    if (args.length != 8 && args.length != 6) {
+      stderr.writeln(
+        'update_kit release windows-x64 PROJECT BUNDLE RUNNER ISCC.exe < seed',
+      );
       stderr.writeln(
         'update_kit release TARGET PROJECT BUNDLE RUNNER PNG APPIMAGETOOL RUNTIME < seed',
       );
@@ -74,9 +78,11 @@ Future<void> main(List<String> args) async {
     }
     final project = await readProject(File(args[2]));
     final config = project.build;
-    if (project.runtime.target != args[1] || config['format'] != 'appimage') {
+    final inno = args.length == 6;
+    if (project.runtime.target != args[1] ||
+        config['format'] != (inno ? 'inno' : 'appimage')) {
       throw const FormatException(
-        'Choose the configured Linux target and build.format appimage',
+        'Choose the configured release target and matching packager',
       );
     }
     await _stageOutput(Directory(config['out']).absolute, (output) async {
@@ -84,15 +90,23 @@ Future<void> main(List<String> args) async {
         config,
         output,
         publicKey: project.runtime.publicKey,
-        generateInstaller: () => buildAppImage(
-          config: project.runtime,
-          bundle: Directory(args[3]),
-          runner: args[4],
-          icon: File(args[5]),
-          tool: File(args[6]),
-          runtime: File(args[7]),
-          output: output,
-        ),
+        generateInstaller: () => inno
+            ? buildInno(
+                config: project.runtime,
+                bundle: Directory(args[3]),
+                runner: args[4],
+                compiler: File(args[5]),
+                output: output,
+              )
+            : buildAppImage(
+                config: project.runtime,
+                bundle: Directory(args[3]),
+                runner: args[4],
+                icon: File(args[5]),
+                tool: File(args[6]),
+                runtime: File(args[7]),
+                output: output,
+              ),
       );
       final expected = {p.basename(config['installer']), 'update.json'};
       if (config['zstdPath'] != null) {
@@ -104,7 +118,11 @@ Future<void> main(List<String> args) async {
         }
       }
     });
-    stdout.writeln('Prepared signed AppImage release');
+    stdout.writeln(
+      inno
+          ? 'Prepared Inno Setup release with signed manifest'
+          : 'Prepared signed AppImage release',
+    );
     return;
   }
   if (args.isNotEmpty && args.first == 'doctor') {
