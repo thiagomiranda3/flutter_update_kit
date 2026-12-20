@@ -87,7 +87,11 @@ jobs:
             *) flags+=(--release) ;;
           esac
           dart pub global run fvm:main flutter create --platforms="$platform" --project-name update_kit_example .
-          dart pub global run fvm:main flutter build "$TARGET" "${flags[@]}"
+          if [[ "$TARGET" == apk ]]; then
+            python3 -B ../tool/android_suite.py dart pub global run fvm:main flutter build "$TARGET" "${flags[@]}"
+          else
+            dart pub global run fvm:main flutter build "$TARGET" "${flags[@]}"
+          fi
       - name: Rebuild a signed Sparkle update and reject damaged releases
         if: matrix.platform == 'macos'
         run: |
