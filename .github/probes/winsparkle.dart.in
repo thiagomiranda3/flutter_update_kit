@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:auto_updater/auto_updater.dart' show autoUpdater;
 import 'package:auto_updater_platform_interface/auto_updater_platform_interface.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:ffi/ffi.dart';
@@ -34,8 +35,12 @@ Future<void> main() async {
   final report = <String, Object>{'events': events, 'passed': false};
   try {
     WidgetsFlutterBinding.ensureInitialized();
-    runApp(const SizedBox.shrink());
-    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    final adapter = env['KIT_WIN_CASE']!;
+    final timed = adapter == 'kit' || adapter == 'auto_updater';
+    if (!timed) {
+      runApp(const SizedBox.shrink());
+      await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    }
     final exe = DynamicLibrary.executable();
     final dll = DynamicLibrary.open(
       File(Platform.resolvedExecutable).parent.uri
@@ -66,6 +71,10 @@ Future<void> main() async {
           'win_sparkle_set_automatic_check_for_updates',
         );
     automatic(0);
+    if (timed) {
+      await _measure(adapter, result, dll);
+      exit(0);
+    }
     final signer = await Ed25519().newKeyPair();
     final payload = utf8.encode('Kit WinSparkle inert test bytes');
     final signed = await Ed25519().sign(payload, keyPair: signer);
@@ -196,4 +205,51 @@ Future<void> main() async {
   report.addAll({'feeds': feeds, 'previews': previews, 'downloads': downloads});
   result.writeAsStringSync(jsonEncode(report), flush: true);
   exit(report['passed'] == true ? 0 : 1);
+}
+
+// No feed response or installer. Only this disposable adapter redirects the
+// exact appcast preview to the same stalled loopback server as the DLL.
+Future<void> _measure(String adapter, File result, DynamicLibrary dll) async {
+  final requestSeen = Completer<void>();
+  final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+  final url = Uri.parse('http://127.0.0.1:${server.port}/appcast.xml');
+  server.listen((request) {
+    require(request.uri.path == url.path && request.method == 'GET', 'Feed');
+    requestSeen.complete();
+  });
+  const key = '11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=';
+  if (adapter == 'kit') {
+    final client = http.Client();
+    final feed = url.replace(scheme: 'https');
+    final session = http.runWithClient(
+      () => useAppcast(feed, '1.0.0', key),
+      () => MockClient((request) async {
+        require(request.url == feed && !request.followRedirects, 'Preview');
+        return http.Response.fromStream(
+          await client.send(http.Request('GET', url)..followRedirects = false),
+        );
+      }),
+    );
+    unawaited(session.check().then<void>((_) => throw StateError('Unstalled')));
+  } else {
+    final pin = dll
+        .lookupFunction<
+          Int32 Function(Pointer<Utf8>),
+          int Function(Pointer<Utf8>)
+        >('win_sparkle_set_eddsa_public_key');
+    final ok = using((arena) => pin(key.toNativeUtf8(allocator: arena)));
+    require(ok == 1, 'Public key');
+    await autoUpdater.setFeedURL(url.toString());
+    await autoUpdater.checkForUpdates(inBackground: true);
+  }
+  await _renderEditor(result.parent.path, '1.0.0');
+  await requestSeen.future.timeout(const Duration(seconds: 6));
+  result.writeAsStringSync(
+    jsonEncode({
+      'adapter': adapter,
+      'peakRssBytes': ProcessInfo.maxRss,
+      'stalled': true,
+    }),
+    flush: true,
+  );
 }
