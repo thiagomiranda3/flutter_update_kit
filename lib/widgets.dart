@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:http/http.dart' show RequestAbortedException;
 
+export 'launcher_recovery_panel.dart';
 export 'recovery_panel.dart';
 
 /// Keeps the original child mounted while applying an optional screen and assets.

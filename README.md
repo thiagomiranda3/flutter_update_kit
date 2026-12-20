@@ -393,6 +393,33 @@ for a disposable harness. This is a separate deployment topology from in-place
 Sparkle, EXE and package-manager installs. It restores binaries and assets.
 Use MigrationProfiles for compatible host-managed data, or design backward-compatible migrations.
 
+### When neither installation starts
+
+A separate Flutter launcher can still open a Material repair view if both
+application folders are missing or damaged. Import `widgets.dart` and
+`supervisor.dart` from this package and keep the supervisor and slots
+stable across rebuilds. Show the panel in a scrollable surface after
+handling `RecoveryRequired`.
+
+```dart
+LauncherRecoveryPanel(
+  supervisor: supervisor,
+  base: base,
+  candidate: candidate,
+  labels: LauncherRecoveryLabels.ptBR, // Omit for English.
+  onRepair: (report) => showRepairOptions(report),
+)
+```
+
+Omit `onRepair` for a read-only view. Implement `showRepairOptions` in the
+launcher to offer trusted installation media or support, with confirmation
+before changes. The panel checks both slots before opening that UI and
+refreshes the report when it closes. If the report changes before the
+action, the user must review the new state. A successful inventory check
+says nothing about runtime health. Keep profiles and the launcher journal
+when repairing the application. The [standalone CLI](MIGRATION.md#launch-and-recovery)
+also provides `--check-installations` and `--list-profiles`.
+
 ### Manually restoring a confirmed installation
 
 Use the external two-slot launcher with the app closed and the trusted

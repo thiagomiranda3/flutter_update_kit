@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Display both installation checks in a localized `LauncherRecoveryPanel`
+  from an independent Flutter launcher, with optional host repair options.
+
 * Diagnose both installations even with an unreadable journal using
   `BundleSupervisor.inspectInstallations` or `launch --check-installations`.
 
