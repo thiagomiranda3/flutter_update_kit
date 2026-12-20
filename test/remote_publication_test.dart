@@ -104,6 +104,26 @@ void main() {
     },
   );
 
+  test(
+    'live checks detect a stale feed before requesting any assets',
+    () async {
+      var stale = true;
+      final client = MockClient((request) async {
+        if (request.url == feed) {
+          return http.Response(stale ? plain.envelope : module.envelope, 200);
+        }
+        expect(stale, isFalse);
+        return http.Response.bytes(payload, 200);
+      });
+      await expectLater(
+        verifyRemoteAssets(module, feed, client, live: true),
+        throwsFormatException,
+      );
+      stale = false;
+      await verifyRemoteAssets(module, feed, client, live: true);
+    },
+  );
+
   test('authenticates every compressed frame across HTTP boundaries', () async {
     final calls = <(String, String?)>[];
     var served = sidecar;

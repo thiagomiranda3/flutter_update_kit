@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
 import 'package:flutter_update_kit/src/windows_installer.dart';
+import 'package:flutter_update_kit/src/windows_packaging.dart';
 import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
@@ -78,8 +79,10 @@ void main() {
             Future<File> prepare(
               String name, [
               WindowsInstaller format = WindowsInstaller.inno,
+              WindowsPackaging? options,
             ]) async => prepareWindowsInstaller(
               format: format,
+              options: options,
               config: config,
               bundle: root,
               runner: name,
@@ -99,6 +102,42 @@ void main() {
             if (arm) {
               await expectLater(prepare(entry), throwsFormatException);
             } else {
+              final policy = WindowsPackaging.parse(
+                {
+                  'requiredDlls': ['native_core.dll'],
+                  'shortcuts': ['desktop', 'startMenu'],
+                  'prerequisites': {
+                    'vcRuntime': {},
+                    'webView2': {},
+                    'dotnetDesktop': {'version': '8.0.5'},
+                  },
+                },
+                'inno',
+                root.path,
+              );
+              Future<File> package() =>
+                  prepare(entry, WindowsInstaller.inno, policy);
+              await expectLater(package(), throwsFormatException);
+              final native = File(p.join(root.path, 'native_core.dll'));
+              await native.writeAsBytes(_header(true, true));
+              await expectLater(package(), throwsFormatException);
+              await native.writeAsBytes(_header(true, false));
+              final sourceWithOptions = await (await package()).readAsString();
+              expect(
+                sourceWithOptions,
+                contains(r'{userprograms}\example.desktop'),
+              );
+              expect(
+                sourceWithOptions,
+                contains(r'{userdesktop}\example.desktop'),
+              );
+              expect(sourceWithOptions, contains('Check: not FileExists'));
+              expect(sourceWithOptions, contains('PrepareToInstall'));
+              expect(sourceWithOptions, contains('HKLM64'));
+              expect(sourceWithOptions, contains('HKLM32'));
+              expect(sourceWithOptions, contains('HKCU'));
+              expect(sourceWithOptions, contains(r'WindowsDesktop.App\8.0.5'));
+              expect(sourceWithOptions, isNot(contains('ShellExec')));
               final nsis = await prepare(entry, WindowsInstaller.nsis);
               final nsi = await nsis.readAsString();
               expect(
@@ -125,6 +164,8 @@ void main() {
                 ),
               );
               expect(source, contains('PrivilegesRequired=lowest'));
+              expect(source, isNot(contains('[Icons]')));
+              expect(source, isNot(contains('PrepareToInstall')));
               expect(source, contains('OutputBaseFilename=demo-setup'));
               expect(source, contains(r'Filename: "{app}\demo.exe"'));
               expect(source, contains("'/RELAUNCH'"));

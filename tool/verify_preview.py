@@ -1,4 +1,4 @@
-"""Check signed feed and disk state compatibility against both hosted previews."""
+"""Check signed feed and disk state compatibility against previous hosted previews."""
 import argparse
 import base64
 import json
@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "flutter_update_kit"
-PREVIEWS = ("0.3.0-dev.1", "0.3.0-dev.2")
+PREVIEWS = ("0.3.0-dev.1", "0.3.0-dev.2", "0.3.0-dev.3")
 
 
 def verify(tmp, options, version):
@@ -21,7 +21,7 @@ def verify(tmp, options, version):
         cwd = tmp / host
         cwd.mkdir()
         shutil.copy(ROOT / ".fvmrc", cwd)
-        for source in {"preview", host}:
+        for source in {"preview", "feed", host}:
             shutil.copy(ROOT / "tool/compatibility" / f"{source}.dart", cwd)
         dep = version if host == "preview" else {"path": str(ROOT)}
         manifest = dict(name="kit_interop", publish_to="none", environment={"sdk": "^3.14.0"},
@@ -38,6 +38,9 @@ def verify(tmp, options, version):
         if host == "current" and resolved != ROOT.as_uri():
             raise RuntimeError(f"Expected the local checkout, got {resolved}")
         print(host, resolved, flush=True)
+        corpus = ROOT / "test/fixtures/feed-v1.json"
+        subprocess.run([*fvm, "dart", "run", "feed.dart", corpus, host],
+                       cwd=cwd, check=True, timeout=90)
 
     seed = base64.b64encode(secrets.token_bytes(32))
     for step in ("base", "trial", "recover", "next", "installer", "restore", "withdraw", "offline"):

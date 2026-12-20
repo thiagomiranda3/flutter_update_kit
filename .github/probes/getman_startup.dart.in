@@ -1,0 +1,89 @@
+// macOS only, in a disposable sandbox identified by the probe.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/setup.dart';
+
+Future<Directory> probeProfile(String? action) async {
+  final base = Directory('${Directory.systemTemp.path}/dx11-base');
+  final modern = Directory('${Directory.systemTemp.path}/dx11-modern');
+  if (action == 'seed') {
+    if (base.existsSync()) throw StateError('Expected a clean sandbox');
+    await base.create();
+    await File('${base.path}/request').writeAsString('draft');
+  }
+  if (action == 'migrate') {
+    if (modern.existsSync()) throw StateError('Expected a clean trial');
+    await modern.create();
+    await for (final node in base.list(recursive: true, followLinks: false)) {
+      final path = '${modern.path}${node.path.substring(base.path.length)}';
+      if (node is Directory) await Directory(path).create();
+      if (node is File) await node.copy(path);
+    }
+  }
+  return Platform.environment['UPDATE_PROFILE'] == 'modern' ? modern : base;
+}
+
+class StartupProbe extends PlatformDriver {
+  final String mode = Platform.environment['KIT_MODE']!;
+  int requests = 0;
+  int bytes = 0;
+  final checked = Completer<bool>();
+  late final PlatformUpdates session;
+
+  void start() {
+    session = FlutterUpdateKit.setup(
+      version: '2.0.0',
+      updates: PlatformUpdates.withDriver(this),
+      checkOnStart: mode != 'disabled',
+      onError: (error) => checked.complete(false),
+      onChecked: (offer) => checked.complete(offer?.version == '2.1.0'),
+    );
+  }
+
+  @override
+  Future<PlatformOffer?> check() async {
+    requests++;
+    if (mode == 'offline') throw const SocketException('offline');
+    if (mode == 'stalled') return await Completer<PlatformOffer?>().future;
+    const envelope =
+        __FEED__;
+    const key =
+        __KEY__;
+    bytes = utf8.encode(envelope).length;
+    final release = await Release.verify(
+      envelope,
+      SimplePublicKey(base64Decode(key), type: KeyPairType.ed25519),
+    );
+    if (release.app != 'getman-pilot' ||
+        release.target != 'macos-arm64' ||
+        release.channel != 'stable' ||
+        release.version != '2.1.0') {
+      throw StateError('Unmatched release');
+    }
+    return PlatformOffer(release.version);
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) =>
+      throw StateError('Unexpected install');
+
+  Future<void> frame() async {
+    stdout.writeln('FRAME');
+    await stdout.flush();
+    if (mode == 'online' || mode == 'offline') {
+      if (await checked.future != (mode == 'online')) {
+        throw StateError('Wrong delivery outcome');
+      }
+    }
+    if (requests != (mode == 'disabled' ? 0 : 1) ||
+        mode == 'stalled' && checked.isCompleted) {
+      throw StateError('Unexpected startup check');
+    }
+    stdout.writeln('FEED $requests $bytes');
+    session.dispose();
+  }
+}

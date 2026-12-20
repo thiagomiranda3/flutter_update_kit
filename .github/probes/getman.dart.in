@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:getman/core/di/injection_container.dart' as di;
 import 'package:getman/core/di/probe_vault.dart';
@@ -86,7 +87,28 @@ Future<void> main() async {
         (s) => s.activeTab?.config.body == draft.body,
       );
     }
-    if (action == 'migrate') await rotate();
+    var called = false;
+    final hooks = HostLifecycle(
+      directory: Directory('${profile.path}/lifecycle'),
+      onEvent: (event) async {
+        if (called) throw StateError('Duplicate startup callback');
+        called = true;
+        if (action == 'seed' && event.phase == HostPhase.firstRun) return true;
+        if (action == 'migrate' &&
+            event.phase == HostPhase.afterUpdate &&
+            event.previous == '1.0.0') {
+          await rotate();
+          return true;
+        }
+        throw StateError('Unexpected lifecycle event during $action');
+      },
+    );
+    final installed = modern ? '2.0.0' : '1.0.0';
+    await hooks.confirmHealthy(installed);
+    await hooks.confirmHealthy(installed);
+    if (called != (action == 'seed' || action == 'migrate')) {
+      throw StateError('Unexpected startup marker during $action');
+    }
     await tree.flushPendingSaves();
     await tabs.flushPendingSaves();
     await guard.flushStorage!();

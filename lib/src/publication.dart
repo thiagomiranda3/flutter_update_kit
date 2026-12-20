@@ -120,6 +120,17 @@ final class Publication {
       return;
     }
     final old = await _read(feed, _key, previousPublicKey: previousPublicKey);
+    _compare(old);
+  }
+
+  /// Apply the directory provider's transition rules to a remote snapshot.
+  Future<void> validatePrevious(String text) async {
+    _compare(
+      Publication._(manifest, text, await Release.verify(text, _key), _key),
+    );
+  }
+
+  void _compare(Publication old) {
     if (old.envelope == envelope) return;
     final previous = old.release;
     if (previous.app != release.app ||

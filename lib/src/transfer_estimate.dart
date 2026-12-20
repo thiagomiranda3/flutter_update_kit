@@ -130,7 +130,9 @@ extension DownloadEstimate on UpdateKit {
     seed = await _installerSeed(update, seed);
     if (asset.chunks.isNotEmpty) {
       final compressed = _compressedAsset(update, asset) != null;
-      return (await _planChunks(asset, seed, compressed)).plan;
+      Future<TransferEstimate> estimate() async =>
+          (await _planChunks(asset, seed, compressed)).plan;
+      return cacheBytes > 0 ? _usingChunks(estimate) : estimate();
     }
     if (seed == null || asset.blocks.isEmpty) return _fullTransfer(asset);
     return _estimateBlocks(asset, await _planBlocks(asset, seed));

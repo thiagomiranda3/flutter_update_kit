@@ -156,3 +156,40 @@ extension _ReleaseFeed on UpdateKit {
     return best;
   }
 }
+
+/// Internal publisher bridge. Reuse the client's bounded discovery, trusted
+/// asset locations and credential handling without modifying installation state.
+extension GitHubBaseline on UpdateKit {
+  /// Open the latest published tag, independently of rollout and install state.
+  Future<({Release release, Future<void> Function(File) fetch})?>
+  githubBaseline() async {
+    final repository = github!;
+    final source = await _locate();
+    if (source == null) return null;
+    final release = await _authenticate(
+      await _readRemote(
+        source.assets[repository.manifest] ?? source.url,
+        _manifestLimit,
+      ),
+    );
+    _require(release.version == source.version, 'GitHub tag mismatch');
+    Future<void> fetch(File file) async {
+      final installer = release.installer!;
+      final url = source.assets.isEmpty
+          ? source.url.resolve(installer.name)
+          : source.assets[installer.name];
+      _require(url != null, 'Missing GitHub installer');
+      final sink = await file.open(mode: FileMode.write);
+      try {
+        await _fetch(url!, installer.size, (bytes) async {
+          await sink.writeFrom(bytes);
+        });
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    }
+
+    return (release: release, fetch: fetch);
+  }
+}

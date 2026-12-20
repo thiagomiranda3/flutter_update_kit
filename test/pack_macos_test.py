@@ -66,3 +66,31 @@ class PackageMacOS(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     prepare(self.args)
             run.assert_not_called()
+
+    @patch('tool.pack_macos.subprocess.check_output')
+    def test_project_requires_feed_architecture_staple_and_current_pubspec(self, examine):
+        self.args.expected_identifier = 'test.app'
+        self.args.expected_version = '1.0.0+2'
+        self.args.expected_target = 'macos-universal'
+        self.args.require_staple = True
+        for bundle in (self.args.before, self.args.after):
+            info = bundle / 'Contents/Info.plist'
+            data = plistlib.loads(info.read_bytes())
+            data.update(CFBundleShortVersionString='1.0.0', CFBundleExecutable='test',
+                        SUFeedURL=self.args.prefix + 'appcast.xml', SURequireSignedFeed=True)
+            info.write_bytes(plistlib.dumps(data))
+        with patch('tool.pack_macos.command', side_effect=self.simulate) as run:
+            examine.return_value = 'arm64'
+            with self.assertRaisesRegex(ValueError, 'architecture'):
+                prepare(self.args)
+            examine.return_value = 'x86_64 arm64\n'
+            self.args.expected_version = '1.0.0+3'
+            with self.assertRaisesRegex(ValueError, 'pubspec'):
+                prepare(self.args)
+            self.assertFalse(self.args.out.exists())
+            self.args.expected_version = '1.0.0+2'
+            prepare(self.args)
+            for bundle in (self.args.before, self.args.after):
+                examine.assert_any_call(['lipo', '-archs', bundle / 'Contents/MacOS/test'],
+                                        text=True)
+                run.assert_any_call('xcrun', 'stapler', 'validate', bundle)

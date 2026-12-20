@@ -2,7 +2,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_update_kit/desktop.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/platform_updates.dart';
 import 'package:path/path.dart' as p;
 
 import 'fixture_feed.dart';
@@ -79,14 +81,33 @@ Future<void> main(List<String> args) async {
     client: feed.client,
     recheckInstallers: true,
   );
+  var saves = 0;
+  var exits = 0;
+  final session = FlutterUpdateKit.setup(
+    version: '1.0.0',
+    checkOnStart: false,
+    updates: PlatformUpdates.withDriver(
+      InstallerDriver(
+        AutoUpdater(
+          kit,
+          windowsInstaller: profile,
+          autoDownload: false,
+          prepareToQuit: () async => ++saves == 1,
+          quit: () async {
+            exits++;
+          },
+        ),
+        reuseFrom: original,
+      ),
+    ),
+  );
   try {
-    final offer = (await kit.check())!;
-    require(offer.release.version == '2.0.0', 'Expected newer release');
-    await kit.download(offer, reuseFrom: original);
-    await kit.launchInstaller(
-      expected: offer.release,
-      windowsInstaller: profile,
-    );
+    final offer = (await session.check())!;
+    require(offer.version == '2.0.0', 'Expected newer release');
+    require(saves == 0 && exits == 0, 'Premature handoff');
+    // A single host approval drives download, revalidation and handoff.
+    require(await session.apply(expected: offer), 'Handoff declined');
+    require(saves == 1 && exits == 1, 'Expected one save and one exit');
     for (var i = 0; i < 900 && !await signal.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
@@ -107,13 +128,15 @@ Future<void> main(List<String> args) async {
         'from': '1.0.0',
         'to': '2.0.0',
         'frames': 2,
+        'saves': saves,
+        'exits': exits,
         'installer': kind,
         'bytes': feed.transferred,
         'full': feed.payload.length,
       }),
     );
   } finally {
-    await kit.close();
+    await session.close();
     feed.client.close();
   }
 }

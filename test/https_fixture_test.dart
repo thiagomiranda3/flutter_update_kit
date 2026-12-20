@@ -40,16 +40,25 @@ void main() {
     await expectLater(untrusted.get(asset), throwsA(isA<HandshakeException>()));
     final other = await HttpsFixture.start(root);
     addTearDown(other.close);
+    final attempts = <(String, bool)>[];
+    final audited = host.client(
+      onAttempt: (destination, allowed) => attempts.add((destination, allowed)),
+    );
+    addTearDown(audited.close);
     for (final uri in [
       other.feed,
       host.feed.replace(scheme: 'http'),
       host.feed.replace(userInfo: 'foreign'),
     ]) {
-      await expectLater(client.get(uri), throwsA(isA<http.ClientException>()));
+      await expectLater(audited.get(uri), throwsA(isA<http.ClientException>()));
     }
     expect(other.requests, 0);
     expect(host.requests, 0);
-    expect((await client.read(asset)), 'abcdef');
+    expect((await audited.read(asset)), 'abcdef');
+    expect(attempts, [
+      for (var i = 0; i < 3; i++) ('blocked', false),
+      (host.feed.origin, true),
+    ]);
   });
 
   test('atomic promotion invalidates a same-size feed ETag', () async {

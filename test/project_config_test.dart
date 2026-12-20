@@ -202,6 +202,82 @@ void main() {
       },
     );
   }
+  for (final source in [feed, 'github: {owner: example, repository: demo}\n']) {
+    test(
+      'checked policy survives projection and local overrides for ${source.split(':').first}',
+      () async {
+        await file.writeAsString('''$common${source}policy:
+  minimumSequence: 7
+  exclusiveStorage: true
+  autoDownload: true
+  installOnExit: true
+  retries: 0
+  parallelism: 6
+  cacheBytes: 100
+  reserveBytes: 1024
+  previewDownload: true
+  confirmLargerDownload: true
+  reusePreviousInstaller: true
+build:
+  format: appimage
+  sequence: 8
+  out: dist
+  packaging: {bundle: release, runner: demo, tool: private-tool, icon: icon.png, runtime: runtime}
+''');
+        final project = await readProject(file);
+        expect(project.build['packaging']['runner'], 'demo');
+        expect(
+          project.build['packaging']['tool'],
+          p.join(root.path, 'private-tool'),
+        );
+        expect(jsonEncode(project.runtime), isNot(contains('private-tool')));
+        final config = parse(jsonEncode(project.runtime));
+        expect(config.autoDownload, isTrue);
+        expect(config.installOnExit, isTrue);
+        DesktopFeed bind([bool? override]) => config.desktop(
+          directory: root.path,
+          prepareToQuit: () async => false,
+          quit: () async {},
+          exclusiveStorage: override,
+        );
+        final desktop = bind();
+        expect(desktop.exclusiveStorage, isTrue);
+        expect(bind(false).exclusiveStorage, isFalse);
+        expect(desktop.minimumSequence, 7);
+        expect(desktop.retries, 0);
+        expect(desktop.parallelism, 6);
+        expect(desktop.cacheBytes, 100);
+        expect(desktop.reserveBytes, 1024);
+        expect(desktop.previewDownload, isTrue);
+        expect(desktop.confirmLargerDownload, isTrue);
+        expect(desktop.reusePreviousInstaller, isTrue);
+      },
+    );
+  }
+  test('rejects incompatible packaging and untrusted policy fields', () async {
+    for (final extra in [
+      'policy: {exclusiveStorage: yes}',
+      'policy: {parallelism: 0}',
+      'policy: {retries: 6}',
+      'policy: {cacheBytes: -1}',
+      'policy: {token: value}',
+      'policy: {windowsThumbprint: "${'A' * 40}"}',
+      'policy: {minimumSequence: 2}\nbuild: {sequence: 1}',
+      'build: {packaging: {runner: demo.exe, bundle: release, tool: iscc.exe}}',
+      for (final runner in ['../app', 'demo.exe', 'abc;'])
+        'build: {format: appimage, out: dist, packaging: {runner: "$runner", bundle: b, tool: t, icon: i, runtime: r}}',
+    ]) {
+      await file.writeAsString('$common$feed$extra');
+      await expectLater(readProject(file), throwsFormatException);
+    }
+    final pinned =
+        '${common.replaceFirst('linux-x64', 'windows-x64')}${feed}policy: {windowsThumbprint: "${'A' * 40}"}\n';
+    await file.writeAsString(pinned);
+    final project = await readProject(file);
+    expect(project.runtime.windowsThumbprint, 'A' * 40);
+    await file.writeAsString('${pinned}build: {format: inno, out: release}');
+    await expectLater(readProject(file), throwsFormatException);
+  });
   test('unknown, incompatible and secret fields fail without reflecting input', () async {
     const secret = 'private-preview-token';
     for (final body in [

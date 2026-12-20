@@ -1,5 +1,5 @@
-// Publisher-only verification of staged static assets. Nothing reads or
-// replaces the live feed, which may still point at an earlier release.
+// Publisher-only verification of staged static assets. The optional live
+// check also reads the promoted feed. Neither mode writes to the origin.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -17,17 +17,24 @@ import 'response_body.dart';
 Future<void> verifyRemoteAssets(
   Publication source,
   Uri feed,
-  http.Client client,
-) async {
-  if (feed.scheme != 'https' ||
-      feed.host.isEmpty ||
-      feed.userInfo.isNotEmpty ||
-      feed.hasQuery ||
-      feed.hasFragment ||
-      feed.pathSegments.isEmpty ||
-      feed.pathSegments.last != 'update.json' ||
-      feed.pathSegments.any((s) => !releaseFilename.hasMatch(s))) {
-    throw const FormatException('Expected a direct HTTPS update.json URL');
+  http.Client client, {
+  bool live = false,
+}) async {
+  checkPublicationFeed(feed);
+  if (live) {
+    final bytes = utf8.encode(source.envelope);
+    var index = 0;
+    try {
+      await _read(client, feed, bytes.length, (part) {
+        for (final value in part) {
+          if (value != bytes[index++]) throw const FormatException();
+        }
+      });
+    } on Object {
+      throw const FormatException(
+        'Check promotion and revalidate cached update.json against the signed release',
+      );
+    }
   }
   final release = source.release;
   final assets = [release.installer, release.module, release.aot].nonNulls;
@@ -98,7 +105,9 @@ Future<void> _verify(
         }
       }, range: true);
     } on Object {
-      throw FormatException('Serve matching HTTP 206 byte ranges for $name');
+      throw FormatException(
+        'Serve matching HTTP 206 byte ranges for $name. The full file passed verification, but differential transfer is unavailable.',
+      );
     }
   }
 }
@@ -150,5 +159,19 @@ Future<void> _read(
   } finally {
     timer.cancel();
     if (!abort.isCompleted) abort.complete();
+  }
+}
+
+/// Reject ambiguous or credential-bearing feed addresses before any I/O.
+void checkPublicationFeed(Uri feed) {
+  if (feed.scheme != 'https' ||
+      feed.host.isEmpty ||
+      feed.userInfo.isNotEmpty ||
+      feed.hasQuery ||
+      feed.hasFragment ||
+      feed.pathSegments.isEmpty ||
+      feed.pathSegments.last != 'update.json' ||
+      feed.pathSegments.any((s) => !releaseFilename.hasMatch(s))) {
+    throw const FormatException('Expected a direct HTTPS update.json URL');
   }
 }

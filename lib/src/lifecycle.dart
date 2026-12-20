@@ -27,6 +27,10 @@ class AutoUpdater {
   /// Host-selected EXE profile.
   final WindowsInstaller windowsInstaller;
 
+  /// Optional host hooks run before [prepareToQuit]. The running app
+  /// reports its own health separately after the installer completes.
+  final HostLifecycle? lifecycle;
+
   /// Flushes user data and can veto installation by returning false.
   final Future<bool> Function() prepareToQuit;
 
@@ -50,6 +54,7 @@ class AutoUpdater {
   AutoUpdater(
     this.kit, {
     required this.prepareToQuit,
+    this.lifecycle,
     required this.quit,
     this.autoDownload = true,
     this.allowAutoDownload,
@@ -299,12 +304,30 @@ class AutoUpdater {
     if (expected != null && !expected._sameRelease(staged)) {
       throw StateError('Staged installer differs from approval');
     }
-    if (!await prepareToQuit() || kit._cancelEpoch != epoch) return false;
-    await kit.launchInstaller(
-      restart: action == _ExitAction.installAndRestart,
-      windowsInstaller: windowsInstaller,
-      expected: staged,
-    );
+    final hooks = lifecycle;
+    final restart = action == _ExitAction.installAndRestart;
+    try {
+      if (hooks != null) {
+        for (final phase in [
+          HostPhase.beforeUpdate,
+          if (restart) HostPhase.restart,
+        ]) {
+          if (!await hooks._call(phase, staged.version, kit.current) ||
+              kit._cancelEpoch != epoch) {
+            return false;
+          }
+        }
+      }
+      if (!await prepareToQuit() || kit._cancelEpoch != epoch) return false;
+      await kit.launchInstaller(
+        restart: restart,
+        windowsInstaller: windowsInstaller,
+        expected: staged,
+      );
+    } catch (_) {
+      await hooks?.reportFailure(staged.version, previous: kit.current);
+      rethrow;
+    }
     _handedOff = true;
     if (action != _ExitAction.onQuit) await quit();
     return true;

@@ -1,5 +1,7 @@
 // Host-owned updater session. Bind onExitRequested after all existing vetoes.
 /// A scheduled desktop session with an application-owned shutdown policy.
+///
+/// {@canonicalFor installer_driver}
 library;
 
 import 'dart:async';
@@ -44,6 +46,7 @@ class FlutterUpdateKit {
   static Future<FlutterUpdateKit> initialize({
     required UpdateKit kit,
     required Future<bool> Function() prepareToQuit,
+    HostLifecycle? lifecycle,
     required Future<void> Function() quit,
     bool autoDownload = true,
     FutureOr<bool> Function(Update)? allowAutoDownload,
@@ -63,6 +66,7 @@ class FlutterUpdateKit {
       AutoUpdater(
         kit,
         prepareToQuit: prepareToQuit,
+        lifecycle: lifecycle,
         quit: quit,
         autoDownload: autoDownload,
         allowAutoDownload: allowAutoDownload,

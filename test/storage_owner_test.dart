@@ -1,7 +1,9 @@
 // Competing sessions and owner shutdown within the app's updater isolate.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +21,10 @@ void main() {
     String app = 'demo',
     String channel = 'stable',
     http.Client? client,
+    Directory? shared,
+    String? key,
+    bool exclusiveStorage = true,
+    int cacheBytes = 0,
   }) {
     final kit = UpdateKit(
       app: app,
@@ -27,8 +33,10 @@ void main() {
       current: '1.0.0',
       abi: 'A',
       storage: dir ?? root,
-      exclusiveStorage: true,
-      publicKey: base64Encode(List.filled(32, 7)),
+      exclusiveStorage: exclusiveStorage,
+      sharedChunkStorage: shared,
+      cacheBytes: cacheBytes,
+      publicKey: key ?? base64Encode(List.filled(32, 7)),
       feed: Uri.https('updates.invalid', '/update.json'),
       retries: 0,
       client: client,
@@ -36,6 +44,81 @@ void main() {
     addTearDown(kit.close);
     return kit;
   }
+
+  test('sharing requires a private existing absolute root and locks', () async {
+    expect(
+      () => session(shared: root, exclusiveStorage: false),
+      throwsFormatException,
+    );
+    expect(() => session(shared: Directory('cache')), throwsFormatException);
+    final missing = Directory(p.join(root.path, 'missing'));
+    final kit = session(shared: missing);
+    await expectLater(
+      kit.clearDownloadCache(includeSharedChunks: true),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await missing.exists(), isFalse);
+  });
+
+  test(
+    'shared cleanup respects a live transfer and releases on cancel',
+    () async {
+      final shared = await root.createTemp('cache-');
+      final key = await Ed25519().newKeyPair();
+      final file = await File(p.join(root.path, 'demo.AppImage'))
+          .writeAsString('bundle');
+      final wire = await Release(
+        app: 'demo',
+        channel: 'stable',
+        target: 'linux-x64',
+        version: '2.0.0',
+        installer: await Artifact.fromFile(file, fastCdc: true),
+      ).sign(key);
+      final stalled = StreamController<List<int>>();
+      addTearDown(stalled.close);
+      final kit = session(
+        dir: await root.createTemp('one-'),
+        key: base64Encode((await key.extractPublicKey()).bytes),
+        shared: shared,
+        cacheBytes: 1024,
+        client: MockClient.streaming((request, _) async {
+          if (request.url.path.endsWith('.json')) {
+            return http.StreamedResponse(Stream.value(utf8.encode(wire)), 200);
+          }
+          stalled.add([1]);
+          return http.StreamedResponse(stalled.stream, 200);
+        }),
+      );
+      final second = session(
+        dir: await root.createTemp('two-'),
+        shared: shared,
+        channel: 'beta',
+      );
+      final started = kit.events.firstWhere(
+        (e) => e.phase == Phase.downloading,
+      );
+      final transfer = expectLater(
+        kit.download((await kit.check())!),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      await started;
+      // Including chunks must contend even if this updater's cache is disabled.
+      await second.downloadCacheUsage();
+      await expectLater(
+        second.clearDownloadCache(includeSharedChunks: true),
+        throwsA(isA<UpdateStorageBusy>()),
+      );
+      await session(
+        app: 'unrelated',
+        shared: shared,
+      ).clearDownloadCache(includeSharedChunks: true);
+      kit.cancel();
+      await transfer;
+      final usage = await second.clearDownloadCache(includeSharedChunks: true);
+      expect(usage.chunkBytes, 0);
+      expect(await kit.pendingInstaller(), isNull);
+    },
+  );
 
   test(
     'one app owns its cache and policy across channels and canonical paths',

@@ -13,17 +13,22 @@ final class HttpsFixture {
   final HttpServer _server;
   final SecurityContext _trust;
   final Uri feed;
+  // Optional loopback-only latency and status faults for transfer studies.
+  final Future<int?> Function(HttpRequest)? _beforeResponse;
   final _tags = <(String, int, DateTime, DateTime), Future<String>>{};
   int _bytes = 0, _ranges = 0, _requests = 0;
 
-  HttpsFixture._(this._root, this._server, this._trust)
+  HttpsFixture._(this._root, this._server, this._trust, this._beforeResponse)
     : feed = Uri.https('127.0.0.1:${_server.port}', '/update.json');
 
   int get bytesServed => _bytes;
   int get rangeRequests => _ranges;
   int get requests => _requests;
 
-  static Future<HttpsFixture> start(Directory root) async {
+  static Future<HttpsFixture> start(
+    Directory root, {
+    Future<int?> Function(HttpRequest)? beforeResponse,
+  }) async {
     if (!Platform.isLinux && !Platform.isMacOS) {
       throw UnsupportedError('HTTPS fixture requires Linux or macOS');
     }
@@ -38,13 +43,15 @@ final class HttpsFixture {
       0,
       identity,
     );
-    final host = HttpsFixture._(canonical, server, trust);
+    final host = HttpsFixture._(canonical, server, trust, beforeResponse);
     server.listen(host._serve);
     return host;
   }
 
   /// The caller owns this client and must close it after use.
-  http.Client client() => _FixtureClient(feed.origin, _trust);
+  http.Client client({
+    void Function(String destination, bool allowed)? onAttempt,
+  }) => _FixtureClient(feed.origin, _trust, onAttempt);
 
   Future<void> close() async {
     await _server.close(force: true);
@@ -54,6 +61,13 @@ final class HttpsFixture {
     _requests++;
     final response = request.response;
     try {
+      if (_beforeResponse case final before?) {
+        final status = await before(request);
+        if (status != null) {
+          response.statusCode = status;
+          return;
+        }
+      }
       await _respond(request, response);
     } on FileSystemException {
       // A staged file may disappear before it becomes visible.
@@ -175,7 +189,8 @@ final class _FixtureClient extends http.BaseClient {
   final String origin;
   final IOClient _client;
 
-  _FixtureClient(this.origin, SecurityContext trust)
+  final void Function(String destination, bool allowed)? onAttempt;
+  _FixtureClient(this.origin, SecurityContext trust, this.onAttempt)
     : _client = IOClient(
         HttpClient(context: trust)..findProxy = (_) => 'DIRECT',
       );
@@ -183,9 +198,10 @@ final class _FixtureClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     final url = request.url;
-    if (url.scheme != 'https' ||
-        url.userInfo.isNotEmpty ||
-        url.origin != origin) {
+    final allowed =
+        url.scheme == 'https' && url.userInfo.isEmpty && url.origin == origin;
+    onAttempt?.call(allowed ? origin : 'blocked', allowed);
+    if (!allowed) {
       throw http.ClientException('Expected the fixture origin', url);
     }
     request.followRedirects = false;

@@ -12,6 +12,7 @@ import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
 import 'package:flutter_update_kit/src/github_releases.dart'
     show releaseFilename;
+import 'package:flutter_update_kit/src/object_publication.dart';
 import 'package:flutter_update_kit/src/previous_release.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
@@ -35,19 +36,23 @@ Future<SimpleKeyPair> _signer(String seed) async {
   throw const FormatException('Expected a base64-encoded 32-byte signing seed');
 }
 
-Future<List<String>> _readSeeds() async {
+Future<String> _credentialInput(int limit) async {
   if (stdin.hasTerminal) {
-    throw ArgumentError('Redirect signing seeds through standard input');
+    throw const FormatException('Use redirected credential input');
   }
   final data = <int>[];
-  await for (final bytes in stdin) {
-    if (data.length + bytes.length > 4096 || bytes.any((b) => b > 127)) {
-      throw const FormatException('Expected base64 signing seeds');
+  await for (final chunk in stdin) {
+    if (data.length + chunk.length > limit || chunk.any((b) => b > 127)) {
+      throw const FormatException('Invalid credential input');
     }
-    data.addAll(bytes);
+    data.addAll(chunk);
   }
+  return ascii.decode(data);
+}
+
+Future<List<String>> _readSeeds() async {
   return const LineSplitter()
-      .convert(ascii.decode(data))
+      .convert(await _credentialInput(4096))
       .map((v) => v.trim())
       .where((v) => v.isNotEmpty)
       .toList();
@@ -74,6 +79,22 @@ Release _fit(Release release) {
 // Resolve the bundled publisher tools through the package installation.
 // The caller's working directory must never select the Python scripts.
 Future<void> _sparkle(List<String> args, {required bool verify}) async {
+  SparkleProject? project;
+  if (!verify && args.length == 3) {
+    project = await readSparkleProject(File(args[2]));
+    if (project == null) {
+      throw const FormatException('Expected a Sparkle project');
+    }
+    args = [
+      'release',
+      'macos',
+      project.sdk,
+      project.before,
+      project.after,
+      project.out,
+      project.feed.resolve('.').toString(),
+    ];
+  }
   if (args.length != (verify ? 3 : 7)) {
     stderr.writeln(
       verify ? 'update_kit verify-sparkle SDK ARCHIVES < seed' : 'update_kit release macos SDK BEFORE.app AFTER.app OUT HTTPS_PREFIX < seed',
@@ -109,6 +130,9 @@ Future<void> _sparkle(List<String> args, {required bool verify}) async {
   }
   final key = await _singleSigner();
   final public = base64Encode((await key.extractPublicKey()).bytes);
+  if (project != null && public != project.publicKey) {
+    throw const FormatException('Signer differs from the Sparkle project');
+  }
   final work = await Directory.systemTemp.createTemp('kit-sparkle-');
   try {
     final private = File(p.join(work.path, 'signer.key'));
@@ -139,6 +163,15 @@ Future<void> _sparkle(List<String> args, {required bool verify}) async {
         ],
         '--expected-public-key',
         public,
+        if (project != null) ...[
+          '--expected-identifier',
+          project.app,
+          '--expected-version',
+          project.version,
+          '--expected-target',
+          project.target,
+          if (project.requireStaple) '--require-staple',
+        ],
       ],
       work,
       {
@@ -157,16 +190,115 @@ Future<void> _sparkle(List<String> args, {required bool verify}) async {
   }
 }
 
+Future<void> _exportBuild(List<String> args) async {
+  final format = args.length >= 2 ? args[1] : '';
+  final length = switch (format) {
+    'web' || 'web-zip' || 'apk' || 'aab' || 'ipa' || 'pkg' || 'dmg' => 4,
+    'tar.gz' || 'deb' || 'windows-zip' => 6,
+    'rpm' || 'msi' || 'msix' => 7,
+    _ => 0,
+  };
+  if (args.length != length) {
+    stderr.writeln(
+      'update_kit export FORMAT INPUT NEW_OUT [PROJECT RUNNER [LICENSE_ID|TOOL]]',
+    );
+    exitCode = 64;
+    return;
+  }
+  final lib = await Isolate.resolvePackageUri(
+    Uri.parse('package:flutter_update_kit/flutter_update_kit.dart'),
+  );
+  if (lib == null || lib.scheme != 'file') {
+    throw StateError('Use dart run with the installed publisher package');
+  }
+  final script = File.fromUri(lib.resolve('../tool/export_build.py'));
+  final source = Directory(args[2]).absolute;
+  final dest = Directory(args[3]).absolute;
+  if (await source.exists()) {
+    final from = await source.resolveSymbolicLinks();
+    var ancestor = dest.parent;
+    while (!await ancestor.exists()) {
+      if (p.equals(ancestor.path, ancestor.parent.path)) {
+        throw const FormatException('Missing output volume');
+      }
+      ancestor = ancestor.parent;
+    }
+    final to = await ancestor.resolveSymbolicLinks();
+    if (p.equals(from, to) || p.isWithin(from, to)) {
+      throw const FormatException('Choose an output outside the build');
+    }
+  }
+  await _stageOutput(dest, (output) async {
+    final metadata = <String>[];
+    var input = source;
+    if (length > 4) {
+      final project = await readProject(File(args[4]));
+      input = await Directory(p.join(output.path, '.payload')).create();
+      await stageDesktopBundle(project.runtime, source, args[5], input);
+      metadata.addAll([
+        project.runtime.app,
+        project.build['version'],
+        project.runtime.target,
+        args[5],
+        length == 7 ? args[6] : '',
+      ]);
+    }
+    final env = Platform.environment;
+    await runPackager(
+      Platform.isWindows ? 'python.exe' : '/usr/bin/python3',
+      ['-I', '-B', script.path, format, input.path, ...metadata],
+      output,
+      {
+        'HOME': output.path,
+        if (Platform.isWindows) ...{
+          'SystemRoot': env['SystemRoot']!,
+          'PATH': env['PATH']!,
+          'TMP': output.path,
+          'TEMP': output.path,
+        } else
+          'PATH': '/usr/bin:/bin:/usr/sbin:/sbin',
+      },
+    );
+    final item = await output.list(followLinks: false).single;
+    if (format == 'web'
+        ? item is! Directory
+        : item is! File || await item.length() == 0) {
+      throw const FormatException('Unexpected build export');
+    }
+  });
+  stdout.writeln(
+    jsonEncode({
+      'format': format,
+      'published': false,
+      'signatureVerified': false,
+    }),
+  );
+}
+
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'export') return _exportBuild(args);
+
   if (args.isNotEmpty && args.first == 'verify-remote') {
-    if (args.length != 4) {
-      stderr.writeln('update_kit verify-remote MANIFEST PUBLIC HTTPS_FEED');
+    final options = args.skip(4).toSet();
+    if (args.length != 4 + options.length ||
+        options.difference({'--live', '--json'}).isNotEmpty) {
+      stderr.writeln(
+        'update_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json]',
+      );
       exitCode = 64;
       return;
     }
+    void report(String message) {
+      if (options.contains('--json')) {
+        stdout.writeln(jsonEncode({'verified': false, 'message': message}));
+      } else {
+        stderr.writeln(message);
+      }
+    }
+
     final feed = Uri.tryParse(args[3]);
     if (feed == null) {
-      stderr.writeln('Invalid HTTPS feed URL');
+      report('Invalid HTTPS feed URL');
       exitCode = 64;
       return;
     }
@@ -177,13 +309,18 @@ Future<void> main(List<String> args) async {
         SimplePublicKey(base64Decode(args[2]), type: KeyPairType.ed25519),
       );
     } on Exception {
-      stderr.writeln('Check the signed manifest and public key');
+      report('Check the signed manifest and public key');
       exitCode = 1;
       return;
     }
     final client = http.Client();
     try {
-      await verifyRemoteAssets(source, feed, client);
+      await verifyRemoteAssets(
+        source,
+        feed,
+        client,
+        live: options.contains('--live'),
+      );
       stdout.writeln(
         jsonEncode({
           'verified': true,
@@ -192,7 +329,7 @@ Future<void> main(List<String> args) async {
         }),
       );
     } on FormatException catch (error) {
-      stderr.writeln(error.message);
+      report(error.message);
       exitCode = 1;
     } finally {
       client.close();
@@ -200,21 +337,35 @@ Future<void> main(List<String> args) async {
     return;
   }
   if (args.isNotEmpty && args.first == 'fetch-previous') {
-    if (args.length != 4 ||
+    final repository =
+        args.length >= 5 && const {'--gitlab', '--gitea'}.contains(args[2]);
+    final private = repository
+        ? args.length == 6 && args.last == '--token-stdin'
+        : args.length == 5 && args.last == '--github-token-stdin';
+    if ((!private && args.length != (repository ? 5 : 4)) ||
+        (private &&
+            ((!repository && args[2] != '--feed') || stdin.hasTerminal)) ||
         args[3].startsWith('--') ||
         args[3].trim().isEmpty ||
-        (args[2].startsWith('--') && args[2] != '--feed')) {
-      stderr.writeln('update_kit fetch-previous PROJECT MANIFEST|--feed CACHE');
+        (args[2].startsWith('--') && args[2] != '--feed' && !repository)) {
+      stderr.writeln(
+        'update_kit fetch-previous PROJECT MANIFEST|--feed CACHE [--github-token-stdin] or PROJECT --gitlab|--gitea CACHE API [--token-stdin]',
+      );
       exitCode = 64;
       return;
     }
     final project = await readProject(File(args[1]));
-    final client = args[2] == '--feed' ? http.Client() : null;
+    final client = repository || args[2] == '--feed' ? http.Client() : null;
+    late final token = _credentialInput(4096).then((value) => value.trim());
+
     try {
       final previous = await fetchPrevious(
         project,
         Directory(args[3]),
         manifest: client == null ? File(args[2]) : null,
+        accessToken: private ? () async => token : null,
+        repositoryApi: repository ? Uri.parse(args[4]) : null,
+        gitlab: args[2] == '--gitlab',
         client: client,
       );
       stdout.writeln(
@@ -230,6 +381,11 @@ Future<void> main(List<String> args) async {
                 },
         ),
       );
+    } on Object {
+      stderr.writeln(
+        'Check the repository, credentials, signed baseline identity and cached installer digest.',
+      );
+      exitCode = 1;
     } finally {
       client?.close();
     }
@@ -242,6 +398,24 @@ Future<void> main(List<String> args) async {
     return _sparkle(args, verify: false);
   }
   if (args.isNotEmpty && args.first == 'release') {
+    UpdateProject? loaded;
+    if (args.length == 3) {
+      final project = loaded = await readProject(File(args[2]));
+      final packaging = project.build['packaging'] as Map<String, String>?;
+      if (packaging == null) {
+        throw const FormatException(
+          'Configure packaging paths or supply bundle arguments',
+        );
+      }
+      args = [
+        ...args,
+        packaging['bundle']!,
+        packaging['runner']!,
+        if (project.build['format'] == 'appimage') packaging['icon']!,
+        packaging['tool']!,
+        if (project.build['format'] == 'appimage') packaging['runtime']!,
+      ];
+    }
     if (args.length != 8 && args.length != 6) {
       stderr.writeln(
         'update_kit release windows-x64 PROJECT BUNDLE RUNNER ISCC.exe|makensis.exe < seed',
@@ -252,7 +426,7 @@ Future<void> main(List<String> args) async {
       exitCode = 64;
       return;
     }
-    final project = await readProject(File(args[2]));
+    final project = loaded ?? await readProject(File(args[2]));
     final config = project.build;
     final profile = switch (config['format']) {
       'inno' => WindowsInstaller.inno,
@@ -275,6 +449,7 @@ Future<void> main(List<String> args) async {
         generateInstaller: () => profile != null
             ? buildWindowsInstaller(
                 format: profile,
+                options: config['windows'],
                 config: project.runtime,
                 bundle: Directory(args[3]),
                 runner: args[4],
@@ -426,12 +601,17 @@ Future<void> main(List<String> args) async {
   }
   if (args.length >= 2 && args.first == 'publish' && args[1] == '--provider') {
     const usage =
-        'publish --provider github|local|static MANIFEST PUBLIC DEST [--dry-run] '
+        'publish --provider github|local|static|s3|r2|minio|b2|azure MANIFEST PUBLIC DEST [--dry-run] '
         '[--promote] [--previous-public-key KEY]';
     if (args.length < 6 ||
         args[5].trim().isEmpty ||
         args[5].startsWith('--') ||
-        !const {'github', 'static', 'local'}.contains(args[2])) {
+        !const {
+          'github',
+          'static',
+          'local',
+          ...objectProviders,
+        }.contains(args[2])) {
       stderr.writeln(usage);
       exitCode = 64;
       return;
@@ -442,6 +622,7 @@ Future<void> main(List<String> args) async {
       final option = args[i];
       if (!flags.add(option) ||
           !(option == '--dry-run' ||
+              (objectProviders.contains(args[2]) && option == '--promote') ||
               (args[2] == 'static' &&
                   (option == '--promote' ||
                       option == '--previous-public-key')))) {
@@ -470,10 +651,36 @@ Future<void> main(List<String> args) async {
       type: KeyPairType.ed25519,
     );
     final source = await Publication.open(File(args[3]), key);
-    final destination = Directory(args[5]).absolute;
+    late final destination = Directory(args[5]).absolute;
     final dry = flags.contains('--dry-run');
     final promote = flags.contains('--promote');
-    if (args[2] == 'local') {
+    if (objectProviders.contains(args[2])) {
+      final client = http.Client();
+      try {
+        final grants = dry
+            ? <String, String>{}
+            : Map<String, String>.from(
+                jsonDecode(await _credentialInput(128 * 1024)),
+              );
+        await publishObjects(
+          source,
+          Uri.parse(args[5]),
+          args[2],
+          client,
+          promote: promote,
+          preview: dry,
+          grants: grants,
+        );
+      } on Object {
+        stderr.writeln(
+          'Verify the current policy, temporary PUT grants, conditional writes and public HTTPS reads before retrying.',
+        );
+        exitCode = 1;
+        return;
+      } finally {
+        client.close();
+      }
+    } else if (args[2] == 'local') {
       if (await FileSystemEntity.type(destination.path, followLinks: false) !=
           FileSystemEntityType.notFound) {
         throw const FormatException('Use a fresh local export directory');
@@ -647,7 +854,12 @@ Future<void> main(List<String> args) async {
   if (args.length != 2 ||
       !['sign', 'plan', 'pack', 'build'].contains(args.first)) {
     stderr.writeln(
-      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit verify-remote MANIFEST PUBLIC HTTPS_FEED\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit export FORMAT INPUT NEW_OUT [PROJECT RUNNER [LICENSE_ID|TOOL]]\n'
+      'update_kit release TARGET PROJECT < private.key\n'
+      'update_kit release macos PROJECT < private.key\n'
+      'update_kit fetch-previous PROJECT MANIFEST|--feed CACHE\n'
+      'update_kit publish --provider github|local|static|s3|r2|minio|b2|azure MANIFEST PUBLIC DEST [--dry-run] [--promote]\n'
+      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit verify-remote MANIFEST PUBLIC HTTPS_FEED [--live] [--json]\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;

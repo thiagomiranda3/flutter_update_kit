@@ -1,0 +1,13 @@
+# Requires a signed, notarized pair of Flutter apps with this Sparkle key.
+schema: 1
+app: org.example.demo
+target: macos-universal
+publicKey: "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc="
+feed: https://updates.example.invalid/stable/appcast.xml
+build:
+  format: sparkle
+  sdk: tools/Sparkle/bin
+  before: previous/demo.app
+  after: build/macos/Build/Products/Release/demo.app
+  out: releases/current
+  requireStaple: true

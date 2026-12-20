@@ -7,8 +7,12 @@ final class _StorageOwner {
   // owning isolate before opening a second descriptor for the same inode.
   static final _owners = <String>{};
   final Directory directory;
-  final String app;
-  _StorageOwner(this.directory, this.app);
+  final String _name;
+  _StorageOwner(this.directory, String app)
+    : _name = 'update-${sha256.convert(utf8.encode(app))}.lock';
+  _StorageOwner.chunks(Directory cache)
+    : directory = cache.parent,
+      _name = '${p.basename(cache.path)}.lock';
 
   Future<void>? _acquiring;
   RandomAccessFile? _handle;
@@ -19,8 +23,7 @@ final class _StorageOwner {
   Future<void> _open() async {
     await directory.create(recursive: true);
     final dir = await directory.resolveSymbolicLinks();
-    final id = sha256.convert(utf8.encode(app));
-    final path = p.join(dir, 'update-$id.lock');
+    final path = p.join(dir, _name);
     if (!_owners.add(path)) throw const UpdateStorageBusy();
     try {
       final file = File(path);

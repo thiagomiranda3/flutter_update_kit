@@ -1,10 +1,12 @@
 // Offline releases follow the signed update path and stage into private storage.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 void main() {
@@ -38,7 +40,12 @@ void main() {
   });
   tearDown(() => root.delete(recursive: true));
 
-  UpdateKit open({Directory? directory, Uri? url, int floor = 0}) {
+  UpdateKit open({
+    Directory? directory,
+    Uri? url,
+    int floor = 0,
+    Directory? shared,
+  }) {
     final kit = UpdateKit(
       app: 'offline',
       target: 'linux-x64',
@@ -49,6 +56,8 @@ void main() {
       feed: url,
       publicKey: public,
       storage: storage,
+      exclusiveStorage: shared != null,
+      sharedChunkStorage: shared,
       minimumSequence: floor,
       retries: 0,
     );
@@ -166,6 +175,7 @@ void main() {
       throwsFormatException,
     );
     expect(() => open(directory: storage), throwsFormatException);
+    expect(() => open(shared: media), throwsFormatException);
     final kit = open(floor: 2);
     await sign(1);
     await expectLater(kit.check(), throwsFormatException);
@@ -174,6 +184,80 @@ void main() {
     await sign(2);
     await expectLater(kit.check(), throwsFormatException);
   });
+
+  test(
+    'stop a private copy between writes and retry without a partial installer',
+    () async {
+      final kit = open();
+      await installer.writeAsBytes(Uint8List(Artifact.blockSize));
+      await sign(4);
+      final offer = (await kit.check())!;
+      var progress = 0;
+      final subscription = kit.events.listen((event) {
+        if (event.phase == Phase.downloading && progress == 0) {
+          progress = event.received;
+          kit.cancel();
+        }
+      });
+      await expectLater(
+        kit.download(offer),
+        throwsA(isA<http.RequestAbortedException>()),
+      );
+      await subscription.cancel();
+      expect(progress, inInclusiveRange(1, Artifact.blockSize - 1));
+      expect((await kit.downloadCacheUsage()).temporaryFiles, 0);
+      expect(await kit.pendingInstaller(), isNull);
+      await kit.download((await kit.check())!);
+      await media.delete(recursive: true);
+      expect((await kit.pendingInstaller())?.sequence, 4);
+    },
+  );
+
+  for (final inaccessible in [false, true]) {
+    test(
+      'lose a ${inaccessible ? 'mounted share' : 'drive'} between offline ranges',
+      () async {
+        // Two remote ranges separated by a block of unmodified local bytes.
+        // On POSIX an already-open descriptor remains readable after rename.
+        // Force another lookup before the installer can be assembled.
+        const size = Artifact.blockSize;
+        final bytes = Uint8List(2 * size + 1)..fillRange(size, 2 * size, 42);
+        final working = await File(p.join(root.path, 'current.AppImage'))
+            .writeAsBytes(Uint8List.sublistView(bytes, size, 2 * size));
+        await installer.writeAsBytes(bytes);
+        await sign(4);
+        final kit = open();
+        final offer = (await kit.check())!;
+        expect(
+          (await kit.estimateDownload(offer, reuseFrom: working)).requests,
+          2,
+        );
+        Directory? removed;
+        final subscription = kit.events.listen((event) {
+          if (event.phase != Phase.downloading || removed != null) return;
+          removed = media.renameSync(p.join(root.path, 'unmounted'));
+          if (inaccessible) File(media.path).writeAsStringSync('unavailable');
+        });
+        await expectLater(
+          kit.download(offer, reuseFrom: working),
+          throwsA(isA<FileSystemException>()),
+        );
+        await subscription.cancel();
+        expect(removed, isNotNull);
+        expect(await kit.pendingInstaller(), isNull);
+        expect((await kit.downloadCacheUsage()).temporaryFiles, 0);
+        expect(
+          await working.readAsBytes(),
+          Uint8List.sublistView(bytes, size, 2 * size),
+        );
+        if (inaccessible) await File(media.path).delete();
+        await removed!.rename(media.path);
+        await kit.download((await kit.check())!, reuseFrom: working);
+        expect((await kit.pendingInstaller())?.sequence, 4);
+      },
+      skip: Platform.isWindows,
+    );
+  }
 
   test(
     'a linked installer is rejected even if the signed bytes match',

@@ -8,7 +8,9 @@ import 'package:pub_semver/pub_semver.dart';
 import 'package:yaml/yaml.dart';
 
 import 'desktop_config.dart';
+import 'github_releases.dart';
 import 'release_version.dart';
+import 'windows_packaging.dart';
 
 /// One checked runtime asset and the publisher inputs for the same release.
 typedef UpdateProject = ({DesktopConfig runtime, Map<String, dynamic> build});
@@ -72,23 +74,23 @@ Future<void> initProject(
   await file.writeAsString('$data\n', flush: true);
 }
 
-Future<UpdateProject> _readProject(File file, Map? initial) async {
-  Future<Map> read(File source) async {
-    final raw = await source
-        .openRead(0, 65537)
-        .fold<List<int>>([], (a, b) => a..addAll(b));
-    if (raw.length > 65536) throw const FormatException();
-    final data = loadYaml(utf8.decode(raw));
-    if (data is! Map) throw const FormatException();
-    return data;
-  }
+Future<Map> _yamlInput(File source) async {
+  final raw = await source
+      .openRead(0, 65537)
+      .fold<List<int>>([], (a, b) => a..addAll(b));
+  if (raw.length > 65536) throw const FormatException();
+  final data = loadYaml(utf8.decode(raw));
+  if (data is! Map) throw const FormatException();
+  return data;
+}
 
+Future<UpdateProject> _readProject(File file, Map? initial) async {
   final directory = file.absolute.parent.path;
   late final Map settings;
   late final String installed;
   try {
-    settings = initial ?? await read(file);
-    final spec = await read(File(p.join(directory, 'pubspec.yaml')));
+    settings = initial ?? await _yamlInput(file);
+    final spec = await _yamlInput(File(p.join(directory, 'pubspec.yaml')));
     installed = spec['version'] as String;
     releaseVersion(installed);
   } on Object {
@@ -108,7 +110,7 @@ Future<UpdateProject> _readProject(File file, Map? initial) async {
     runtime = decodeDesktopConfig(public);
   } on Object {
     throw const FormatException(
-      'Check schema, app, target, channel, publicKey and exactly one feed or github source',
+      'Check schema, app, target, channel, policy, publicKey and exactly one feed or github source',
     );
   }
   final version = releaseVersion(installed);
@@ -124,6 +126,15 @@ Future<UpdateProject> _readProject(File file, Map? initial) async {
   if (settings.containsKey('build')) {
     try {
       _build(settings['build'] as Map, directory, build);
+      if ((build['sequence'] ?? 0) < runtime.minimumSequence &&
+          (build.containsKey('sequence') || build.containsKey('out'))) {
+        throw const FormatException();
+      }
+      // These generators cannot sign the finished EXE yet.
+      if (runtime.windowsThumbprint != null &&
+          const {'inno', 'nsis'}.contains(build['format'])) {
+        throw const FormatException();
+      }
     } on Object {
       throw const FormatException(
         'Invalid build fields, input paths or release policy',
@@ -145,6 +156,32 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
     switch (key) {
       case 'mapRequestCostBytes' || 'disableInstallerMap':
         out[key] = value;
+      case 'windows':
+        out[key] = WindowsPackaging.parse(value, fields['format'], directory);
+      case 'packaging':
+        final linux = fields['format'] == 'appimage';
+        final required = {
+          'bundle',
+          'runner',
+          'tool',
+          if (linux) ...['icon', 'runtime'],
+        };
+        if (fields['format'] == null ||
+            value is! Map ||
+            value.length != required.length ||
+            !required.every(value.containsKey)) {
+          invalid();
+        }
+        final runner = value['runner'];
+        if (runner is! String ||
+            !releaseFilename.hasMatch(runner) ||
+            linux == runner.toLowerCase().endsWith('.exe')) {
+          invalid();
+        }
+        out[key] = <String, String>{
+          for (final name in required)
+            name: name == 'runner' ? runner : path(value[name]),
+        };
       case 'format':
         if (!const {'appimage', 'inno', 'nsis'}.contains(value)) invalid();
         out[key] = value;
@@ -294,6 +331,113 @@ void validateMapSettings(Map<String, dynamic> build) {
           (build['installer'] == null && build['format'] == null))) {
     throw const FormatException(
       'Disabling installer maps requires an installer without map options',
+    );
+  }
+}
+
+/// Publisher-only Sparkle settings. The signed Info.plist is the runtime
+/// source of truth for macOS. No private material belongs in this file.
+typedef SparkleProject = ({
+  String app,
+  String target,
+  String publicKey,
+  Uri feed,
+  String version,
+  String sdk,
+  String before,
+  String after,
+  String out,
+  bool requireStaple,
+});
+
+/// Recognize the macOS schema without changing legacy desktop projects.
+Future<SparkleProject?> readSparkleProject(File file) async {
+  late final Map yaml;
+  try {
+    yaml = await _yamlInput(file);
+  } on Object {
+    throw const FormatException(
+      'Expected a readable project YAML file up to 64 KiB',
+    );
+  }
+  final target = yaml['target'];
+  if (target is! String || !target.startsWith('macos-')) return null;
+  try {
+    final build = yaml['build'] as Map;
+    const fields = {'schema', 'app', 'target', 'publicKey', 'feed', 'build'};
+    const settings = {
+      'format',
+      'sdk',
+      'before',
+      'after',
+      'out',
+      'requireStaple',
+    };
+    final feed = Uri.parse(yaml['feed'] as String);
+    final key = yaml['publicKey'] as String;
+    final app = yaml['app'] as String;
+    final version =
+        (await _yamlInput(
+              File(p.join(file.absolute.parent.path, 'pubspec.yaml')),
+            ))['version']
+            as String;
+    if (yaml.length != fields.length ||
+        !fields.every(yaml.containsKey) ||
+        build.length != settings.length ||
+        !settings.every(build.containsKey) ||
+        yaml['schema'] is! int ||
+        yaml['schema'] != 1 ||
+        build['format'] != 'sparkle' ||
+        !const {
+          'macos-universal',
+          'macos-arm64',
+          'macos-x64',
+        }.contains(yaml['target']) ||
+        !RegExp(r'^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$').hasMatch(app) ||
+        base64Decode(key).length != 32 ||
+        base64Encode(base64Decode(key)) != key ||
+        !RegExp(r'^[0-9]+\.[0-9]+\.[0-9]+\+[1-9][0-9]*$').hasMatch(version) ||
+        feed.scheme != 'https' ||
+        feed.host.isEmpty ||
+        feed.hasQuery ||
+        feed.userInfo.isNotEmpty ||
+        feed.hasFragment ||
+        feed.toString() != yaml['feed'] ||
+        feed.pathSegments.last != 'appcast.xml' ||
+        !feed.pathSegments.every(releaseFilename.hasMatch)) {
+      throw const FormatException();
+    }
+    releaseVersion(version);
+    String path(String name) {
+      final raw = build[name] as String;
+      if (raw.trim().isEmpty || raw.contains('\x00')) {
+        throw const FormatException();
+      }
+      return p.normalize(p.join(file.absolute.parent.path, raw));
+    }
+
+    final before = path('before'), after = path('after'), out = path('out');
+    if (before == after ||
+        !before.endsWith('.app') ||
+        !after.endsWith('.app') ||
+        [before, after].any((root) => p.isWithin(root, out) || root == out)) {
+      throw const FormatException();
+    }
+    return (
+      app: app,
+      target: yaml['target'] as String,
+      publicKey: key,
+      feed: feed,
+      version: version,
+      sdk: path('sdk'),
+      before: before,
+      after: after,
+      out: out,
+      requireStaple: build['requireStaple'] as bool,
+    );
+  } on Object {
+    throw const FormatException(
+      'Check the Sparkle schema, app identity, numeric build version and HTTPS appcast',
     );
   }
 }

@@ -12,12 +12,43 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/overlay.dart';
 import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/update_prompt.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:integration_test/integration_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<TextEditingController> editor(
+    WidgetTester tester, {
+    PlatformUpdates? prompt,
+    Future<bool> Function()? beforeApply,
+  }) async {
+    const input = TextField();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: prompt == null
+              ? input
+              : UpdatePrompt(
+                  updates: prompt,
+                  beforeApply: beforeApply,
+                  child: input,
+                ),
+        ),
+      ),
+    );
+    final controller = tester
+        .widget<EditableText>(find.byType(EditableText))
+        .controller;
+    controller.value = const TextEditingValue(
+      text: 'Pending request',
+      selection: TextSelection(baseOffset: 2, extentOffset: 7),
+    );
+    await tester.pumpAndSettle();
+    return controller;
+  }
 
   testWidgets('store channel belongs to the installed mobile host', (
     tester,
@@ -44,9 +75,9 @@ void main() {
     expect(identity['bundle'], isNotEmpty);
     expect(identity['systemVersion'], isNotEmpty);
     final client = MockClient((req) async {
-      expect(req.url.host, 'itunes.apple.com');
-      expect(req.url.queryParameters['bundleId'], identity['bundle']);
-      expect(req.url.queryParameters['country'], 'br');
+      expectSync(req.url.host, 'itunes.apple.com');
+      expectSync(req.url.queryParameters['bundleId'], identity['bundle']);
+      expectSync(req.url.queryParameters['country'], 'br');
       return http.Response(
         jsonEncode({
           'results': [
@@ -68,6 +99,28 @@ void main() {
     );
     addTearDown(updates.close);
     expect((await updates.check())?.version, '9.0.0');
+    var attempts = 0;
+    final draft = await editor(
+      tester,
+      prompt: updates,
+      beforeApply: () async {
+        attempts++;
+        return false;
+      },
+    );
+    final original = draft.value;
+    // The second identity lookup crosses the native channel. A settled
+    // frame alone does not guarantee the response has arrived.
+    for (var i = 0; i < 50 && find.text('Update').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(attempts, 1);
+    await tester.tap(find.text('Later'));
+    await tester.pumpAndSettle();
+    expect(draft.value, original);
+    expect(find.text('Pending request'), findsOneWidget);
   });
 
   if (Platform.isAndroid) {
@@ -123,7 +176,8 @@ void main() {
     testWidgets('Play cancellation can be retried after checking again', (
       tester,
     ) async {
-      await tester.pumpWidget(const SizedBox());
+      final draft = await editor(tester);
+      final original = draft.value;
       await probe.invokeMethod<void>('offer');
       final updates = PlatformUpdates(version: '1.0.0');
       addTearDown(updates.close);
@@ -135,11 +189,15 @@ void main() {
       );
       await probe.invokeMethod<void>('cancel');
       await cancelled.timeout(deadline);
+      await tester.pumpAndSettle();
+      expect(draft.value, original);
+      expect(find.text('Pending request'), findsOneWidget);
       final retry = (await updates.check())!;
       expect(retry.version, offer.version);
       expect(retry.downloadFraction, isNull);
       await expectLater(updates.apply(expected: offer), throwsStateError);
       await accept(updates.apply(expected: retry), 'visible');
+      expect(draft.value, original);
     });
 
     testWidgets('Play flexible update through the Kotlin adapter', (

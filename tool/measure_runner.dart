@@ -11,9 +11,10 @@ import 'package:flutter_update_kit/supervisor.dart';
 
 Future<void> main(List<String> args) async {
   final reuse = args.length == 2 && args.last == '--reuse';
-  if (args.length != 1 && args.length != 3 && !reuse) {
+  final pressure = args.length == 2 && args.last == '--pressure';
+  if (args.length != 1 && args.length != 3 && !reuse && !pressure) {
     throw ArgumentError(
-      'measure_runner DIRECTORY [BASE_IMAGE NEXT_IMAGE | --reuse]',
+      'measure_runner DIRECTORY [BASE_IMAGE NEXT_IMAGE | --reuse | --pressure]',
     );
   }
   final root = Directory(args.first);
@@ -75,6 +76,34 @@ Future<void> main(List<String> args) async {
   final before = await scratch.list().length;
   try {
     final bytes = await patch.readAsBytes();
+    const reserve = 1 << 20;
+    final slot = BundleSlot(base, current, data['signature']);
+    var treeBytes = 0;
+    if (pressure) {
+      final next = Directory('${root.path}/next');
+      await for (final node in next.list(recursive: true, followLinks: false)) {
+        if (node is File) treeBytes += await node.length();
+      }
+      try {
+        await stageRunnerPatch(
+          supervisor: supervisor,
+          base: slot,
+          staging: scratch,
+          target: 'linux',
+          version: version,
+          patch: bytes,
+          freeBytes: (_) async => treeBytes + reserve - 1,
+          reserveBytes: reserve,
+        );
+        throw StateError('Staged despite insufficient free space');
+      } on UpdateSpaceException catch (error) {
+        if (error.phase != UpdateSpacePhase.runnerStaging ||
+            error.requiredBytes != treeBytes ||
+            await scratch.list().length != before) {
+          throw StateError('Unexpected staging preflight result');
+        }
+      }
+    }
     var gap = 0;
     var previous = 0;
     final clock = Stopwatch()..start();
@@ -91,12 +120,14 @@ Future<void> main(List<String> args) async {
     try {
       await stageRunnerPatch(
         supervisor: supervisor,
-        base: BundleSlot(base, current, data['signature']),
+        base: slot,
         staging: scratch,
         target: 'linux',
         version: version,
         patch: bytes,
         reuseStaged: reuse,
+        freeBytes: pressure ? (_) async => treeBytes + reserve : null,
+        reserveBytes: pressure ? reserve : 0,
       );
     } finally {
       timer.cancel();
@@ -109,6 +140,8 @@ Future<void> main(List<String> args) async {
         'maxGapUs': gap,
         'peakRss': ProcessInfo.maxRss,
         'patchBytes': bytes.length,
+        if (pressure) 'treeBytes': treeBytes,
+        if (pressure) 'shortageRejected': true,
         'newTrees': await scratch.list().length - before,
       }),
     );

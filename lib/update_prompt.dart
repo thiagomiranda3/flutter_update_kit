@@ -168,6 +168,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   DateTime? _checkStarted;
   bool _foreground = true;
   bool _waitingForFrame = false;
+  bool _deferred = false;
 
   void _validateInterval() {
     final interval = widget.checkInterval;
@@ -238,8 +239,18 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       oldWidget.updates.detachPrompt();
       _bind();
     } else if (oldWidget.checkInterval != widget.checkInterval) {
-      _schedule();
+      if (_deferred) {
+        _start();
+      } else {
+        _schedule();
+      }
     }
+  }
+
+  void _start() {
+    if (!_foreground || _waitingForFrame) return;
+    _deferred = widget.updates.deferPromptStartup(widget.checkInterval, _start);
+    if (!_deferred) unawaited(_check());
   }
 
   void _bind() {
@@ -247,6 +258,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     _retryDelay?.cancel();
     _retryDelay = null;
     _generation++;
+    _deferred = false;
     _checkStarted = null;
     unawaited(_sub?.cancel());
     _offer = null;
@@ -283,13 +295,13 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     });
     _waitingForFrame = widget.deferFirstCheck;
     if (!_waitingForFrame) {
-      unawaited(_check());
+      _start();
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || generation != _generation) return;
       _waitingForFrame = false;
-      unawaited(_check());
+      _start();
     });
   }
 
@@ -298,7 +310,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     _foreground = state == AppLifecycleState.resumed;
     widget.updates.cancelPromptTimer();
     _updateRetryDelay();
-    if (_foreground) unawaited(_check());
+    if (_foreground) _start();
   }
 
   bool _required(PlatformOffer value) =>
@@ -306,6 +318,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   Future<void> _check() async {
     widget.updates.cancelPromptTimer();
     if (!mounted || !_foreground || _waitingForFrame) return;
+    _deferred = false;
     if (_busy) {
       _refresh = true;
       return;

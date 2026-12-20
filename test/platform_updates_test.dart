@@ -138,6 +138,15 @@ class _LimitedDriver extends _Driver implements CheckCooldown {
   Duration checkCooldown = Duration.zero;
 }
 
+class _BusyFeed extends _LimitedDriver {
+  @override
+  Future<PlatformOffer?> check() async {
+    checks++;
+    checkCooldown = const Duration(minutes: 3);
+    throw StateError('Private information');
+  }
+}
+
 class _ThrottledDriver extends _LimitedDriver {
   @override
   Future<PlatformOffer?> check() async {
@@ -236,6 +245,194 @@ class _Pausable extends _Controlled implements PausableDownload {
 }
 
 void main() {
+  testWidgets('reopening uses elapsed time, including an overdue interval', (
+    tester,
+  ) async {
+    final now = DateTime.now().toUtc();
+    for (final elapsed in [10, 35]) {
+      final last = now.subtract(Duration(minutes: elapsed));
+      final history = CheckHistory(resumeSchedule: true, save: (_) async {});
+      history.record(last, last, current: true);
+      final driver = _Driver();
+      final session = FlutterUpdateKit.setup(
+        version: '1',
+        updates: PlatformUpdates.withDriver(driver),
+        history: history,
+        checkInterval: const Duration(minutes: 30),
+      );
+      await tester.pump();
+      if (elapsed < 30) {
+        expect(driver.checks, 0);
+        expect(
+          session.status.nextCheck!.difference(now).inMinutes,
+          inInclusiveRange(19, 20),
+        );
+        await tester.pump(const Duration(minutes: 20));
+      }
+      expect(driver.checks, 1);
+      await session.close();
+    }
+  });
+
+  for (final provider in [false, true]) {
+    testWidgets(
+      'restore the remaining poll interval only after a current result, provider=$provider',
+      (tester) async {
+        String? saved;
+        CheckHistory reopen() => CheckHistory(
+          resumeSchedule: true,
+          initial: saved,
+          save: (value) async => saved = value,
+        );
+
+        final first = FlutterUpdateKit.setup(
+          version: '1',
+          updates: PlatformUpdates.withDriver(_Driver()..starts = 1),
+          checkOnStart: false,
+          history: reopen(),
+        );
+        expect(await first.check(), isNull);
+        await first.close();
+        final history = reopen();
+        expect(history.resumeFrom, isNotNull);
+        final driver = _Driver();
+        final session = PlatformUpdates.withDriver(driver);
+        Widget page(Duration interval) => MaterialApp(
+          home: UpdateKitProvider(
+            version: '1',
+            history: history,
+            updates: session,
+            checkInterval: interval,
+            child: const Text('Host'),
+          ),
+        );
+        const original = Duration(hours: 1);
+        const revised = Duration(minutes: 5);
+        if (provider) {
+          await tester.pumpWidget(page(original));
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          expect(session.status.nextCheck, isNull);
+          await tester.pump(const Duration(seconds: 2));
+          expect(driver.checks, 0);
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+        } else {
+          FlutterUpdateKit.setup(
+            version: '1',
+            updates: session,
+            history: history,
+            checkInterval: original,
+          );
+          await tester.pump();
+        }
+        expect(driver.checks, 0);
+        expect(
+          session.status.nextCheck!.difference(history.resumeFrom!).inSeconds,
+          closeTo(original.inSeconds, 1),
+        );
+        if (provider) {
+          await tester.pumpWidget(page(revised));
+        } else {
+          session.setCheckInterval(revised);
+        }
+        expect(
+          session.status.nextCheck!.difference(history.resumeFrom!).inSeconds,
+          closeTo(revised.inSeconds, 1),
+        );
+        await tester.pump(const Duration(minutes: 4));
+        expect(driver.checks, 0);
+        await tester.pump(const Duration(minutes: 1));
+        expect(driver.checks, 1);
+        expect(session.available?.version, '2');
+        await tester.pumpWidget(const SizedBox());
+        await session.close();
+
+        // An outstanding offer must not be hidden by the interval.
+        final nextDriver = _Driver();
+        final next = FlutterUpdateKit.setup(
+          version: '1',
+          updates: PlatformUpdates.withDriver(nextDriver),
+          history: reopen(),
+          checkInterval: original,
+        );
+        expect(next.available, isNull);
+        await tester.pump();
+        expect(nextDriver.checks, 1);
+        await next.close();
+      },
+    );
+  }
+
+  testWidgets(
+    'restore a bounded cooldown, without restoring error or consent',
+    (tester) async {
+      String? saved;
+      CheckHistory reopen({bool enabled = true}) => CheckHistory(
+        resumeSchedule: enabled,
+        initial: saved,
+        save: (value) async => saved = value,
+      );
+      final first = FlutterUpdateKit.setup(
+        version: '1',
+        updates: PlatformUpdates.withDriver(_BusyFeed()),
+        checkOnStart: false,
+        history: reopen(),
+      );
+      await expectLater(first.check(), throwsStateError);
+      await first.close();
+      expect(saved, isNot(contains('Private')));
+      final disabled = reopen(enabled: false);
+      expect(disabled.lastAttempt, isNotNull);
+      expect(disabled.retryAt, isNull);
+      final driver = _Driver();
+      final session = FlutterUpdateKit.setup(
+        version: '1',
+        updates: PlatformUpdates.withDriver(driver),
+        history: reopen(),
+      );
+      await tester.pump();
+      expect(session.status.error, isNull);
+      expect(session.status.retryAt, isNotNull);
+      expect(session.status.nextCheck, isNotNull);
+      expect(session.available, isNull);
+      await tester.pump(const Duration(minutes: 2));
+      expect(driver.checks, 0);
+      await tester.pump(const Duration(minutes: 1));
+      expect(driver.checks, 1);
+      expect(session.status.retryAt, isNull);
+      expect(session.status.nextCheck, isNull);
+      await session.close();
+    },
+  );
+
+  testWidgets(
+    'a persisted hint cannot enable polling or prevent a manual check',
+    (tester) async {
+      final now = DateTime.now();
+      final history = CheckHistory(resumeSchedule: true, save: (_) async {});
+      history.record(now, null, retryAt: now.add(const Duration(days: 100)));
+      expect(history.retryAt!.difference(now).inSeconds, closeTo(86400, 1));
+      final driver = _Driver();
+      final manual = FlutterUpdateKit.setup(
+        version: '1',
+        updates: PlatformUpdates.withDriver(driver),
+        checkOnStart: false,
+        history: history,
+      );
+      await tester.pump(const Duration(days: 1));
+      expect(driver.checks, 0);
+      expect(manual.status.nextCheck, isNull);
+      expect(await manual.check(), isNotNull);
+      expect(manual.status.retryAt, isNull);
+      expect(manual.status.nextCheck, isNull);
+      await manual.close();
+    },
+  );
+
   for (final disposeEarly in [false, true]) {
     testWidgets(
       'headless setup defers a shared check and suppresses late callbacks, disposed=$disposeEarly',

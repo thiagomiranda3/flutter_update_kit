@@ -55,7 +55,7 @@ jobs:
           printf 'dependency_overrides:\n  flutter_update_kit:\n    path: "%s/runtime"\n' "$RUNNER_TEMP" > example/pubspec_overrides.yaml
       - name: Linux build prerequisites
         if: matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev xvfb xauth libgl1-mesa-dri rpm desktop-file-utils xdg-utils libglib2.0-bin shared-mime-info dbus-daemon
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgtk-3-dev liblzma-dev xvfb xauth libgl1-mesa-dri rpm rpm2cpio cpio desktop-file-utils xdg-utils libglib2.0-bin shared-mime-info dbus-daemon
       - name: Prepare Android NDK with bounded download retries
         if: matrix.platform == 'apk'
         run: bash .github/probes/android_ndk.sh
@@ -92,6 +92,61 @@ jobs:
           else
             dart pub global run fvm:main flutter build "$TARGET" "${flags[@]}"
           fi
+      - name: Export first-install, store and web outputs without distribution credentials
+        if: matrix.platform != 'ios'
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          kit=(dart pub global run fvm:main dart run bin/update_kit.dart export)
+          case "$TARGET" in
+            web)
+              "${kit[@]}" web example/build/web build/web-directory
+              diff -qr example/build/web build/web-directory/web
+              "${kit[@]}" web-zip example/build/web build/web-archive
+              unzip -tq build/web-archive/app.zip ;;
+            apk)
+              apk=example/build/app/outputs/flutter-apk/app-debug.apk
+              "${kit[@]}" apk "$apk" build/android-export
+              cmp "$apk" build/android-export/app.apk
+              (cd example && dart pub global run fvm:main flutter build appbundle --debug --no-pub)
+              bundle=example/build/app/outputs/bundle/debug/app-debug.aab
+              "${kit[@]}" aab "$bundle" build/android-bundle
+              cmp "$bundle" build/android-bundle/app.aab ;;
+            macos)
+              app=example/build/macos/Build/Products/Release/update_kit_example.app
+              "${kit[@]}" pkg "$app" build/pkg
+              pkgutil --expand-full build/pkg/app.pkg build/unpacked
+              codesign --verify --strict --deep build/unpacked/*/Payload/update_kit_example.app
+              "${kit[@]}" dmg "$app" build/dmg
+              hdiutil verify build/dmg/app.dmg ;;
+            windows)
+              "${kit[@]}" windows-zip example/build/windows/x64/runner/Release build/portable-zip example/update_kit.windows.yaml update_kit_example.exe
+              python -m zipfile -t build/portable-zip/app.zip ;;
+            linux)
+              bundle=example/build/linux/x64/release/bundle
+              for format in deb rpm tar.gz; do
+                extra=()
+                if [[ "$format" == rpm ]]; then extra=(MIT); fi
+                "${kit[@]}" "$format" "$bundle" "build/export-$format" example/update_kit.linux.yaml update_kit_example "${extra[@]}"
+              done
+              test "$(dpkg-deb --field build/export-deb/app.deb Version)" = 1.0.0
+              test "$(rpm -qp --qf '%{VERSION}' build/export-rpm/app.rpm)" = 1.0.0
+              dpkg-deb -x build/export-deb/app.deb build/verify-deb
+              mkdir build/verify-rpm build/verify-tar
+              rpm2cpio build/export-rpm/app.rpm | (cd build/verify-rpm && cpio --quiet --extract --make-directories --no-absolute-filenames)
+              tar -xzf build/export-tar.gz/app.tar.gz -C build/verify-tar
+              for tree in build/verify-deb/opt/example.desktop build/verify-rpm/opt/example.desktop build/verify-tar; do
+                test -x "$tree/update_kit_example"
+                for item in update_kit_example lib/libapp.so lib/libflutter_linux_gtk.so data/flutter_assets/assets/update_kit.json; do
+                  cmp "$bundle/$item" "$tree/$item"
+                done
+              done ;;
+          esac
+      - name: Package the Flutter release with the Windows SDK and compare extracted bytes
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: ./tool/verify_windows_trust.ps1 -FlutterBundle 'example/build/windows/x64/runner/Release'
       - name: Rebuild a signed Sparkle update and reject damaged releases
         if: matrix.platform == 'macos'
         run: |

@@ -79,6 +79,38 @@ void main() {
     },
   );
 
+  test(
+    'doctor inspects generated package prerequisites without executing them',
+    () async {
+      await file.writeAsString('''build:
+  format: appimage
+  out: release/dist
+  packaging:
+    bundle: release
+    runner: demo
+    tool: private-missing
+    icon: private-icon
+    runtime: private-runtime
+''', mode: FileMode.append);
+      final report = await diagnoseProject(file);
+      expect(report.failed, isTrue);
+      expect(jsonEncode(report), isNot(contains('private-')));
+      final checks = report.toJson()['checks'] as List;
+      expect(
+        checks.map((c) => c['code']),
+        containsAll([
+          'tool',
+          'runtime',
+          'icon',
+          'bundle',
+          'output',
+          if (!Platform.isLinux) 'host',
+        ]),
+      );
+      expect(await Directory(p.join(root.path, 'release')).exists(), isFalse);
+    },
+  );
+
   for (final mode in [
     'ok',
     'ignored',
@@ -86,6 +118,7 @@ void main() {
     'redirect',
     'foreign-app',
     'wrong-key',
+    'stale-policy',
     'oversize',
     'truncated',
   ]) {
@@ -102,6 +135,12 @@ void main() {
       final signed = await release.sign(
         mode == 'wrong-key' ? await Ed25519().newKeyPair() : key,
       );
+      if (mode == 'stale-policy') {
+        await file.writeAsString(
+          'policy: {minimumSequence: 1}\n',
+          mode: FileMode.append,
+        );
+      }
       final requests = <http.Request>[];
       final client = MockClient((request) async {
         requests.add(request);
@@ -135,7 +174,14 @@ void main() {
       expect(
         requests,
         hasLength(
-          ['foreign-app', 'wrong-key', 'oversize'].contains(mode) ? 1 : 2,
+          [
+                'foreign-app',
+                'wrong-key',
+                'oversize',
+                'stale-policy',
+              ].contains(mode)
+              ? 1
+              : 2,
         ),
       );
       for (final r in requests) {

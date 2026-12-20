@@ -537,6 +537,14 @@ class Release {
     if (fields is! Map<String, dynamic>) {
       throw const FormatException('Expected manifest fields');
     }
+    // No mandatory extensions are defined for v1. Older releases ignored
+    // this name. Never publish an incompatible policy on a legacy endpoint.
+    if (fields.containsKey('requiredFeatures')) {
+      _require(
+        fields.field<List>('requiredFeatures').isEmpty,
+        'Unsupported required feed feature',
+      );
+    }
     Artifact? read(String key) {
       final map = fields.field<Map<String, dynamic>?>(key);
       return map == null ? null : Artifact._parse(map);

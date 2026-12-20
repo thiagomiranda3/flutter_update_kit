@@ -13,6 +13,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
+import 'src/core.dart' show HostLifecycle;
 import 'src/readiness.dart';
 
 /// Signals that the child has mounted and initialized its persistent services.
@@ -323,6 +324,10 @@ class BundleSupervisor {
   /// Optional profile snapshot provider for migration trials.
   final MigrationProfiles? profiles;
 
+  /// Optional launcher notifications for startup failures and committed
+  /// rollbacks. Health markers belong to the application in each profile.
+  final HostLifecycle? lifecycle;
+
   /// Additional native trust check required before launching a slot.
   final Future<bool> Function(BundleSlot)? platformCheck;
 
@@ -337,6 +342,7 @@ class BundleSupervisor {
     this.failureLimit = 1,
     this.profiles,
     this.platformCheck,
+    this.lifecycle,
   });
 
   /// Checks the complete file inventory and any host platform trust callback.
@@ -584,6 +590,7 @@ class BundleSupervisor {
   ) async {
     await _selectPrevious(state, base, candidate);
     await _save(state);
+    await lifecycle?.reportRollback(base.version, rejected: candidate.version);
   }
 
   // Mutates only the private in-memory snapshot supplied by the caller.
@@ -617,6 +624,27 @@ class BundleSupervisor {
     state['rejected'] = candidate.signature;
   }
 
+  /// Start the original signed bundle before any upgrade has been staged.
+  /// Never bypass an existing journal or switch back to the initial profile.
+  Future<LaunchResult> runInitial(
+    BundleSlot base, {
+    Map<String, String> environment = const {},
+  }) => _exclusive(() async {
+    if ((await _readJournal()).isNotEmpty) {
+      throw const RecoveryRequired('Restore the configured upgrade slots');
+    }
+    final original = await profiles?._resolve(null);
+    final result = await _runBase(base, {
+      ...environment,
+      if (original != null) 'UPDATE_PROFILE': original.path,
+    });
+    return (
+      version: result.version,
+      rolledBack: false,
+      exitCode: result.exitCode,
+    );
+  });
+
   /// The caller supplies a previously trusted base and a candidate. Keep the
   /// launcher alive so stdout cannot break and concurrent launches are fenced.
   Future<LaunchResult> run(
@@ -644,6 +672,16 @@ class BundleSupervisor {
       if (state.remove('trial') case final String previous) {
         state['rejected'] = previous;
         await _save(state);
+        if (previous == candidate.signature) {
+          await lifecycle?.reportFailure(
+            candidate.version,
+            previous: base.version,
+          );
+          await lifecycle?.reportRollback(
+            base.version,
+            rejected: candidate.version,
+          );
+        }
       }
       final approved = active == candidate.signature;
       final store = profiles;
@@ -728,6 +766,10 @@ class BundleSupervisor {
           }
         }
         state.remove('trial');
+        await lifecycle?.reportFailure(
+          candidate.version,
+          previous: base.version,
+        );
         final failures =
             1 + (state['failures']?[candidate.signature] as int? ?? 0);
         if (verified && failures < failureLimit) {
@@ -744,6 +786,10 @@ class BundleSupervisor {
           state['rejected'] = candidate.signature;
           state.remove('failures');
           await _save(state);
+          await lifecycle?.reportRollback(
+            base.version,
+            rejected: candidate.version,
+          );
         }
       }
       return await _runBase(

@@ -63,6 +63,155 @@ build: {sequence: 2, abi: demo-1, format: appimage, out: dist}
   });
   tearDown(() => root.delete(recursive: true));
 
+  test(
+    'GitHub pins the release tag, drops credentials and verifies cache',
+    () async {
+      final spec = File(p.join(root.path, 'update_kit.yaml'));
+      await spec.writeAsString(
+        (await spec.readAsString()).replaceFirst(
+          'feed: https://example.invalid/demo/update.json',
+          'github: {owner: org, repository: demo, maxPages: 2}',
+        ),
+      );
+      project = await readProject(spec);
+      var tag = 'v1.0.0';
+      var downloads = 0;
+      final client = MockClient((request) async {
+        expect(request.followRedirects, isFalse);
+        if (request.url.host == 'release-assets.githubusercontent.com') {
+          expect(request.headers.containsKey('authorization'), isFalse);
+          downloads++;
+          return http.Response('original', 200);
+        }
+        expect(request.url.host, 'api.github.com');
+        expect(request.headers['authorization'], 'Bearer private');
+        if (request.url.path.endsWith('/assets/1')) {
+          return http.Response(await manifest.readAsString(), 200);
+        }
+        if (request.url.path.endsWith('/assets/2')) {
+          return http.Response(
+            '',
+            302,
+            headers: {
+              'location': 'https://release-assets.githubusercontent.com/object',
+            },
+          );
+        }
+        if (request.url.query.isEmpty) {
+          return http.Response(
+            jsonEncode(List.filled(30, {'draft': true})),
+            200,
+          );
+        }
+        expect(request.url.queryParameters['page'], '2');
+        return http.Response(
+          jsonEncode([
+            if (tag.isNotEmpty)
+              {
+                'tag_name': tag,
+                'draft': false,
+                'prerelease': false,
+                'assets': [
+                  {'id': 1, 'name': 'update.json', 'state': 'uploaded'},
+                  {'id': 2, 'name': 'demo.AppImage', 'state': 'uploaded'},
+                ],
+              },
+          ]),
+          200,
+        );
+      });
+      addTearDown(client.close);
+      Future<PreviousInstaller?> lookup() => fetchPrevious(
+        project,
+        cache,
+        client: client,
+        accessToken: () async => 'private',
+      );
+      expect((await lookup())!.cached, isFalse);
+      expect((await lookup())!.cached, isTrue);
+      expect(downloads, 1);
+      tag = 'v1.1.0';
+      await expectLater(lookup(), throwsFormatException);
+      tag = '';
+      expect(await lookup(), isNull);
+    },
+  );
+
+  for (final gitlab in [true, false]) {
+    test(
+      'repository discovery gitlab=$gitlab pins assets and never forwards API credentials',
+      () async {
+        final endpoint = Uri.https(
+          'api.invalid',
+          gitlab
+              ? '/api/v4/projects/7/releases'
+              : '/api/v1/repos/org/demo/releases',
+        );
+        var status = 429;
+        var attempts = 0;
+        final client = MockClient((request) async {
+          expect(request.followRedirects, isFalse);
+          if (request.url.host == 'api.invalid') {
+            expect(
+              request.headers[gitlab ? 'PRIVATE-TOKEN' : 'Authorization'],
+              gitlab ? 'private' : 'token private',
+            );
+            if (status != 200) return http.Response('secret', status);
+            if (request.url.queryParameters['page'] == '1') {
+              return http.Response(
+                jsonEncode(List.filled(30, {'draft': true})),
+                200,
+              );
+            }
+            final assets = [
+              for (final name in ['demo.AppImage', 'update.json'])
+                {
+                  'name': name,
+                  gitlab ? 'url' : 'browser_download_url':
+                      'https://example.invalid/v1/$name',
+                },
+            ];
+            return http.Response(
+              jsonEncode([
+                {
+                  'draft': false,
+                  'prerelease': false,
+                  'tag_name': 'v1.0.0',
+                  'assets': gitlab ? {'links': assets} : assets,
+                },
+              ]),
+              200,
+            );
+          }
+          expect(request.headers.keys, isNot(contains('authorization')));
+          expect(request.headers.keys, isNot(contains('private-token')));
+          if (request.url.path == '/v1/update.json') {
+            return http.Response(await manifest.readAsString(), 200);
+          }
+          expect(request.url.path, '/v1/demo.AppImage');
+          return http.Response(++attempts == 1 ? 'partial' : 'original', 200);
+        });
+        addTearDown(client.close);
+        Future<PreviousInstaller?> lookup() => fetchPrevious(
+          project,
+          cache,
+          client: client,
+          repositoryApi: endpoint,
+          gitlab: gitlab,
+          accessToken: () async => 'private',
+        );
+        await expectLater(lookup(), throwsFormatException);
+        status = 302;
+        await expectLater(lookup(), throwsFormatException);
+        status = 200;
+        await expectLater(lookup(), throwsFormatException);
+        expect((await lookup())!.cached, isFalse);
+        expect((await lookup())!.cached, isTrue);
+        expect(attempts, 2);
+      },
+    );
+  }
+
   test('offline cache rechecks bytes and manifest on every lookup', () async {
     Future<PreviousInstaller?> fetch() =>
         fetchPrevious(project, cache, manifest: manifest);

@@ -126,7 +126,12 @@ Future<void> _install(
   final before = host?.bytesServed ?? 0;
   final requests = host?.requests ?? 0;
   final ranges = host?.rangeRequests ?? 0;
-  final client = host?.client();
+  final destinations = <String, int>{};
+  final client = host?.client(
+    onAttempt: (origin, allowed) {
+      destinations.update(origin, (n) => n + 1, ifAbsent: () => 1);
+    },
+  );
   final from = '${revision - 1}.0.0';
   final to = source.release.version;
   final kit = UpdateKit(
@@ -168,8 +173,16 @@ Future<void> _install(
           offer.release.installer!.digest,
       'Changed installed bytes',
     );
+    require(
+      !destinations.containsKey('blocked') &&
+          (host == null
+              ? destinations.isEmpty
+              : destinations[host.feed.origin] == host.requests - requests),
+      'Unexpected updater destination or unaccounted HTTP request',
+    );
     stdout.writeln(
       jsonEncode({
+        'destinations': destinations,
         'from': from,
         'to': to,
         'frames': revision,

@@ -53,6 +53,18 @@ class UpdateDiagnostics {
   /// Encodes schema 1 without feed URLs, credentials or error messages.
   String exportJson() => jsonEncode({'schema': 1, 'events': snapshot()});
 
+  /// Freeze a local attachment and let the host display the exact JSON.
+  ///
+  /// Return the reviewed bytes as a string only on approval. Cancelling
+  /// returns null. No disk access or sharing takes place here. A host should
+  /// request separate permission before sending a saved attachment.
+  Future<String?> reviewAttachment(
+    Future<bool> Function(String json) review,
+  ) async {
+    final attachment = exportJson();
+    return await review(attachment) ? attachment : null;
+  }
+
   /// Stops collecting events without disposing the observed kit.
   Future<void> close() => _listener.cancel();
 }

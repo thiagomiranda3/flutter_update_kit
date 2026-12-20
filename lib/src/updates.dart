@@ -108,6 +108,14 @@ class UpdateKit {
   late final _owner = exclusiveStorage
       ? _StorageOwner(_root.parent, app)
       : null;
+
+  /// Optional, existing app-private root for sharing verified FastCDC
+  /// chunks across installations. Use an absolute local path and enable
+  /// [exclusiveStorage] in every installation. Staging, policy, rollout
+  /// assignment and resume files remain in each installation's storage.
+  /// An estimate, download or explicit shared cleanup can throw
+  /// [UpdateStorageBusy] while another installation uses this app/target.
+  final Directory? sharedChunkStorage;
   final SimplePublicKey _key;
   final List<SimplePublicKey> _additional;
   final Set<String> _revokedKeys;
@@ -138,6 +146,12 @@ class UpdateKit {
   /// Require the same signed release online before code transfer and
   /// again before runner staging. Disabled for legacy offline workflows.
   final bool recheckAot;
+
+  /// Optional nonnegative ceiling on the entire signed AOT patch in bytes.
+  /// Refuse a larger patch before any payload request, including resumption.
+  /// Zero disables code-only transfer. A native fallback still needs approval.
+  /// This does not change the protocol limits or bound reconstructed images.
+  final int? maxAotPatchBytes;
 
   /// Optional platform signature check before installer handoff.
   final Future<bool> Function(File)? installerTrust;
@@ -227,6 +241,7 @@ class UpdateKit {
     this.offlineDirectory,
     required Directory storage,
     this.exclusiveStorage = false,
+    this.sharedChunkStorage,
     required String publicKey,
     List<String> additionalPublicKeys = const [],
     Set<String> revokedPublicKeys = const {},
@@ -239,6 +254,7 @@ class UpdateKit {
     this.verifyPackage,
     this.recheckInstallers = false,
     this.recheckAot = false,
+    this.maxAotPatchBytes,
     this.accessToken,
     this.presign,
     this.cohort,
@@ -292,6 +308,15 @@ class UpdateKit {
            ? client ?? http.Client()
            : _OfflineClient(offlineDirectory, storage),
        _ownsClient = client == null {
+    if (sharedChunkStorage case final cache?) {
+      _require(
+        exclusiveStorage && p.isAbsolute(cache.path),
+        'Shared chunk storage requires an absolute path and exclusive storage',
+      );
+      if (offlineDirectory case final source?) {
+        _OfflineClient.checkPaths(source.absolute.path, cache.path);
+      }
+    }
     if (offlineDirectory case final directory?) {
       _require(
         feed == null &&
@@ -305,6 +330,9 @@ class UpdateKit {
       _OfflineClient.checkPaths(directory.absolute.path, storage.absolute.path);
     }
     _version(current);
+    if (maxAotPatchBytes != null && maxAotPatchBytes! < 0) {
+      throw ArgumentError.value(maxAotPatchBytes, 'maxAotPatchBytes');
+    }
     _require(minimumSequence >= 0, 'Invalid minimum release sequence');
     if ((Platform.isAndroid || Platform.isIOS) && !overlays) {
       throw UnsupportedError(

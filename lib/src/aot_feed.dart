@@ -37,12 +37,15 @@ extension CodePushFeed on UpdateKit {
   /// Whether this host can prefer the patch to the ordinary native offer.
   /// [current] denotes the exact bundled baseline. [runningVersion] is the
   /// code actually executing, including any previously confirmed patch.
+  /// [UpdateKit.maxAotPatchBytes] bounds the full signed file even if a
+  /// previous attempt has already received part of it.
   bool canStageAot(Update update, {required String runningVersion}) {
     final release = update.release;
     final patch = release.aot;
     return !Platform.isAndroid &&
         !Platform.isIOS &&
         patch != null &&
+        (maxAotPatchBytes == null || patch.size <= maxAotPatchBytes!) &&
         release.sequence >= minimumSequence &&
         release.target == target &&
         release.app == app &&
@@ -156,6 +159,7 @@ extension CodePushFeed on UpdateKit {
   /// before transfer for incompatible builds. On rejection or network failure,
   /// the caller can still request the original native offer after a fresh check.
   /// [maxTransferBytes] applies to patch payload requests across retries.
+  /// A patch over [UpdateKit.maxAotPatchBytes] returns false before transfer.
   Future<bool> stageAot(
     Update update, {
     required String runningVersion,

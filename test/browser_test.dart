@@ -5,6 +5,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/setup.dart';
 import 'package:flutter_update_kit/src/web_driver.dart';
@@ -12,6 +14,73 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  testWidgets(
+    'defer a deployment with an unsaved edit, then reload after saving',
+    (tester) async {
+      final pending = Completer<http.Response>();
+      var requests = 0, reloads = 0, saves = 0;
+      final driver = BrowserUpdatePlugin(
+        '1.0.0',
+        Uri.base.resolve('/editor/'),
+        () => reloads++,
+        MockClient((request) async {
+          expectSync(request.url.path, '/editor/version.json');
+          if (++requests == 1) return pending.future;
+          return http.Response('{"version":"3.0.0"}', 200);
+        }),
+      );
+      TextEditingController editor() =>
+          tester.widget<EditableText>(find.byType(EditableText)).controller;
+      TextEditingValue? saved;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdateKitProvider(
+              version: '1.0.0',
+              updates: PlatformUpdates.withDriver(driver),
+              beforeApply: () async {
+                if (++saves == 1) return false;
+                saved = editor().value;
+                return true;
+              },
+              child: const TextField(),
+            ),
+          ),
+        ),
+      );
+      await tester.enterText(find.byType(TextField), 'draft in progress');
+      final original = editor();
+      final draft = original.value;
+      pending.complete(http.Response('{"version":"2.0.0"}', 200));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Update'));
+      await tester.pumpAndSettle();
+      expect(saves, 1);
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+      expect(editor(), same(original));
+      expect(editor().value, draft);
+      expect(requests, 1);
+      expect(reloads, 0);
+      expect(saved, isNull);
+
+      await tester.enterText(find.byType(TextField), 'draft complete');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(requests, 2);
+      expect(find.text('Update 3.0.0'), findsOneWidget);
+      await tester.tap(find.text('Update'));
+      await tester.pumpAndSettle();
+      expect(saved?.text, 'draft complete');
+      expect(requests, 3);
+      expect(saves, 2);
+      expect(reloads, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('setup starts one browser check after the frame without reload', (
     tester,
   ) async {

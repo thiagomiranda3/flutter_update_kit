@@ -1,28 +1,58 @@
 #!/usr/bin/env bash
-# Only provision the two pinned tools inside the disposable CI runner.
+# Run in CI or in a temporary copy of the tracked checkout.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]
+[[ "$(uname -sm)" == "Linux x86_64" ]]
 umask 077
 setup_start=$SECONDS
-work=$(mktemp -d "$RUNNER_TEMP/appimage.XXXXXXXX")
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/appimage.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+git archive HEAD > "$work/source.tar"
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  sdk=(dart pub global run fvm:main)
+else
+  sdk=(fvm)
+  mkdir "$work/checkout"
+  tar xf "$work/source.tar" -C "$work/checkout"
+  cd "$work/checkout"
+  fvm flutter pub get --offline
+fi
 tool="$work/appimagetool"
 runtime="$work/runtime"
 curl -fsSL --retry 3 --max-time 120 --proto '=https' -o "$tool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
 curl -fsSL --retry 3 --max-time 120 --proto '=https' -o "$runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 printf '%s  %s\n' ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 "$tool" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d "$runtime" | sha256sum --check
 chmod 755 "$tool"
-sdk=(dart pub global run fvm:main)
 "${sdk[@]}" dart compile kernel bin/update_kit.dart -o "$work/publisher.dill"
-publisher=("${sdk[@]}" dart "$work/publisher.dill")
+publisher=("${sdk[@]}" dart --packages=.dart_tool/package_config.json "$work/publisher.dill")
 "${publisher[@]}" keygen > "$work/seed" 2> "$work/public"
 public=$(sed -n 's/^Public key: //p' "$work/public")
 [[ "${#public}" == 44 ]]
-(cd example && "${sdk[@]}" flutter create --platforms=linux,web --project-name update_kit_example .)
-cp .github/probes/frame.dart example/lib/frame.dart
-mkdir -p example/assets
-sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
+prepare_example() {
+  (cd example && "${sdk[@]}" flutter create --platforms=linux,web --project-name update_kit_example .)
+  cp .github/probes/frame.dart example/lib/frame.dart
+  mkdir -p example/assets
+  sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
+}
+prepare_example
 printf '{"publisherSetupSeconds":%d}\n' "$((SECONDS - setup_start))"
 for revision in 1 2 3; do
+  previous="$work/site"
+  signer="$work/seed"
+  cache="$work/verified cache"
+  if (( revision == 3 )); then
+    # Rebuild the publisher and app from the backup without v2's build or cache.
+    mkdir "$work/restored"
+    tar xf "$work/source.tar" -C "$work/restored"
+    cd "$work/restored"
+    previous="$work/export-2"
+    signer="$work/restored-seed"
+    cp "$work/seed" "$signer"
+    cache="$work/restored cache"
+    "${sdk[@]}" flutter pub get --offline
+    "${sdk[@]}" dart compile kernel bin/update_kit.dart -o "$work/restored.dill"
+    publisher=("${sdk[@]}" dart --packages=.dart_tool/package_config.json "$work/restored.dill")
+    prepare_example
+  fi
   version="$revision.0.0"
   sed -i "s/^version:.*/version: $version+$revision/" example/pubspec.yaml
   cat > example/update_kit.yaml <<YAML
@@ -38,7 +68,7 @@ build:
   sequence: $revision
 YAML
   if (( revision > 1 )); then
-    lookup=("${publisher[@]}" fetch-previous example/update_kit.yaml "$work/site/update.json" "$work/verified cache")
+    lookup=("${publisher[@]}" fetch-previous example/update_kit.yaml "$previous/update.json" "$cache")
     "${lookup[@]}" > "$work/first.json"
     "${lookup[@]}" > "$work/hit.json"
     python3 - "$work" <<'PY'
@@ -57,7 +87,7 @@ PY
   build_start=$SECONDS
   (cd example && "${sdk[@]}" flutter build linux --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
   printf '{"revision":%d,"flutterBuildSeconds":%d}\n' "$revision" "$((SECONDS - build_start))"
-  "${publisher[@]}" release linux-x64 example/update_kit.yaml example/build/linux/x64/release/bundle update_kit_example example/web/icons/Icon-192.png "$tool" "$runtime" < "$work/seed"
+  "${publisher[@]}" release linux-x64 example/update_kit.yaml example/build/linux/x64/release/bundle update_kit_example example/web/icons/Icon-192.png "$tool" "$runtime" < "$signer"
   "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
   publish=("${publisher[@]}" publish --provider static "$work/release-$revision/update.json" "$public" "$work/site")
   "${publish[@]}" --dry-run

@@ -26,8 +26,20 @@ extension _Schedule on PlatformUpdates {
     _timer = Timer(wait, () {
       _cancelTimer();
       if (_disposed) return;
+      // This deadline already included the saved retry delay. The live
+      // driver's cooldown is sampled again by the timer owner.
+      _resumeRetryAt = null;
+      _resumeFrom = null;
       run();
     });
+  }
+
+  Duration _startupWait(Duration? interval) {
+    final last = _resumeFrom;
+    if (interval == null || last == null) return Duration.zero;
+    final elapsed = DateTime.now().difference(last);
+    if (elapsed.isNegative) return Duration.zero;
+    return elapsed < interval ? interval - elapsed : Duration.zero;
   }
 
   void _schedule() {
@@ -35,12 +47,13 @@ extension _Schedule on PlatformUpdates {
     _cancelTimer();
     final interval = _interval;
     if (interval == null || _checking != null || _applying != null) return;
-    _arm(interval, _automaticCheck);
+    final remaining = _startupWait(interval);
+    _arm(remaining > Duration.zero ? remaining : interval, _automaticCheck);
   }
 
   void _automaticCheck() {
     // A shared feed can acquire a longer deadline after the timer was set.
-    final wait = nextCheckDelay();
+    final wait = nextCheckDelay(_startupWait(_interval));
     if (wait > Duration.zero && _checking == null) {
       _arm(wait, _automaticCheck);
       _notify();
@@ -61,6 +74,25 @@ extension _Schedule on PlatformUpdates {
 
 /// Internal binding used only by the foreground prompt.
 extension PromptSchedule on PlatformUpdates {
+  /// Defer a mount or resume check only while a restored schedule is valid.
+  bool deferPromptStartup(Duration? interval, void Function() run) {
+    if (_disposed || _checking != null || _applying != null) return false;
+    if (_resumeFrom == null && _resumeRetryAt == null) return false;
+    final wait = nextCheckDelay(_startupWait(interval));
+    if (wait == Duration.zero) return false;
+    void fire() {
+      final cooldown = nextCheckDelay();
+      if (cooldown > Duration.zero) {
+        schedulePromptCheck(cooldown, fire);
+      } else {
+        run();
+      }
+    }
+
+    schedulePromptCheck(wait, fire);
+    return true;
+  }
+
   /// Claim scheduling until the widget is detached.
   void attachPrompt() {
     if (_prompt || _interval != null || _waitingForFrame || _timer != null) {

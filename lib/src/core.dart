@@ -41,6 +41,7 @@ part 'installer_seed.dart';
 part 'transfer.dart';
 part 'transfer_estimate.dart';
 part 'lifecycle.dart';
+part 'host_lifecycle.dart';
 part 'github.dart';
 part 'private_assets.dart';
 part 'chunks.dart';

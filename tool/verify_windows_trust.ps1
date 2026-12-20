@@ -1,4 +1,5 @@
 # Build an unsigned MSIX from the inert CI probe without touching certificate stores.
+param([string]$FlutterBundle)
 $ErrorActionPreference = 'Stop'
 $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
 $sdk = Get-ChildItem -LiteralPath $sdkRoot -Directory |
@@ -21,7 +22,32 @@ if (!$signedTool) { throw 'Expected a signed Windows SDK tool' }
 $work = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "kit-msix-$(New-Guid)")
 $source = New-Item -ItemType Directory -Path (Join-Path $work.FullName 'package')
 $output = Join-Path $work.FullName 'probe.msix'
-Copy-Item -LiteralPath 'probe.exe' -Destination $source.FullName
+if ($FlutterBundle) {
+    $runnerName = 'update_kit_example.exe'
+    $project = 'example/update_kit.windows.yaml'
+    $packageFolder = Join-Path $work.FullName 'export'
+    $runner = Join-Path $FlutterBundle $runnerName
+    if (!(Test-Path -LiteralPath $runner)) { throw 'Missing Flutter runner' }
+    Get-ChildItem -LiteralPath $FlutterBundle -Force | Copy-Item -Destination $source.FullName -Recurse
+    $wix = Get-Command wix.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($wix) {
+        $version = & $wix.Source --version
+        if ($LASTEXITCODE -ne 0 -or $version -notmatch '^([5-9]|[1-9][0-9]+)\.') {
+            $wix = $null
+        }
+    }
+    if ($wix) {
+        $msiFolder = Join-Path $work.FullName 'msi'
+        dart pub global run fvm:main dart run bin/update_kit.dart export msi $FlutterBundle $msiFolder $project $runnerName $wix.Source
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $msiFolder 'app.msi'))) {
+            throw 'WiX export failed'
+        }
+    } else {
+        Write-Host 'WiX 5 or newer unavailable. MSI generation was not exercised.'
+    }
+} else {
+    Copy-Item -LiteralPath 'probe.exe' -Destination $source.FullName
+}
 Add-Type -AssemblyName System.Drawing
 foreach ($size in 44, 50, 150) {
     $bitmap = [System.Drawing.Bitmap]::new($size, $size)
@@ -56,6 +82,26 @@ foreach ($size in 44, 50, 150) {
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
 </Package>
 '@ | Set-Content -LiteralPath (Join-Path $source.FullName 'AppxManifest.xml') -Encoding utf8
+if ($FlutterBundle) {
+    # A disposable unsigned package only. Ensure that the shipped CLI builds
+    # the real Flutter payload and that SDK extraction preserves its bytes.
+    $xmlPath = Join-Path $source.FullName 'AppxManifest.xml'
+    $xml = Get-Content -LiteralPath $xmlPath -Raw
+    $xml = $xml.Replace('Kit.Fixture', 'example.desktop').Replace('2.0.0.0', '1.0.0.0').Replace('probe.exe', $runnerName)
+    Set-Content -LiteralPath $xmlPath -Value $xml -Encoding utf8
+    dart pub global run fvm:main dart run bin/update_kit.dart export msix $source.FullName $packageFolder $project $runnerName $builder
+    if ($LASTEXITCODE -ne 0) { throw 'MSIX export failed' }
+    $unpacked = Join-Path $work.FullName 'unpacked'
+    $package = Join-Path $packageFolder 'app.msix'
+    & $builder unpack /p $package /d $unpacked /no
+    if ($LASTEXITCODE -ne 0) { throw 'Could not unpack exported MSIX' }
+    foreach ($file in $runnerName, 'data\app.so', 'flutter_windows.dll', 'data\flutter_assets\assets\update_kit.json') {
+        $original = Get-FileHash -LiteralPath (Join-Path $FlutterBundle $file)
+        $copy = Get-FileHash -LiteralPath (Join-Path $unpacked $file)
+        if ($original.Hash -ne $copy.Hash) { throw 'Changed Flutter file after MSIX export' }
+    }
+    return
+}
 & $builder pack /d $source.FullName /p $output
 if ($LASTEXITCODE -ne 0) { throw 'Could not package the Windows fixture' }
 # Use only local inert metadata fixtures. Never install the test packages.

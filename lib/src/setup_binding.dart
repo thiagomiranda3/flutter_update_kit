@@ -37,6 +37,8 @@ PlatformUpdates setup({
     session._history = history;
     session._lastAttempt = history.lastAttempt;
     session._lastSuccess = history.lastSuccess;
+    session._resumeFrom = history.resumeFrom;
+    session._resumeRetryAt = history.retryAt;
   }
   session._version = version;
   session._interval = checkInterval;

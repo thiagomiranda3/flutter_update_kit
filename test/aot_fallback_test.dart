@@ -53,6 +53,7 @@ void main() {
 
   Future<void> start({
     bool mac = false,
+    int? patchCap,
     String abi = 'kit',
     bool online = false,
   }) async {
@@ -68,6 +69,7 @@ void main() {
       cohort: 0,
       retries: 0,
       recheckAot: online,
+      maxAotPatchBytes: patchCap,
       storage: root,
       publicKey: base64Encode((await key.extractPublicKey()).bytes),
       client: MockClient((request) async {
@@ -183,21 +185,38 @@ void main() {
     expect(hits, ['/feed']);
   });
 
-  test('only the direct patch path can enforce a budget on macOS', () async {
-    await start(mac: true);
-    await expectLater(deliver(limit: 5), throwsArgumentError);
-    await expectLater(
-      kit.stageAot(
-        offer,
-        runningVersion: '1.0.0',
-        maxTransferBytes: 4,
-        stage: (_) async => fail('unexpected'),
-      ),
-      throwsA(isA<TransferLimitException>()),
-    );
-    expect(nativeCalls, 0);
-    expect(hits, ['/feed']);
-  });
+  test(
+    'a macOS patch cap never authorizes Sparkle or touches the payload',
+    () async {
+      await start(mac: true, patchCap: patch.length - 1);
+      expect(kit.canStageAot(offer, runningVersion: '1.0.0'), isFalse);
+      approve = () => false;
+      expect(await deliver(), AotDelivery.declined);
+      expect(approvals, [AotFallbackReason.incompatible]);
+      expect(stageCalls, 0);
+      expect(nativeCalls, 0);
+      expect(hits, ['/feed', '/feed']);
+    },
+  );
+
+  test(
+    'only the direct patch path can enforce a transfer budget on macOS',
+    () async {
+      await start(mac: true);
+      await expectLater(deliver(limit: 5), throwsArgumentError);
+      await expectLater(
+        kit.stageAot(
+          offer,
+          runningVersion: '1.0.0',
+          maxTransferBytes: 4,
+          stage: (_) async => fail('unexpected'),
+        ),
+        throwsA(isA<TransferLimitException>()),
+      );
+      expect(nativeCalls, 0);
+      expect(hits, ['/feed']);
+    },
+  );
 
   for (final scenario in [
     'default',

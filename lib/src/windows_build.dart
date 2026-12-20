@@ -7,6 +7,7 @@ import 'desktop_config.dart';
 import 'project_bundle.dart';
 import 'release_version.dart';
 import 'windows_installer.dart';
+import 'windows_packaging.dart';
 
 bool _simpleName(String value) =>
     RegExp(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$').hasMatch(value) &&
@@ -21,6 +22,7 @@ bool _simpleName(String value) =>
 /// location of the original bundle nor the output path enters the script.
 Future<File> prepareWindowsInstaller({
   required WindowsInstaller format,
+  WindowsPackaging? options,
   required DesktopConfig config,
   required Directory bundle,
   required String runner,
@@ -37,6 +39,7 @@ Future<File> prepareWindowsInstaller({
   }
   final payload = await Directory(p.join(work.path, 'payload')).create();
   await stageDesktopBundle(config, bundle, runner, payload);
+  await options?.checkLibraries(payload);
   final code = File(p.join(payload.path, 'data', 'app.so'));
   if (!await code.exists() || await code.length() == 0) {
     throw const FormatException('Missing Windows release AOT code');
@@ -69,6 +72,7 @@ Section
 SectionEnd
 ''', flush: true);
   }
+  final extras = await options?.stagePayloads(work) ?? '';
   return File(p.join(work.path, 'setup.iss')).writeAsString('''
 [Setup]
 AppId=${config.app}
@@ -83,13 +87,13 @@ OutputDir=..
 OutputBaseFilename=${p.basenameWithoutExtension(runner)}-setup
 
 [Files]
-Source: "payload\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+${extras}Source: "payload\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Run]
+${options?.icons(config.app, runner) ?? ''}[Run]
 Filename: "{app}\\$runner"; WorkingDir: "{app}"; Check: RelaunchRequested; Flags: nowait
 
 [Code]
-function RelaunchRequested: Boolean;
+${options?.preparation ?? ''}function RelaunchRequested: Boolean;
 var
   I: Integer;
 begin
@@ -104,6 +108,7 @@ end;
 /// executable is separate from the x64 runner and may itself be 32-bit.
 Future<File> buildWindowsInstaller({
   required WindowsInstaller format,
+  WindowsPackaging? options,
   required DesktopConfig config,
   required Directory bundle,
   required String runner,
@@ -128,6 +133,7 @@ Future<File> buildWindowsInstaller({
   try {
     final script = await prepareWindowsInstaller(
       format: format,
+      options: options,
       config: config,
       bundle: bundle,
       runner: runner,

@@ -10,10 +10,12 @@ import 'package:path/path.dart' as p;
 import 'package:pub_semver/pub_semver.dart';
 
 import '../flutter_update_kit.dart';
+import 'core.dart' show GitHubBaseline;
 import 'project_config.dart';
 import 'project_doctor.dart';
 import 'publication.dart';
 import 'response_body.dart';
+import 'repository_release.dart';
 
 /// A checked installer for autoMapFrom, never an AOT source tree.
 typedef PreviousInstaller = ({
@@ -27,13 +29,67 @@ Future<FileSystemEntityType> _type(FileSystemEntity item) =>
     FileSystemEntity.type(item.path, followLinks: false);
 
 /// Read a local published manifest, or opt into a direct public HTTPS
-/// feed by providing a client. Null means no published installer exists.
+/// feed or project GitHub repository by providing a client. Null means no published installer exists.
 Future<PreviousInstaller?> fetchPrevious(
   UpdateProject project,
   Directory cache, {
   File? manifest,
   http.Client? client,
+  Future<String> Function()? accessToken,
+  Uri? repositoryApi,
+  bool gitlab = false,
 }) async {
+  final config = project.runtime;
+  if (repositoryApi != null) {
+    if (client == null || config.feed == null || manifest != null) {
+      throw ArgumentError(
+        'Use the configured HTTPS origin for repository assets',
+      );
+    }
+    final located = await repositoryRelease(
+      client,
+      repositoryApi,
+      config.feed!,
+      config.channel,
+      gitlab: gitlab,
+      token: await accessToken?.call(),
+    );
+    if (located == null) return null;
+    return _previous(project, cache, null, client, null, located);
+  }
+  if (accessToken != null && (client == null || config.github == null)) {
+    throw ArgumentError('Tokens require a GitHub project and online lookup');
+  }
+  UpdateKit? github;
+  try {
+    if (client != null && config.github != null && manifest == null) {
+      github = UpdateKit(
+        app: config.app,
+        target: config.target,
+        current: project.build['version'],
+        channel: config.channel,
+        abi: project.build['abi'] ?? 'installer-only',
+        github: config.github,
+        publicKey: config.publicKey,
+        client: client,
+        storage: cache,
+        accessToken: accessToken,
+      );
+    }
+    return await _previous(project, cache, manifest, client, github, null);
+  } finally {
+    await github?.close();
+  }
+}
+
+Future<PreviousInstaller?> _previous(
+  UpdateProject project,
+  Directory cache,
+  File? manifest,
+  http.Client? client,
+  UpdateKit? github,
+  RepositoryRelease? located,
+) async {
   if ((manifest == null) == (client == null)) {
     throw ArgumentError('Choose a local manifest or a direct static feed');
   }
@@ -42,10 +98,16 @@ Future<PreviousInstaller?> fetchPrevious(
     base64Decode(config.publicKey),
     type: KeyPairType.ed25519,
   );
-  final url = config.feed;
+  final url = located?.assets['update.json'] ?? config.feed;
   late final Release release;
+  Future<void> Function(File)? fetch;
   if (manifest != null) {
     release = (await Publication.open(manifest, key)).release;
+  } else if (github != null) {
+    final previous = await github.githubBaseline();
+    if (previous == null) return null;
+    release = previous.release;
+    fetch = previous.fetch;
   } else {
     if (url == null) {
       throw ArgumentError(
@@ -58,9 +120,11 @@ Future<PreviousInstaller?> fetchPrevious(
     );
   }
   final build = project.build;
-  if (release.app != config.app ||
+  if ((located != null && release.version != located.version) ||
+      release.app != config.app ||
       release.target != config.target ||
       release.channel != config.channel ||
+      release.sequence < config.minimumSequence ||
       release.abi != build['abi'] ||
       Version.parse(release.version) >= Version.parse(build['version']) ||
       (build['sequence'] != null && release.sequence >= build['sequence']) ||
@@ -111,10 +175,17 @@ Future<PreviousInstaller?> fetchPrevious(
           throw const FormatException('Missing or changed previous installer');
         }
         await source.copy(staged.path);
+      } else if (fetch != null) {
+        await fetch(staged);
       } else {
         await _fetchAsset(
           client!,
-          url!.resolve(asset.name),
+          located == null
+              ? url!.resolve(asset.name)
+              : located.assets[asset.name] ??
+                    (throw const FormatException(
+                      'Missing repository installer',
+                    )),
           staged,
           asset.size,
         );

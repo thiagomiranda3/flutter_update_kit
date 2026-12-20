@@ -30,6 +30,22 @@ final class DesktopConfig {
   /// GitHub Releases discovery settings.
   final GitHubReleases? github;
 
+  final Map<String, Object> _policy;
+
+  /// Minimum acceptable signed sequence for this installation.
+  int get minimumSequence => _policy['minimumSequence'] as int? ?? 0;
+
+  /// Suggested opt-in for FlutterUpdateKit.initialize after host approval.
+  /// The manual platform driver always requires explicit download approval.
+  bool get autoDownload => _policy['autoDownload'] == true;
+
+  /// Suggested opt-in for the host's approved desktop shutdown handler.
+  /// The manual platform driver never installs automatically.
+  bool get installOnExit => _policy['installOnExit'] == true;
+
+  /// Additional local Authenticode pin for Windows distribution packages.
+  String? get windowsThumbprint => _policy['windowsThumbprint'] as String?;
+
   DesktopConfig._(
     this.app,
     this.target,
@@ -38,6 +54,7 @@ final class DesktopConfig {
     this.publicKey,
     this.feed,
     this.github,
+    this._policy,
   );
 
   /// Parse the bundled JSON emitted by the runtime-config command. Pass
@@ -74,6 +91,7 @@ final class DesktopConfig {
     'version': version,
     'channel': channel,
     'publicKey': publicKey,
+    if (_policy.isNotEmpty) 'policy': _policy,
     if (feed != null) 'feed': feed.toString(),
     if (github case final source?)
       'github': {
@@ -90,7 +108,9 @@ final class DesktopConfig {
     required Future<bool> Function() prepareToQuit,
     required Future<void> Function() quit,
     Future<String> Function()? accessToken,
-    bool exclusiveStorage = false,
+    bool? exclusiveStorage,
+    String? sharedChunkStorage,
+    int? cacheBytes,
     WindowsInstaller windowsInstaller = WindowsInstaller.interactive,
   }) {
     if (github case final source?) {
@@ -104,7 +124,18 @@ final class DesktopConfig {
         prepareToQuit: prepareToQuit,
         quit: quit,
         accessToken: accessToken,
-        exclusiveStorage: exclusiveStorage,
+        exclusiveStorage:
+            exclusiveStorage ?? (_policy['exclusiveStorage'] == true),
+        minimumSequence: minimumSequence,
+        windowsThumbprint: windowsThumbprint,
+        reusePreviousInstaller: _policy['reusePreviousInstaller'] == true,
+        previewDownload: _policy['previewDownload'] == true,
+        confirmLargerDownload: _policy['confirmLargerDownload'] == true,
+        reserveBytes: _policy['reserveBytes'] as int? ?? 0,
+        sharedChunkStorage: sharedChunkStorage,
+        cacheBytes: cacheBytes ?? (_policy['cacheBytes'] as int?) ?? 0,
+        retries: _policy['retries'] as int? ?? 2,
+        parallelism: _policy['parallelism'] as int? ?? 3,
         windowsInstaller: windowsInstaller,
       );
     }
@@ -118,7 +149,18 @@ final class DesktopConfig {
       prepareToQuit: prepareToQuit,
       quit: quit,
       accessToken: accessToken,
-      exclusiveStorage: exclusiveStorage,
+      exclusiveStorage:
+          exclusiveStorage ?? (_policy['exclusiveStorage'] == true),
+      minimumSequence: minimumSequence,
+      windowsThumbprint: windowsThumbprint,
+      reusePreviousInstaller: _policy['reusePreviousInstaller'] == true,
+      previewDownload: _policy['previewDownload'] == true,
+      confirmLargerDownload: _policy['confirmLargerDownload'] == true,
+      reserveBytes: _policy['reserveBytes'] as int? ?? 0,
+      sharedChunkStorage: sharedChunkStorage,
+      cacheBytes: cacheBytes ?? (_policy['cacheBytes'] as int?) ?? 0,
+      retries: _policy['retries'] as int? ?? 2,
+      parallelism: _policy['parallelism'] as int? ?? 3,
       windowsInstaller: windowsInstaller,
     );
   }
@@ -141,6 +183,7 @@ DesktopConfig decodeDesktopConfig(Object? data) {
           'publicKey',
           'feed',
           'github',
+          'policy',
         }.contains(k),
       ) ||
       data.containsKey('feed') == data.containsKey('github')) {
@@ -204,5 +247,61 @@ DesktopConfig decodeDesktopConfig(Object? data) {
       maxPages: g['maxPages'] ?? 1,
     );
   }
-  return DesktopConfig._(app, target, version, channel, key, feed, github);
+  final policy = <String, Object>{};
+  if (data.containsKey('policy')) {
+    final raw = data['policy'];
+    if (raw is! Map) invalid();
+    // Emit in a fixed order for check-bundle, independent of YAML key order.
+    for (final name in [
+      'autoDownload',
+      'installOnExit',
+      'exclusiveStorage',
+      'reusePreviousInstaller',
+      'previewDownload',
+      'confirmLargerDownload',
+    ]) {
+      if (!raw.containsKey(name)) continue;
+      final value = raw[name];
+      if (value is! bool) invalid();
+      policy[name] = value;
+    }
+    for (final name in [
+      'minimumSequence',
+      'reserveBytes',
+      'cacheBytes',
+      'retries',
+      'parallelism',
+    ]) {
+      if (!raw.containsKey(name)) continue;
+      final value = raw[name];
+      if (value is! int ||
+          value < 0 ||
+          value > 9007199254740991 ||
+          (name == 'retries' && value > 5) ||
+          (name == 'parallelism' && (value < 1 || value > 8))) {
+        invalid();
+      }
+      policy[name] = value;
+    }
+    if (raw.containsKey('windowsThumbprint')) {
+      final pin = raw['windowsThumbprint'];
+      if (!target.startsWith('windows-') ||
+          pin is! String ||
+          !RegExp(r'^[a-fA-F0-9]{40}$').hasMatch(pin)) {
+        invalid();
+      }
+      policy['windowsThumbprint'] = pin;
+    }
+    if (raw.length != policy.length) invalid();
+  }
+  return DesktopConfig._(
+    app,
+    target,
+    version,
+    channel,
+    key,
+    feed,
+    github,
+    Map.unmodifiable(policy),
+  );
 }

@@ -173,10 +173,32 @@ FileRead<Uint8List> _readChunk(String path, ContentChunk chunk, int? offset) =>
 extension _ChunkTransfer on UpdateKit {
   Directory get _cache => Directory(
     p.join(
-      _root.parent.path,
+      sharedChunkStorage?.path ?? _root.parent.path,
       'chunks-${sha256.convert(utf8.encode(jsonEncode([app, target])))}',
     ),
   );
+
+  // Acquire after the installation lease. Release before handing control
+  // back to the application, so idle installations can share one cache.
+  // Both the default and explicit locations use the same physical lock.
+  Future<T> _usingChunks<T>(Future<T> Function() work) async {
+    if (!exclusiveStorage) return work();
+    if (sharedChunkStorage case final dir?) {
+      await _requireDirectory(dir);
+      if (offlineDirectory case final source?) {
+        _OfflineClient.checkPaths(
+          await source.resolveSymbolicLinks(),
+          await dir.resolveSymbolicLinks(),
+        );
+      }
+    }
+    final owner = _StorageOwner.chunks(_cache);
+    try {
+      return await owner.use(work);
+    } finally {
+      await owner.close();
+    }
+  }
 
   Future<Map<String, File>> _entries() async {
     if (cacheBytes == 0) return {};
@@ -200,7 +222,9 @@ extension _ChunkTransfer on UpdateKit {
     var writable = cacheBytes;
     if (freeBytes != null) {
       final remaining =
-          await _budget(_root) - _manifestLimit - UpdateKit._journalLimit;
+          await _budget(sharedChunkStorage ?? _root) -
+          _manifestLimit -
+          UpdateKit._journalLimit;
       if (remaining <= 0) return;
       writable = remaining;
     }

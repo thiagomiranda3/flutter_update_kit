@@ -17,7 +17,11 @@ void _require(bool value, String message) {
 const _prefix = 4096;
 const _timeout = Duration(seconds: 30);
 
-Future<UpdateKit> _kit(Directory root, {required bool owner}) async {
+Future<UpdateKit> _kit(
+  Directory root, {
+  required bool owner,
+  bool separateInstallation = false,
+}) async {
   final key = await File(p.join(root.path, 'public')).readAsString();
   final wire = await File(p.join(root.path, 'feed')).readAsBytes();
   final bytes = await File(p.join(root.path, 'demo.exe')).readAsBytes();
@@ -61,8 +65,14 @@ Future<UpdateKit> _kit(Directory root, {required bool owner}) async {
     channel: 'stable',
     current: '1.0.0',
     abi: 'test',
-    storage: Directory(p.join(root.path, 'shared')),
+    storage: Directory(
+      p.join(root.path, separateInstallation ? 'other' : 'shared'),
+    ),
     exclusiveStorage: true,
+    sharedChunkStorage: separateInstallation
+        ? Directory(p.join(root.path, 'shared'))
+        : null,
+    cacheBytes: 16384,
     publicKey: key,
     feed: Uri.https('fixture.invalid', '/update.json'),
     client: client,
@@ -117,7 +127,7 @@ Future<void> main(List<String> args) async {
       target: 'windows-x64',
       channel: 'stable',
       version: '2.0.0',
-      installer: await Artifact.fromFile(file),
+      installer: await Artifact.fromFile(file, fastCdc: true),
     ).sign(key);
     await File(p.join(root.path, 'feed')).writeAsString(wire);
     await File(p.join(root.path, 'public'))
@@ -128,6 +138,7 @@ Future<void> main(List<String> args) async {
     ]);
     final errors = child.stderr.transform(utf8.decoder).join();
     final kit = await _kit(root, owner: false);
+    final other = await _kit(root, owner: false, separateInstallation: true);
     try {
       try {
         final line = await child.stdout
@@ -139,6 +150,16 @@ Future<void> main(List<String> args) async {
         await _contended(kit.check());
         await _contended(kit.clearDownloadCache(includeSharedChunks: true));
         await _contended(kit.pendingInstaller());
+        // Independent policy and scratch space, same app and target cache.
+        final independent = (await other.check())!;
+        await other.clearDownloadCache();
+        await _contended(other.clearDownloadCache(includeSharedChunks: true));
+        await _contended(other.estimateDownload(independent));
+        await _contended(other.download(independent));
+        _require(
+          await other.pendingInstaller() == null,
+          'Unexpected installer',
+        );
       } finally {
         child.stdin.writeln('exit');
         await child.stdin.close();
@@ -170,15 +191,35 @@ Future<void> main(List<String> args) async {
         (await kit.pendingInstaller())?.version == '2.0.0',
         'Staged release lost',
       );
+      // A veto retains ownership of the first installation, but the shared
+      // cache must be unlocked once the transfer completes.
+      final second = (await other.check())!;
+      _require(
+        (await other.estimateDownload(second)).bytes == 0,
+        'No cache hit',
+      );
+      await other.download(second, maxTransferBytes: 0);
+      final removed = await other.clearDownloadCache(includeSharedChunks: true);
+      _require(removed.chunkBytes == 16384, 'Shared cleanup skipped');
+      _require(
+        (await kit.downloadCacheUsage(includeSharedChunks: true)).chunkFiles ==
+                0 &&
+            (await kit.pendingInstaller())?.version == '2.0.0' &&
+            (await other.pendingInstaller())?.version == '2.0.0',
+        'Cleanup damaged a staged installer',
+      );
       final log = await File(p.join(root.path, 'transfers')).readAsLines();
       _require(
         log.join(',') == 'start,bytes=$_prefix-16383',
         'Duplicate transfer',
       );
       stdout.writeln(
-        'Contender blocked, owner exited mid-write, resumed 12288 bytes and retained the verified installer after a veto',
+        'Contender blocked, owner exited mid-write, resumed 12288 bytes, '
+        'retained the verified installer after a veto and reused all 16384 '
+        'bytes in a second installation before shared cleanup',
       );
     } finally {
+      await other.close();
       await kit.close();
     }
   } finally {

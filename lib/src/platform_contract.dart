@@ -194,6 +194,10 @@ class DesktopFeed {
   /// Enable in all cooperating updater processes. Use one updater isolate.
   final bool exclusiveStorage;
 
+  /// Existing private local root for FastCDC reuse by several installations.
+  /// Requires [exclusiveStorage] and an absolute path. Only chunks are shared.
+  final String? sharedChunkStorage;
+
   /// Release channel expected in the signed manifest.
   final String channel;
 
@@ -284,6 +288,7 @@ class DesktopFeed {
     required this.quit,
     this.channel = 'stable',
     this.exclusiveStorage = false,
+    this.sharedChunkStorage,
     this.previousInstaller,
     this.reusePreviousInstaller = false,
     this.previewDownload = false,
@@ -326,6 +331,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     required super.quit,
     super.channel,
     super.exclusiveStorage,
+    super.sharedChunkStorage,
     super.accessToken,
     super.previousInstaller,
     super.reusePreviousInstaller,

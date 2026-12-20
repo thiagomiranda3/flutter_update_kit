@@ -8,6 +8,7 @@ on:
       - .github/probes/windows_install.sh
       - .github/probes/frame.dart
       - lib/src/windows_build.dart
+      - lib/src/windows_packaging.dart
       - lib/src/project_config.dart
       - lib/src/project_bundle.dart
       - tool/windows_handoff.dart
@@ -46,3 +47,31 @@ jobs:
       - name: Generate two installers and verify both Flutter frames
         shell: bash
         run: bash .github/probes/windows_install.sh
+      - name: Verify upgrade links and per-user removal
+        if: matrix.format == 'inno'
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Expected a disposable host' }
+          $root = Join-Path $env:LOCALAPPDATA 'Programs\example.desktop'
+          $runner = Join-Path $root 'update_kit_example.exe'
+          $shell = New-Object -ComObject WScript.Shell
+          $paths = @()
+          foreach ($folder in @('DesktopDirectory', 'Programs')) {
+            $dir = [Environment]::GetFolderPath($folder)
+            $links = @(Get-ChildItem -LiteralPath $dir -Filter 'example.desktop*.lnk')
+            if ($links.Count -ne 1) { throw 'Missing or duplicate shortcut' }
+            $path = $links[0].FullName
+            if ($shell.CreateShortcut($path).TargetPath -ne $runner) { throw 'Wrong shortcut target' }
+            $paths += $path
+          }
+          $sentinel = Join-Path $dir 'unrelated-user.lnk'
+          if (Test-Path $sentinel) { throw 'Expected fresh user path' }
+          $other = $shell.CreateShortcut($sentinel)
+          $other.TargetPath = Join-Path $env:SystemRoot 'explorer.exe'
+          $other.Save()
+          $uninstall = Start-Process -FilePath (Join-Path $root 'unins000.exe') -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or !(Test-Path $sentinel)) { throw 'Unexpected uninstall result' }
+          foreach ($path in $paths) {
+            if (Test-Path $path) { throw 'Shortcut remained after uninstall' }
+          }
+          Remove-Item -LiteralPath $sentinel

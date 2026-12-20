@@ -22,7 +22,7 @@ def verify(root):
                    check=True, timeout=120)
 
     def run(command, *args, data=b"", success=True):
-        result = subprocess.run([*dart, kernel, command, *args], input=data,
+        result = subprocess.run([*dart, "--packages=.dart_tool/package_config.json", kernel, command, *args], input=data,
                                 capture_output=True, timeout=60)
         # Never echo command output on failure. Key generation uses stdout.
         check((result.returncode == 0) == success, f"Unexpected {command} result")
@@ -118,6 +118,25 @@ build:
                 "https://PRIVATE-URL@host/update.json", "https://[PRIVATE-URL"]:
         rejected = run(*verify_remote, url, success=False)
         check(b"PRIVATE-URL" not in rejected.stdout + rejected.stderr, "Leaked a feed URL")
+    probe = run(*verify_remote, "https://example.invalid/update.json?token=PRIVATE",
+                "--live", "--json", success=False)
+    check(json.loads(probe.stdout)["verified"] is False and b"PRIVATE" not in probe.stdout,
+          "Expected sanitized live verification failure")
+    for provider in ("s3", "r2", "minio", "b2", "azure"):
+        command = ["publish", "--provider", provider, versioned / "update.json",
+                   public, "https://example.invalid/update.json"]
+        check(json.loads(run(*command, "--dry-run").stdout)["dryRun"], "Missing preview")
+        run(*command, data=b'{"secret":"PROTECTED"}', success=False)
+    web = root / "web"
+    web.mkdir()
+    (web / "index.html").write_text("<main>fixture</main>")
+    (web / "flutter_bootstrap.js").write_text("void 0")
+    run("export", "web", web, web / "bad" / "output", success=False)
+    check(not (web / "bad").exists(), "Export changed its input")
+    run("export", "web", web, root / "website")
+    run("export", "web-zip", web, root / "website-zip")
+    check((root / "website/web/index.html").read_bytes() == (web / "index.html").read_bytes(),
+          "Changed web export")
     local, static = root / "export", root / "static"
     for provider, path in [("local", local), ("static", static)]:
         command = ["publish", "--provider", provider, versioned / "update.json", public, path]
@@ -155,6 +174,38 @@ build:
           and previous['autoMapFrom'] == cached['autoMapFrom']
           and Path(previous['autoMapFrom']).read_bytes() == installer.read_bytes(),
           'Unexpected cached baseline')
+    # Only source trees, the selected verified seed and a new installer enter
+    # these builds. Reuse no intermediate output from the first build.
+    (later / 'old').mkdir()
+    (later / 'new').mkdir()
+    (later / 'old/app').write_bytes(b'old')
+    (later / 'new/app').write_bytes(b'new')
+    (later / 'demo.AppImage').write_bytes(installer.read_bytes() + b'changed')
+    spec.write_text(f'''schema: 1
+app: demo
+target: linux-x64
+publicKey: "{public}"
+feed: https://update.invalid/update.json
+build:
+  base: old
+  next: new
+  out: repeat
+  versionedAssets: true
+  installer: demo.AppImage
+  abi: code-v2
+  sequence: 8
+  autoMapFrom: {json.dumps(previous['autoMapFrom'])}
+''')
+    for attempt in (1, 2):
+        run("build", spec, data=feed)
+        repeated = later / 'repeat'
+        run("verify", repeated / "update.json", public)
+        snapshot = {item.name: item.read_bytes() for item in repeated.iterdir()}
+        if attempt == 1:
+            original = snapshot
+        else:
+            check(snapshot == original, 'Different signed outputs for identical inputs')
+        repeated.rename(later / f'repeat-{attempt}')
     Path(previous['autoMapFrom']).write_bytes(b'damaged')
     run(*lookup, success=False)
     # Rotate the static feed using public keys only. Existing clients must

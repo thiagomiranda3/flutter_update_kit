@@ -10,9 +10,12 @@ import 'package:path/path.dart' as p;
 
 import '../flutter_update_kit.dart';
 import '../preflight.dart';
+import 'appimage_build.dart';
 import 'desktop_config.dart';
+import 'project_bundle.dart';
 import 'project_config.dart';
 import 'response_body.dart';
+import 'windows_packaging.dart';
 
 /// Stable, JSON-safe checks for local release automation.
 final class ProjectReport {
@@ -48,6 +51,48 @@ Future<ProjectReport> diagnoseProject(
   final report = ProjectReport();
   late final UpdateProject project;
   try {
+    if (await readSparkleProject(file) case final mac?) {
+      if (!Platform.isMacOS) {
+        report._add('host', 'Prepare the signed appcast on macOS.');
+      }
+      if (probe) {
+        report._add(
+          'probe',
+          'Use verify-sparkle with local archives for appcast validation.',
+        );
+      }
+      for (final path in [mac.before, mac.after]) {
+        if (!await File(p.join(path, 'Contents', 'Info.plist')).exists()) {
+          report._add(
+            'bundle',
+            'Provide both complete signed macOS app bundles.',
+          );
+        }
+      }
+      for (final name in ['sign_update', 'generate_appcast', 'BinaryDelta']) {
+        final program = File(p.join(mac.sdk, name));
+        if (!await program.exists() ||
+            (await program.stat()).mode & 0x49 == 0) {
+          report._add('tool', 'Supply a Sparkle SDK with executable $name.');
+        }
+      }
+      if (await FileSystemEntity.type(mac.out, followLinks: false) !=
+              FileSystemEntityType.notFound ||
+          !await Directory(mac.out).parent.exists()) {
+        report._add(
+          'output',
+          'Choose a fresh output directory under an existing parent.',
+        );
+      }
+      if (!report.failed) {
+        report._add(
+          'sparkle',
+          'Inputs found. Release checks app identity, architecture, signatures and distribution policy.',
+          severity: 'info',
+        );
+      }
+      return report;
+    }
     project = await readProject(file);
   } on FormatException catch (error) {
     report._add('configuration', error.message);
@@ -89,6 +134,55 @@ Future<ProjectReport> diagnoseProject(
   }
   for (final field in ['installer', 'autoMapFrom', 'zstdPath']) {
     await requireMember(field, build[field]);
+  }
+  if (build['format'] case final String format) {
+    if (Platform.operatingSystem != platform) {
+      report._add('host', 'Run release on a matching $platform build host.');
+    }
+    if (build['packaging'] case final Map<String, String> inputs) {
+      await _packaging(project, inputs, report);
+    } else {
+      final required = switch (format) {
+        'appimage' => 'appimagetool, a matching runtime and a square PNG',
+        'inno' => 'Inno Setup 6.3+ (ISCC.exe)',
+        _ => 'NSIS 3 (makensis.exe)',
+      };
+      report._add(
+        'packaging',
+        'Set build.packaging to check the bundle and $required before release.',
+        severity: 'warning',
+      );
+    }
+  }
+  if (build['windows'] case final WindowsPackaging windows) {
+    try {
+      await windows.checkPayloads();
+    } on Object {
+      report._add(
+        'prerequisites',
+        'Supply the pinned Windows redistributables and verify their SHA-256 digests.',
+      );
+    }
+    if (build['packaging'] case final Map<String, String> inputs) {
+      try {
+        await windows.checkLibraries(Directory(inputs['bundle']!));
+      } on Object {
+        report._add(
+          'libraries',
+          'Include all required x64 DLLs beside the Windows runner.',
+        );
+      }
+    }
+  }
+  if (platform == 'windows' &&
+      (build['installer'] != null || build['format'] != null)) {
+    report._add(
+      'authenticode',
+      project.runtime.windowsThumbprint == null
+          ? 'No Authenticode pin. Supply a signed installer and set policy.windowsThumbprint for distribution.'
+          : 'Check Authenticode trust and the certificate on Windows before distribution.',
+      severity: 'warning',
+    );
   }
   if (build['aotBuild'] case final Map aot) {
     for (final field in ['installed', 'updated']) {
@@ -150,6 +244,85 @@ Future<ProjectReport> diagnoseProject(
   return report;
 }
 
+Future<void> _packaging(
+  UpdateProject project,
+  Map<String, String> inputs,
+  ProjectReport report,
+) async {
+  final bundle = Directory(inputs['bundle']!);
+  final target = project.runtime.target;
+  final linux = target.startsWith('linux-');
+  final output = project.build['out'] as String;
+  if (p.equals(bundle.path, output) || p.isWithin(bundle.path, output)) {
+    report._add(
+      'output',
+      'Choose an output outside the Flutter build directory.',
+    );
+  }
+  try {
+    await checkDesktopBundle(project.runtime, bundle, inputs['runner']!);
+    final code = File(
+      p.join(
+        bundle.path,
+        linux ? 'lib' : 'data',
+        linux ? 'libapp.so' : 'app.so',
+      ),
+    );
+    if (await FileSystemEntity.type(code.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await code.length() == 0) {
+      throw const FormatException();
+    }
+    report._add(
+      'bundle',
+      'Runner, engine and public settings match the project.',
+      severity: 'info',
+    );
+  } on Object {
+    report._add(
+      'bundle',
+      'Regenerate runtime-config and rebuild the matching Flutter release with its AOT code.',
+    );
+  }
+  final tool = File(inputs['tool']!);
+  final name = switch (project.build['format']) {
+    'inno' => 'ISCC.exe',
+    'nsis' => 'makensis.exe',
+    _ => 'appimagetool',
+  };
+  if (await FileSystemEntity.type(tool.path, followLinks: false) !=
+          FileSystemEntityType.file ||
+      (!linux && p.basename(tool.path).toLowerCase() != name.toLowerCase()) ||
+      (linux && Platform.isLinux && (await tool.stat()).mode & 0x49 == 0)) {
+    report._add(
+      'tool',
+      'Set build.packaging.tool to a trusted executable copy of $name.',
+    );
+  }
+  if (!linux) return;
+  try {
+    await checkAppImageIcon(File(inputs['icon']!));
+  } on Object {
+    report._add(
+      'icon',
+      'Provide a square PNG up to 8 MiB in build.packaging.icon.',
+    );
+  }
+  try {
+    final runtime = File(inputs['runtime']!);
+    if (await FileSystemEntity.type(runtime.path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        await desktopImageTarget(runtime) != target) {
+      throw const FormatException();
+    }
+  } on Object {
+    report._add(
+      'runtime',
+      'Supply a matching AppImage runtime in build.packaging.runtime.',
+    );
+  }
+}
+
 /// Bound a direct HTTPS manifest or one-byte Range probe.
 Future<List<int>> readProjectResponse(
   http.Client client,
@@ -208,6 +381,14 @@ Future<void> _probe(
     report._add(
       'identity',
       'Stage a signed installer matching this app, target and channel.',
+    );
+    return;
+  }
+  if (release.sequence < config.minimumSequence ||
+      release.revoked.contains(release.version)) {
+    report._add(
+      'policy',
+      'Stage a non-revoked release at or above the minimum signed sequence.',
     );
     return;
   }

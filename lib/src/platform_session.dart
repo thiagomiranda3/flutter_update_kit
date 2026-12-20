@@ -52,6 +52,7 @@ class PlatformUpdates {
 
   CheckHistory? _history;
   DateTime? _lastAttempt, _lastSuccess;
+  DateTime? _resumeFrom, _resumeRetryAt;
   Object? _error;
   StoreProgress? _sample;
   int? _speed;
@@ -151,6 +152,10 @@ class PlatformUpdates {
   /// all feed origins are cooling down. Manual checks remain explicit.
   Duration nextCheckDelay([Duration minimum = Duration.zero]) {
     if (minimum.isNegative) throw ArgumentError.value(minimum, 'minimum');
+    if (_resumeRetryAt case final retry? when !_disposed) {
+      final remaining = retry.difference(DateTime.now());
+      if (remaining > minimum) minimum = remaining;
+    }
     if (_driver case final CheckCooldown driver when !_disposed) {
       final wait = driver.checkCooldown;
       if (wait > minimum) return wait;
@@ -210,6 +215,8 @@ class PlatformUpdates {
     _ready = null;
     _error = null;
     if (!_prompt) _cancelTimer();
+    _resumeFrom = null;
+    _resumeRetryAt = null;
     _lastAttempt = DateTime.now().toUtc();
     // A host callback can synchronously reenter the session.
     final pending = Completer<PlatformOffer?>();
@@ -220,11 +227,13 @@ class PlatformUpdates {
   }
 
   Future<PlatformOffer?> _check() async {
+    var current = false;
     try {
       _observe();
       final offer = await _driver.check();
       if (_disposed) throw StateError('Session closed');
       _lastSuccess = DateTime.now().toUtc();
+      current = offer == null;
       if (offer?.phase == 'ready') {
         _ready = true;
       } else if (supportsStaging || offer?.flexible == true) {
@@ -244,7 +253,19 @@ class PlatformUpdates {
       if (!_disposed) _error = error;
       rethrow;
     } finally {
-      if (!_disposed) _history?.record(_lastAttempt!, _lastSuccess);
+      if (!_disposed && _history != null) {
+        final cooldown = _history!.resumeSchedule && _error != null
+            ? nextCheckDelay()
+            : Duration.zero;
+        _history!.record(
+          _lastAttempt!,
+          _lastSuccess,
+          current: current,
+          retryAt: cooldown > Duration.zero
+              ? DateTime.now().toUtc().add(cooldown)
+              : null,
+        );
+      }
       _checking = null;
       _schedule();
       _notify();

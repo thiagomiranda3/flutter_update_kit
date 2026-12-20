@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:flutter_update_kit/macos.dart';
@@ -12,6 +13,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final bytes = List.generate(1024, (i) => i % 256);
   final patch = Artifact(
     'revision.aot',
@@ -84,6 +86,58 @@ void main() {
     client.dispose();
     await root.delete(recursive: true);
   });
+  test(
+    'only a patch inside the host ceiling reaches the macOS channel',
+    () async {
+      const channel = MethodChannel('flutter_update_kit/macos');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'aotStage');
+        expect(call.arguments, bytes);
+        calls++;
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final key = base64Encode((await signer.extractPublicKey()).bytes);
+      UpdateKit capped(int limit) => UpdateKit(
+        app: 'demo',
+        channel: 'stable',
+        target: 'macos-arm64',
+        current: '1.0.0',
+        abi: 'runner-2',
+        storage: root,
+        maxAotPatchBytes: limit,
+        publicKey: key,
+        feed: client.feed,
+        client: MockClient((request) async {
+          hits.add(request.url.path);
+          return http.Response.bytes(bytes, 200);
+        }),
+      );
+      expect(() => capped(-1), throwsArgumentError);
+      final offer = (await client.check())!;
+      for (final limit in [0, bytes.length - 1, bytes.length]) {
+        final guarded = capped(limit);
+        try {
+          final allowed = limit == bytes.length;
+          expect(
+            await guarded.stageAot(
+              offer,
+              runningVersion: '1.0.0',
+              stage: MacAotUpdates.stage,
+            ),
+            allowed,
+          );
+          expect(calls, allowed ? 1 : 0);
+          expect(hits, ['/update.json', if (allowed) '/revision.aot']);
+        } finally {
+          await guarded.close();
+        }
+      }
+    },
+  );
   test('legacy host sees Sparkle, opted in host stages only a newer compatible patch', () async {
     final offer = (await client.check())!;
     expect(offer.kind, UpdateKind.sparkle);
@@ -125,7 +179,7 @@ void main() {
         final requests = <String?>[];
         final prefix = bytes.length ~/ 2;
         final public = base64Encode((await signer.extractPublicKey()).bytes);
-        UpdateKit session() {
+        UpdateKit session({int? maxPatch}) {
           final adapter = MockClient((request) async {
             if (request.url.path == '/update.json') {
               return http.Response(wire, 200);
@@ -159,6 +213,7 @@ void main() {
             current: '1.0.0',
             abi: 'runner-2',
             storage: root,
+            maxAotPatchBytes: maxPatch,
             publicKey: public,
             feed: Uri.https('example.org', '/update.json'),
             client: adapter,
@@ -184,7 +239,15 @@ void main() {
           throwsA(isA<http.ClientException>()),
         );
         first.dispose();
-        final second = session();
+        // A download budget applies to missing bytes. The method channel
+        // would still need the whole file. Reject it before a resumed GET.
+        final capped = session(maxPatch: bytes.length - 1);
+        expect(await transfer(capped), isFalse);
+        expect(stages, 0);
+        expect(requests, [null]);
+        expect((await capped.downloadCacheUsage()).temporaryFiles, 2);
+        await capped.close();
+        final second = session(maxPatch: bytes.length);
         addTearDown(second.dispose);
         free -= prefix + 1;
         await expectLater(

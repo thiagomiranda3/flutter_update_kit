@@ -392,32 +392,40 @@ extension _Transfer on UpdateKit {
       if (await marker.exists()) await marker.delete();
     }
 
-    try {
-      await _retry(attempt, url);
-      meter.clock.stop();
-      return meter;
-    } catch (error) {
-      if (preservePrefix) rethrow;
-      if (_pauseRequested &&
-          error is http.RequestAbortedException &&
-          await _regularOrAbsent(marker) &&
-          await _regularOrAbsent(partial)) {
-        final received = await partial.length();
-        if (received > 0 && received < asset.size) {
-          throw DownloadPaused._(
-            update,
-            received,
-            meter.transferred,
-            meter.speed,
-          );
+    Future<_TransferMeter> transfer() async {
+      try {
+        await _retry(attempt, url);
+        meter.clock.stop();
+        return meter;
+      } catch (error) {
+        if (preservePrefix) rethrow;
+        if (_pauseRequested &&
+            error is http.RequestAbortedException &&
+            await _regularOrAbsent(marker) &&
+            await _regularOrAbsent(partial)) {
+          final received = await partial.length();
+          if (received > 0 && received < asset.size) {
+            throw DownloadPaused._(
+              update,
+              received,
+              meter.transferred,
+              meter.speed,
+            );
+          }
         }
+        if ((!_temporary(error) && error is! TransferLimitException) ||
+            !await marker.exists()) {
+          await erase();
+        }
+        rethrow;
       }
-      if ((!_temporary(error) && error is! TransferLimitException) ||
-          !await marker.exists()) {
-        await erase();
-      }
-      rethrow;
     }
+
+    // Contention must leave any saved prefix intact. Acquire outside
+    // transfer's error recovery, before opening the partial file.
+    return asset.chunks.isNotEmpty && cacheBytes > 0
+        ? _usingChunks(transfer)
+        : transfer();
   }
 }
 

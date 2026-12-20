@@ -14,6 +14,22 @@ Future<void> _regular(File file) async {
   }
 }
 
+/// Inspect the publisher-supplied icon before invoking any tools.
+Future<void> checkAppImageIcon(File icon) async {
+  await _regular(icon);
+  final png = await icon
+      .openRead(0, 24)
+      .fold<List<int>>([], (a, b) => a..addAll(b));
+  if (png.length != 24 ||
+      png.take(8).join(',') != '137,80,78,71,13,10,26,10' ||
+      png.sublist(12, 16).join(',') != '73,72,68,82' ||
+      png.sublist(16, 20).join(',') != png.sublist(20, 24).join(',') ||
+      png.sublist(16, 20).every((b) => b == 0) ||
+      await icon.length() > 8 * 1024 * 1024) {
+    throw const FormatException('Supply a square PNG icon up to 8 MiB');
+  }
+}
+
 /// Materialize an AppDir with the Flutter layout preserved beside its runner.
 /// Use an empty private parent outside the source bundle.
 Future<Directory> prepareAppDir({
@@ -29,18 +45,7 @@ Future<Directory> prepareAppDir({
       'Expected a Linux desktop project and a simple runner basename',
     );
   }
-  await _regular(icon);
-  final png = await icon
-      .openRead(0, 24)
-      .fold<List<int>>([], (a, b) => a..addAll(b));
-  if (png.length != 24 ||
-      png.take(8).join(',') != '137,80,78,71,13,10,26,10' ||
-      png.sublist(12, 16).join(',') != '73,72,68,82' ||
-      png.sublist(16, 20).join(',') != png.sublist(20, 24).join(',') ||
-      png.sublist(16, 20).every((b) => b == 0) ||
-      await icon.length() > 8 * 1024 * 1024) {
-    throw const FormatException('Supply a square PNG icon up to 8 MiB');
-  }
+  await checkAppImageIcon(icon);
   final app = await parent.createTemp('flutter.AppDir-');
   final bin = await Directory(p.join(app.path, 'usr', 'bin'))
       .create(recursive: true);

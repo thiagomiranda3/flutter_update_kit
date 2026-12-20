@@ -39,6 +39,26 @@ def build(args, archives):
         public = getattr(args, 'expected_public_key', None)
         if public and identity[1] != public:
             raise ValueError('Sparkle signer differs from SUPublicEDKey')
+        if getattr(args, 'expected_identifier', None):
+            executable = settings.get('CFBundleExecutable', '')
+            if (identity[0] != args.expected_identifier
+                    or settings.get('SUFeedURL') != args.prefix + 'appcast.xml'
+                    or settings.get('SURequireSignedFeed') is not True
+                    or not executable or Path(executable).name != executable
+                    or executable in ('.', '..')):
+                raise ValueError('Sparkle project does not match Info.plist')
+            if bundle == args.after:
+                actual = f"{settings['CFBundleShortVersionString']}+{settings['CFBundleVersion']}"
+                if actual != args.expected_version:
+                    raise ValueError('Sparkle build differs from pubspec.yaml')
+            arches = {'macos-universal': ['arm64', 'x86_64'], 'macos-arm64': ['arm64'],
+                      'macos-x64': ['x86_64']}[args.expected_target]
+            actual_arches = subprocess.check_output(
+                ['lipo', '-archs', bundle / 'Contents/MacOS' / executable], text=True).split()
+            if not set(arches).issubset(actual_arches):
+                raise ValueError('Sparkle runner lacks a required architecture')
+        if getattr(args, 'require_staple', False):
+            command('xcrun', 'stapler', 'validate', bundle)
         if last and (last[0] >= version or last[1] != identity):
             raise ValueError("Expected increasing builds of the same signed application")
         last = version, identity
@@ -58,4 +78,8 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("prefix")
     parser.add_argument("--expected-public-key")
+    parser.add_argument("--expected-identifier")
+    parser.add_argument("--expected-version")
+    parser.add_argument("--expected-target")
+    parser.add_argument("--require-staple", action="store_true")
     prepare(parser.parse_args())

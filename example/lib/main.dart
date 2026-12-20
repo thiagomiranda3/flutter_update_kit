@@ -49,6 +49,8 @@ class App extends StatelessWidget {
   );
 }
 
+const _minutes = int.fromEnvironment('UPDATE_CHECK_MINUTES');
+const _poll = _minutes > 0 ? Duration(minutes: _minutes) : null;
 const _country = String.fromEnvironment('COUNTRY', defaultValue: 'BR');
 
 PlatformUpdates? _preview() =>
@@ -61,6 +63,10 @@ DesktopFeed? _desktop() {
   return DesktopFeed(
     url: Uri.parse(feed),
     app: const String.fromEnvironment('APP_ID'),
+    channel: const String.fromEnvironment(
+      'UPDATE_CHANNEL',
+      defaultValue: 'stable',
+    ),
     publicKey: const String.fromEnvironment('PUBLIC_KEY'),
     directory: const String.fromEnvironment('STORAGE'),
     target: const String.fromEnvironment('TARGET'),
@@ -98,6 +104,7 @@ class _PromptExampleState extends State<_PromptExample> {
     country: _country,
     desktop: desktop,
     updates: session,
+    checkInterval: _poll,
     child: Scaffold(
       appBar: AppBar(title: const Text('Flutter Update Kit')),
       body: const SafeArea(child: Center(child: Text('Ready to work'))),
@@ -130,6 +137,7 @@ class _ConsoleState extends State<Console> {
       country: _country,
       desktop: _desktop(),
       updates: _preview(),
+      checkInterval: _poll,
       onChecked: (value) {
         _show(value);
         _finish();
@@ -158,6 +166,7 @@ class _ConsoleState extends State<Console> {
   void _show(PlatformOffer? next) {
     if (!mounted) return;
     setState(() {
+      error = null;
       offer = next;
       state = next == null
           ? 'Up to date'
@@ -170,7 +179,7 @@ class _ConsoleState extends State<Console> {
   void _failed(Object failure) {
     if (!mounted) return;
     setState(() {
-      error = failure.toString();
+      error = 'The update service could not complete this operation. Please try again.';
       offer = null;
       state = 'Check failed';
     });

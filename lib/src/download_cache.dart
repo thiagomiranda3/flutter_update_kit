@@ -23,7 +23,7 @@ extension DownloadCache on UpdateKit {
   /// across releases, ABIs and channels, even if caching is now disabled.
   Future<DownloadCacheUsage> downloadCacheUsage({
     bool includeSharedChunks = false,
-  }) => _run(() => _visitCache(remove: false, shared: includeSharedChunks));
+  }) => _inspectCache(remove: false, shared: includeSharedChunks);
 
   /// Deletes only recognized temporary downloads, reporting removed files.
   /// Completed modules, staged installers and activation metadata survive.
@@ -32,7 +32,16 @@ extension DownloadCache on UpdateKit {
   /// can leave a partial cleanup, which is safe to retry.
   Future<DownloadCacheUsage> clearDownloadCache({
     bool includeSharedChunks = false,
-  }) => _run(() => _visitCache(remove: true, shared: includeSharedChunks));
+  }) => _inspectCache(remove: true, shared: includeSharedChunks);
+
+  Future<DownloadCacheUsage> _inspectCache({
+    required bool remove,
+    required bool shared,
+  }) => _run(() {
+    Future<DownloadCacheUsage> visit() =>
+        _visitCache(remove: remove, shared: shared);
+    return shared ? _usingChunks(visit) : visit();
+  });
 
   Future<DownloadCacheUsage> _visitCache({
     required bool remove,

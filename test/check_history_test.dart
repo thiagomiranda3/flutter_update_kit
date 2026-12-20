@@ -33,6 +33,49 @@ PlatformUpdates _open(_Driver driver, CheckHistory history) =>
     );
 
 void main() {
+  test(
+    'malformed schedule hints are ignored and old histories stay display-only',
+    () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      CheckHistory read(Map<String, Object?> extra) => CheckHistory(
+        resumeSchedule: true,
+        save: (_) async {},
+        initial: jsonEncode({
+          'schema': 2,
+          'attempt': now,
+          'success': now,
+          'current': true,
+          'retryAt': null,
+          ...extra,
+        }),
+      );
+      for (final invalid in [
+        {'current': 1},
+        {'success': now - 20},
+        {'success': null},
+        {'retryAt': now + 20},
+        {
+          'current': false,
+          'retryAt': now + const Duration(days: 2).inMilliseconds,
+        },
+        {'current': false, 'retryAt': 'private'},
+        {'token': 'private'},
+      ]) {
+        final history = read(invalid);
+        expect(history.resumeFrom, isNull);
+        expect(history.retryAt, isNull);
+        expect(history.lastAttempt, isNull);
+      }
+      final legacy = CheckHistory(
+        resumeSchedule: true,
+        save: (_) async {},
+        initial: '{"schema":1,"attempt":0,"success":1}',
+      );
+      expect(legacy.lastSuccess!.millisecondsSinceEpoch, 1);
+      expect(legacy.resumeFrom, isNull);
+    },
+  );
+
   test('restart restores timestamps alone after a failed refresh', () async {
     final root = await Directory.systemTemp.createTemp('kit-history');
     addTearDown(() => root.delete(recursive: true));
