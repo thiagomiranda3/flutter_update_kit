@@ -1,3 +1,10 @@
+## Unreleased
+
+* Use `verify-remote` to authenticate staged HTTPS assets and check byte
+  ranges before promoting a static feed.
+* Rotate the signing key of an existing static publication with an explicit
+  `--previous-public-key`. Client trust still requires a host update.
+
 ## 0.3.0-dev.2
 
 This preview adds desktop packaging and offline distribution, improves

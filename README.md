@@ -92,6 +92,7 @@ from `update_kit.yaml` on Windows and Linux.
 | Package a Linux bundle | [AppImage](MIGRATION.md#package-a-linux-appimage) |
 | Prepare two notarized Mac builds | [Signed Sparkle appcast and delta](MIGRATION.md#package-a-macos-sparkle-release) |
 | Reuse a previous installer in CI | [Verified installer cache](MIGRATION.md#fetch-an-earlier-installer-on-a-clean-build-machine) |
+| Check staged HTTPS assets and rotate keys (main only) | [Verification before promotion](MIGRATION.md#verify-staged-https-files-before-promotion) |
 | Export files or stage a release | [Local export, static promotion and GitHub drafts](MIGRATION.md#export-and-promote-a-verified-desktop-feed) |
 | Update disconnected installations | [Offline release directories](MIGRATION.md#install-from-a-local-directory-or-removable-drive) |
 

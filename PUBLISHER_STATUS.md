@@ -1,29 +1,46 @@
 # Remaining work for Flutter Update Kit
 
-Development checkpoint for 19 December 2026. The [previous preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.1)
-and the [0.3.0-dev.2 release](CHANGELOG.md) have different capabilities.
-Use [the migration guide](MIGRATION.md) to reproduce the current flows.
-See [the roadmap](BACKLOG.md) for the full release criteria.
+Development checkpoint for 19 December 2026. The
+[0.3.0-dev.2 preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.2)
+is published from `8cf29b6`. Remote verification and static key rotation
+are on main after that preview. See the [migration guide](MIGRATION.md)
+and the [roadmap](BACKLOG.md) for release criteria.
+
+## Reproducible publisher checks
+
+- [x] Rehearse a 1.0.0 → 2.0.0 → 3.0.0 static release on private loopback
+  HTTPS. Simulate an interrupted upload with a hidden half-file, reject
+  promotion, verify the old feed and retry from a fresh copy of the signed
+  export. Check HTTP ranges, ETags and immutable caching. The [integration
+  test](test/https_publication_test.dart) reuses a 2 MiB block and fetches
+  exactly 1 KiB of changed data on each upgrade, plus the manifests.
+- [x] Exercise [verification before promotion](test/https_publisher_cli_test.dart)
+  with real Zstandard frames. Reject a damaged final frame. The test uses
+  `KIT_TEST_ZSTD`, a private CA and a temporary document root.
+- [x] [Withdraw a pending installer](test/https_withdrawal_test.dart),
+  reject stale offers, stage recovery with a new signer and retire the
+  old key. The test ends at the verified pending installer.
+- [x] Run [compatibility checks](tool/verify_preview.py) with separate
+  profiles for both hosted 0.3.0 previews.
 
 ## Next end-to-end milestone
 
-**Publish two successive AppImage updates from a real publisher-owned HTTPS host.**
+**Publish two successive AppImage updates from a publisher-owned HTTPS host.**
 Start from a clean checkout with a separate test app, channel, storage and keys.
-The [Linux fixture](.github/probes/appimage.sh) already builds two releases,
-stages a static directory, reuses a verified previous installer and launches
-a real Flutter window. HTTP is simulated and the offline run removes its
-source directory before handoff.
+The [Linux fixture](.github/probes/appimage.sh) builds three releases,
+times setup separately from builds and repeats upgrades over loopback TLS
+and offline media. The offline updater forbids HTTP clients and disconnects
+its export before launch. The [editor probe](.github/probes/frame.dart)
+checks the saved request and restores two different selections.
 
-- [ ] Publish 1.0.0, 2.0.0 and 3.0.0 to a disposable staging host. Verify
-  every signed asset remotely, Range responses and cache behavior before
-  switching the feed. Interrupt the second upload and retry from a clean
-  machine. Keep the previous version available throughout.
-- [ ] Install 1.0.0 and upgrade twice through the actual feed. Retain an
-  unsent draft, selection and saved request. Record setup time separately
-  from build time, bytes, request count and restart latency. Repeat with
-  networking disabled using the local export.
-- [ ] Publish a signed withdrawal, rehearse recovery and key rotation,
-  then repeat the comparison with auto_updater and Velopack.
+- [ ] Repeat on an external staging origin. Interrupt a real transfer, retry
+  on another machine, and check multiple cache locations before and after
+  promotion. Retain old assets for clients using earlier policies.
+- [ ] Repeat on a network-isolated machine with physical removable media.
+  Compare real request counts, body bytes, restart latency and editor state
+  with the runner measurements.
+- [ ] Rehearse withdrawal and recovery on that host. Repeat the comparison
+  with auto_updater and Velopack.
 
 ## Release gates
 

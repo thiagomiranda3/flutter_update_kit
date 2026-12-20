@@ -369,6 +369,71 @@ on every request and retain old assets for clients still on older feeds.
 Remote hosting, cache invalidation and deletion of obsolete files remain
 under the publisher's control.
 
+### Verify staged HTTPS files before promotion
+
+**Available on main after 0.3.0-dev.2.** Run the following from a checkout
+of the kit, with absolute paths to the signed manifest and static site.
+The server must already serve the site directory at the specified URL.
+For a separate document root, sync the immutable assets before verification
+and transfer the new manifest last.
+
+```sh
+set -e
+kit() { fvm dart run bin/update_kit.dart "$@"; }
+kit publish --provider static "$MANIFEST" "$PUBLIC_KEY" "$SITE"
+kit verify-remote "$MANIFEST" "$PUBLIC_KEY" "$HTTPS_FEED"
+kit publish --provider static "$MANIFEST" "$PUBLIC_KEY" "$SITE" --promote
+```
+
+Set `HTTPS_FEED` to a direct public URL ending in `/update.json`, such as
+`https://updates.example.org/demo/linux-x64/update.json`. Keep path components
+to simple release filenames. Credentials, query parameters, fragments and
+redirects are rejected. Verification uses the local signed manifest and
+leaves the live feed untouched, even on the first release.
+
+The command downloads each signed file once, including AOT patches, modules
+and compressed sidecars. Budget for the full transfer. It checks HTTP 200,
+the exact content length, identity encoding and SHA-256 while streaming.
+Each compressed frame is checked against its own signed digest. An extra
+one-byte request for each installer and sidecar must return HTTP 206,
+the correct Content-Range and the first authenticated byte. Use
+`verify-sparkle` for standalone Sparkle archives.
+
+Success prints JSON with `verified`, `version` and `sequence`. A nonzero
+exit stops the script before promotion. This is a point-in-time check of
+the origin reached by this client. Check CDN propagation, asset cache
+headers and revalidation of the new feed independently.
+
+### Rotate an existing static feed's signing key
+
+**Available on main after 0.3.0-dev.2.** First distribute a trusted host
+that accepts the next public key in `additionalPublicKeys`. A client with
+only the old key will reject the replacement feed. Sign the new release
+with the new private key, increment the sequence, retain all withdrawals
+and use versioned names for changed files. Supply both **public** keys
+to the static publisher during the transition.
+
+```sh
+set -e
+kit() { fvm dart run bin/update_kit.dart "$@"; }
+stage() {
+  kit publish --provider static "$MANIFEST" "$NEXT_PUBLIC_KEY" "$SITE" \
+    --previous-public-key "$OLD_PUBLIC_KEY" "$@"
+}
+stage --dry-run
+stage
+kit verify-remote "$MANIFEST" "$NEXT_PUBLIC_KEY" "$HTTPS_FEED"
+stage --promote
+```
+
+The old key can authenticate only the existing destination manifest, which
+must be present. The new manifest always requires the new key. The publisher
+rechecks the destination during promotion and accepts an already completed
+transition on retry. Omit the flag on subsequent releases. These commands
+never modify client trust. Retire the old key in a trusted host update and
+[set a minimum sequence](#set-a-minimum-policy-sequence) when changing
+cache identity.
+
 ### Install from a local directory or removable drive
 
 Copy a verified local export to the destination drive. Pin the expected
