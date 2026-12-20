@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Only provision the two pinned tools inside the disposable CI runner.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]
+umask 077
+work=$(mktemp -d "$RUNNER_TEMP/appimage.XXXXXXXX")
+tool="$work/appimagetool"
+runtime="$work/runtime"
+curl -fsSL --retry 3 --max-time 120 --proto '=https' -o "$tool" https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+curl -fsSL --retry 3 --max-time 120 --proto '=https' -o "$runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+printf '%s  %s\n' ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0 "$tool" 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d "$runtime" | sha256sum --check
+chmod 755 "$tool"
+sdk=(dart pub global run fvm:main)
+"${sdk[@]}" dart compile kernel bin/update_kit.dart -o "$work/publisher.dill"
+publisher=("${sdk[@]}" dart "$work/publisher.dill")
+"${publisher[@]}" keygen > "$work/seed" 2> "$work/public"
+public=$(sed -n 's/^Public key: //p' "$work/public")
+[[ "${#public}" == 44 ]]
+(cd example && "${sdk[@]}" flutter create --platforms=linux,web --project-name update_kit_example .)
+cp .github/probes/frame.dart example/lib/frame.dart
+mkdir -p example/assets
+sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
+for revision in 1 2; do
+  version="$revision.0.0"
+  sed -i "s/^version:.*/version: $version+$revision/" example/pubspec.yaml
+  cat > example/update_kit.yaml <<YAML
+schema: 1
+app: example.desktop
+target: linux-x64
+feed: https://fixture.invalid/update.json
+publicKey: "$public"
+build:
+  format: appimage
+  out: "$work/release-$revision"
+  sequence: $revision
+YAML
+  if [[ $revision == 2 ]]; then
+    printf '  autoMapFrom: "%s/release-1/update_kit_example.AppImage"\n' "$work" >> example/update_kit.yaml
+  fi
+  "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
+  (cd example && "${sdk[@]}" flutter build linux --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
+  "${publisher[@]}" release linux-x64 example/update_kit.yaml example/build/linux/x64/release/bundle update_kit_example example/web/icons/Icon-192.png "$tool" "$runtime" < "$work/seed"
+  "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
+done
+"${sdk[@]}" dart run tool/appimage_handoff.dart "$work/release-1" "$work/release-2" "$public"

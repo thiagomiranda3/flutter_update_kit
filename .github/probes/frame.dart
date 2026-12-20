@@ -12,6 +12,14 @@ Future<void> main() async {
     'KIT_PACKAGE_VERSION',
     defaultValue: '2.0.0',
   );
+  if (Platform.environment['KIT_FRAME_DIR'] case final String path
+      when Platform.isLinux) {
+    final name = version == '1.0.0' ? 'first-frame' : 'next-frame';
+    final marker = await File('$path/$name.tmp')
+        .writeAsString(version, flush: true);
+    await marker.rename('$path/$name');
+    exit(0);
+  }
   final profile = Platform.environment['UPDATE_PROFILE'];
   final action = Platform.environment['KIT_PROFILE_ACTION'];
   if (profile != null && action != null) {
