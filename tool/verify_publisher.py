@@ -57,6 +57,45 @@ def verify(root):
         configuration.write_text(json.dumps(config))
 
     configure()
+    project = root / "update_kit.yaml"
+    (root / "pubspec.yaml").write_text("name: demo\nversion: 1.1.0+12\n")
+    project.write_text(f"""schema: 1
+app: demo
+target: linux-x64
+publicKey: "{public}"
+feed: https://update.invalid/update.json
+build:
+  base: old
+  next: new
+  out: project-release
+  installer: demo.AppImage
+  baseline: 1.0.0
+  sequence: 7
+  abi: code-v2
+  aotBuild:
+    installed: old
+    updated: new
+    adaptive: true
+    entry: app
+""")
+    check(run("plan", configuration).stdout == run("plan", project).stdout,
+          "YAML plan differs from legacy JSON")
+    bundled = run("runtime-config", project)
+    check(json.loads(bundled.stdout) == dict(schema=1, app="demo", target="linux-x64",
+          version="1.1.0+12", publicKey=public, channel="stable",
+          feed="https://update.invalid/update.json"), "Unexpected runtime settings")
+    run("build", project, data=runner + feed, success=False)
+    destination = root / "project-release"
+    check(not destination.exists(), "Wrong signer left a release")
+    run("build", project, data=feed + runner)
+    run("verify", destination / "update.json", public)
+    check((destination / "code.aot").is_file(), "Missing AOT from project build")
+    project.write_text(project.read_text() + "token: PRIVATE-PROJECT-INPUT\n")
+    for command in ["plan", "runtime-config", "build"]:
+        result = run(command, project, success=False)
+        check(b"PRIVATE-PROJECT-INPUT" not in result.stdout + result.stderr,
+              "Private project field in output")
+
     for data in (feed, feed + feed, feed + b"INVALID-PRIVATE-INPUT!\n", b"x" * 4097):
         run("build", configuration, data=data, success=False)
         check(not output.exists(), "Failed build left a release")
