@@ -1,10 +1,5 @@
 // Shared Flutter entry point for the native and browser setup APIs.
-import 'dart:async';
-
-import '../platform_updates.dart';
-import 'setup_stub.dart'
-    if (dart.library.ui) 'setup_frame.dart'
-    show afterFirstFrame;
+part of 'platform_session.dart';
 
 /// Start a session without waiting for metadata. Call after binding
 /// initialization. The injected [updates] session is used as-is and
@@ -24,6 +19,10 @@ PlatformUpdates setup({
   final session =
       updates ??
       PlatformUpdates(version: version, country: country, desktop: desktop);
+  if (session._version != null && session._version != version) {
+    throw ArgumentError('Installed version differs from the supplied session');
+  }
+  session._version = version;
   if (checkOnStart) {
     afterFirstFrame(() {
       if (session.isClosed) return;

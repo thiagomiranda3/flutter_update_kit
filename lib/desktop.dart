@@ -9,7 +9,7 @@ import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:http/http.dart' as http;
 
-import 'src/setup_binding.dart' as binding;
+import 'src/platform_session.dart' as binding show setup;
 
 export 'src/installer_driver.dart' show InstallerDriver;
 

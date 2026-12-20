@@ -9,7 +9,11 @@ import 'platform_contract.dart';
 /// Bridges a dedicated signed installer updater to PlatformUpdates.
 /// The session owns the updater, including disposal of its kit.
 class InstallerDriver extends PlatformDriver
-    implements PausableDownload, CheckCooldown, InstallerStaging {
+    implements
+        PausableDownload,
+        CheckCooldown,
+        InstallerStaging,
+        TransferMetrics {
   final AutoUpdater _updater;
 
   /// Optional reference file for differential transfer.
@@ -45,20 +49,26 @@ class InstallerDriver extends PlatformDriver
   @override
   Duration get checkCooldown => _updater.kit.nextCheckDelay();
 
+  int? _speed;
+
+  @override
+  int? get bytesPerSecond => _speed;
+
   @override
   Stream<StoreProgress> get progress => _updater.events
       .where(
         (event) =>
             event.phase == Phase.downloading || event.phase == Phase.ready,
       )
-      .map(
-        (event) => (
+      .map((event) {
+        _speed = event.bytesPerSecond;
+        return (
           phase: event.phase == Phase.ready ? 'staged' : 'downloading',
           bytes: event.received,
           total: event.total,
           error: 0,
-        ),
-      );
+        );
+      });
 
   @override
   bool get canCancelDownload => _downloading && !_cancelled;

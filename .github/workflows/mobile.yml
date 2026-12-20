@@ -12,6 +12,9 @@ on:
       - ios/**
       - lib/platform_updates.dart
       - lib/src/platform_contract.dart
+      - lib/src/platform_session.dart
+      - lib/src/platform_status.dart
+      - lib/src/setup_binding.dart
       - lib/src/store_driver.dart
       - lib/overlay.dart
 permissions:

@@ -170,7 +170,11 @@ class _DeadlineDriver extends _LimitedDriver {
 }
 
 class _ProgressDriver extends _Driver {
-  final events = StreamController<StoreProgress>.broadcast();
+  final StreamController<StoreProgress> events;
+  _ProgressDriver({bool single = false})
+    : events = single
+          ? StreamController<StoreProgress>()
+          : StreamController<StoreProgress>.broadcast();
   bool offline = false;
   String phase = 'downloading';
   @override
@@ -340,6 +344,74 @@ void main() {
       },
     );
   }
+
+  test('status tracks separate download and restart consent', () async {
+    final driver = _StagingDriver();
+    final session = PlatformUpdates.withDriver(driver, version: '1');
+    final log = session.statuses.toList();
+    expect(session.status.currentVersion, '1');
+    expect(session.status.lastAttempt, isNull);
+    expect(session.status.lastSuccess, isNull);
+    expect(session.status.pendingRestart, isNull);
+    final offer = (await session.check())!;
+    expect(session.status.offeredVersion, '2');
+    expect(session.status.pendingRestart, isFalse);
+    expect(await session.stage(expected: offer), isTrue);
+    expect(session.status.pendingRestart, isTrue);
+    expect(session.status.offer, isNull);
+    final ready = (await session.check())!;
+    expect(session.status.pendingRestart, isTrue);
+    expect(await session.apply(expected: ready), isTrue);
+    expect(session.status.pendingRestart, isNull);
+    expect(session.status.lastSuccess!.isUtc, isTrue);
+    await session.close();
+    expect(session.status.operation, PlatformOperation.closed);
+    expect((await log).map((s) => s.operation), [
+      PlatformOperation.checking,
+      PlatformOperation.idle,
+      PlatformOperation.staging,
+      PlatformOperation.idle,
+      PlatformOperation.checking,
+      PlatformOperation.idle,
+      PlatformOperation.applying,
+      PlatformOperation.idle,
+    ]);
+  });
+
+  test(
+    'status and progress share the same driver subscription and preserve zero',
+    () async {
+      final driver = _ProgressDriver(single: true);
+      final session = PlatformUpdates.withDriver(driver);
+      addTearDown(session.dispose);
+      final log = session.statuses.toList();
+      final samples = session.progress.toList();
+      await session.check();
+      final success = session.status.lastSuccess;
+      expect(success, isNotNull);
+      expect(session.status.fraction, isNull);
+      expect(session.status.bytesPerSecond, isNull);
+      driver.emit('downloading', 0, 15);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.status.fraction, 0);
+      expect(session.status.bytesPerSecond, isNull);
+      driver.emit('downloading', 5, 15);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.status.fraction, closeTo(1 / 3, 0.001));
+      driver.offline = true;
+      await expectLater(session.check(), throwsStateError);
+      expect(session.status.error, isA<StateError>());
+      expect(session.status.lastSuccess, success);
+      expect(session.status.offer, isNull);
+      expect(session.status.fraction, isNull);
+      driver.offline = false;
+      await session.check();
+      expect(session.status.error, isNull);
+      await session.close();
+      expect((await log).where((s) => s.error != null), hasLength(1));
+      expect(await samples, hasLength(2));
+    },
+  );
 
   testWidgets('disposing before the first frame keeps setup offline', (
     tester,

@@ -4,7 +4,7 @@ library;
 import 'package:flutter/widgets.dart';
 
 import 'platform_updates.dart';
-import 'src/setup_binding.dart' as binding;
+import 'src/platform_session.dart' as binding show setup;
 import 'update_prompt.dart';
 
 export 'desktop.dart'

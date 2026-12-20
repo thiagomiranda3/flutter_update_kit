@@ -1106,6 +1106,8 @@ void main() {
         final progress = session.progress.first;
         final transfer = session.apply(expected: offer);
         expect((await progress).bytes, 1);
+        expect(session.status.fraction, closeTo(1 / 3, 0.001));
+        expect(session.status.bytesPerSecond, isNotNull);
         expect(session.canPauseDownload, isTrue);
         expect(session.pauseDownload(), isTrue);
         expect(await transfer, isFalse);
@@ -1166,6 +1168,7 @@ void main() {
       expect(prepares, 1);
       expect((await kit.pendingInstaller())?.version, '2.0.0');
       expect(events.last.phase, 'staged');
+      expect(session.status.pendingRestart, isTrue);
       expect(session.cancelDownload(), isFalse);
     },
   );

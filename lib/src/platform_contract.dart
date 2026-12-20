@@ -105,6 +105,12 @@ abstract interface class CheckCooldown {
   Duration get checkCooldown;
 }
 
+/// Optional speed measurement for the most recently delivered progress event.
+abstract interface class TransferMetrics {
+  /// Response body rate, distinct from locally reused bytes.
+  int? get bytesPerSecond;
+}
+
 /// Optional desktop capability for staging an installer without exiting.
 abstract interface class InstallerStaging {
   /// Download and verify this offer. Never prepare to quit or launch it.

@@ -1,5 +1,5 @@
 // Browser entry point avoids the native updater and dart:io.
-import 'setup_binding.dart' as binding;
+import 'platform_session.dart' as binding show setup;
 
 /// Flutter session setup for a browser deployment.
 abstract final class FlutterUpdateKit {
