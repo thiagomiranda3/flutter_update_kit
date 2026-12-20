@@ -9,6 +9,7 @@ on:
       - .github/probes/frame.dart
       - lib/src/appimage_build.dart
       - lib/src/publication.dart
+      - lib/src/previous_release.dart
       - lib/src/offline_source.dart
       - lib/src/project_config.dart
       - lib/src/project_bundle.dart

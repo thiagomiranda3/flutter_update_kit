@@ -134,6 +134,20 @@ build:
             run(*command, success=False)
             check({f.name for f in path.iterdir()} == set(names), "Unexpected export contents")
         run("verify", path / "update.json", public)
+    later = root / 'clean-runner'
+    later.mkdir()
+    spec = later / 'update_kit.yaml'
+    spec.write_text(project.read_text().replace('sequence: 7', 'sequence: 8'))
+    (later / 'pubspec.yaml').write_text('version: 1.2.0+13')
+    lookup = ['fetch-previous', spec, static / 'update.json', later / 'cache']
+    previous = json.loads(run(*lookup).stdout)
+    cached = json.loads(run(*lookup).stdout)
+    check(previous['available'] and not previous['cached'] and cached['cached']
+          and previous['autoMapFrom'] == cached['autoMapFrom']
+          and Path(previous['autoMapFrom']).read_bytes() == installer.read_bytes(),
+          'Unexpected cached baseline')
+    Path(previous['autoMapFrom']).write_bytes(b'damaged')
+    run(*lookup, success=False)
     project.write_text(project.read_text() + "token: PRIVATE-PROJECT-INPUT\n")
     invalid = run("doctor", project, "--json", success=False)
     check(invalid.returncode == 1 and not json.loads(invalid.stdout)["ok"]

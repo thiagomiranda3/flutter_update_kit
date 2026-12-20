@@ -36,7 +36,20 @@ build:
   sequence: $revision
 YAML
   if [[ $revision == 2 ]]; then
-    printf '  autoMapFrom: "%s/release-1/v1.0.0-1-update_kit_example.AppImage"\n' "$work" >> example/update_kit.yaml
+    lookup=("${publisher[@]}" fetch-previous example/update_kit.yaml "$work/site/update.json" "$work/verified cache")
+    "${lookup[@]}" > "$work/first.json"
+    "${lookup[@]}" > "$work/hit.json"
+    python3 - "$work" <<'PY'
+import json
+from pathlib import Path
+import sys
+work = Path(sys.argv[1])
+first, hit = (json.loads((work / name).read_text()) for name in ['first.json', 'hit.json'])
+if first['cached'] or not hit['cached'] or hit['sha256'] != first['sha256']:
+    raise RuntimeError('Unexpected previous installer cache result')
+with open('example/update_kit.yaml','a') as config:
+    config.write('  autoMapFrom: ' + json.dumps(hit['autoMapFrom']) + '\n')
+PY
   fi
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   (cd example && "${sdk[@]}" flutter build linux --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
