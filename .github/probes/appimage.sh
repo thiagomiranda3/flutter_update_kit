@@ -104,6 +104,13 @@ done
 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
 KIT_OFFLINE=1 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
 
+# Transfer only the signed public example releases. Never archive the work directory.
+if [[ ${KIT_TRANSFER_FIXTURE:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
+  tar -C "$work" -cf "$RUNNER_TEMP/releases.tar" export-1 export-2 export-3
+  printf 'public=%s\n' "$public" >> "$GITHUB_OUTPUT"
+  printf 'digest=%s\n' "$(sha256sum "$RUNNER_TEMP/releases.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+fi
+
 # On hosted runners also repeat both handoffs with a private, loopback-only
 # network stack. Only network namespace setup needs privilege. The launcher,
 # X server and application run with the unprivileged runner UID.
