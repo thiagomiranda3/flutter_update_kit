@@ -200,13 +200,14 @@ void main() {
       expect(draft.value, original);
     });
 
-    testWidgets('Play flexible update through the Kotlin adapter', (
+    testWidgets('Play completion needs fresh approval after session restart', (
       tester,
     ) async {
-      await tester.pumpWidget(const SizedBox());
+      final draft = await editor(tester);
+      final original = draft.value;
       await probe.invokeMethod<void>('offer');
       final updates = PlatformUpdates(version: '1.0.0');
-      addTearDown(updates.close);
+      addTearDown(updates.dispose);
       final offer = (await updates.check())!;
       expect(offer.version, '42');
       expect(offer.flexible, isTrue);
@@ -233,10 +234,21 @@ void main() {
       await ready.timeout(deadline);
       final pending = (await updates.check())!;
       expect(pending.phase, 'ready');
-      expect(await updates.apply(expected: pending).timeout(deadline), isTrue);
+      await updates.close().timeout(deadline);
+      // Keep the Kotlin manager and the editor alive across Dart sessions.
+      final reopened = PlatformUpdates(version: '1.0.0');
+      addTearDown(reopened.close);
+      final fresh = (await reopened.check())!;
+      expect(fresh.phase, 'ready');
+      expect(fresh.version, pending.version);
+      await expectLater(reopened.apply(expected: pending), throwsStateError);
+      expect(await probe.invokeMethod<bool>('installing'), isFalse);
+      expect(draft.value, original);
+      expect(await reopened.apply(expected: fresh).timeout(deadline), isTrue);
       expect(await probe.invokeMethod<bool>('installing'), isTrue);
       await probe.invokeMethod<void>('installed');
-      expect(await updates.check(), isNull);
+      expect(await reopened.check(), isNull);
+      expect(draft.value, original);
     });
   }
 
