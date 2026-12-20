@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_update_kit/flutter_update_kit.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
+
+import 'fixture_feed.dart';
 
 void require(bool value, String reason) {
   if (!value) throw StateError(reason);
@@ -67,27 +67,7 @@ Future<void> main(List<String> args) async {
     (await Artifact.fromFile(current)).digest == first.digest,
     'Wrong base installation',
   );
-  final payload = await File(p.join(next, app)).readAsBytes();
-  final manifest = await File(p.join(next, 'update.json')).readAsString();
-  var transferred = 0;
-  final client = MockClient((r) async {
-    if (r.url.path == '/update.json') return http.Response(manifest, 200);
-    require(r.url.path == '/$app', 'Unexpected file');
-    final range = r.headers['Range'];
-    if (range == null) {
-      transferred += payload.length;
-      return http.Response.bytes(payload, 200);
-    }
-    final match = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range)!;
-    final start = int.parse(match[1]!);
-    final end = int.parse(match[2]!);
-    transferred += end - start + 1;
-    return http.Response.bytes(
-      payload.sublist(start, end + 1),
-      206,
-      headers: {'content-range': 'bytes $start-$end/${payload.length}'},
-    );
-  });
+  final feed = await FixtureFeed.open(next, app);
   final kit = UpdateKit(
     app: 'example.desktop',
     target: 'linux-x64',
@@ -98,7 +78,7 @@ Future<void> main(List<String> args) async {
     current: '1.0.0',
     feed: Uri.https('fixture.invalid', '/update.json'),
     publicKey: public,
-    client: client,
+    client: feed.client,
     recheckInstallers: true,
   );
   try {
@@ -124,12 +104,12 @@ Future<void> main(List<String> args) async {
         'from': '1.0.0',
         'to': '2.0.0',
         'frames': 2,
-        'bytes': transferred,
-        'full': payload.length,
+        'bytes': feed.transferred,
+        'full': feed.payload.length,
       }),
     );
   } finally {
     await kit.close();
-    client.close();
+    feed.client.close();
   }
 }

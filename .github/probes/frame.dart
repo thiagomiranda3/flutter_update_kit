@@ -1,4 +1,4 @@
-// Flutter release fixture for AOT recovery and Linux package installation.
+// Flutter release fixture for AOT recovery and desktop package installation.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
@@ -13,7 +13,7 @@ Future<void> main() async {
     defaultValue: '2.0.0',
   );
   if (Platform.environment['KIT_FRAME_DIR'] case final String path
-      when Platform.isLinux) {
+      when Platform.isLinux || Platform.isWindows) {
     final name = version == '1.0.0' ? 'first-frame' : 'next-frame';
     final marker = await File('$path/$name.tmp')
         .writeAsString(version, flush: true);

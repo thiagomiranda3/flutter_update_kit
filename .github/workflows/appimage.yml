@@ -11,6 +11,7 @@ on:
       - lib/src/project_config.dart
       - lib/src/project_bundle.dart
       - tool/appimage_handoff.dart
+      - tool/fixture_feed.dart
       - bin/update_kit.dart
 permissions:
   contents: read

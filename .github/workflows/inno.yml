@@ -1,0 +1,39 @@
+name: Windows installer release and launch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/inno.yml
+      - .github/probes/inno.sh
+      - .github/probes/frame.dart
+      - lib/src/inno_build.dart
+      - lib/src/project_config.dart
+      - lib/src/project_bundle.dart
+      - tool/inno_handoff.dart
+      - tool/fixture_feed.dart
+      - bin/update_kit.dart
+permissions:
+  contents: read
+jobs:
+  inno:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91
+        with:
+          sdk: '3.14.0'
+      - run: dart pub global activate fvm 4.3.2
+      - run: dart pub global run fvm:main install
+      - run: dart pub global run fvm:main flutter pub get
+      - name: Locate the per-user installer compiler
+        run: |
+          if (!(Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup -y --no-progress
+          }
+      - name: Generate two Inno Setup releases and verify both Flutter frames
+        shell: bash
+        run: bash .github/probes/inno.sh
