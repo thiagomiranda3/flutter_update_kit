@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/mobile.yml
       - .github/probes/mobile.dart.in
+      - tool/ios_suite.py
       - .github/probes/PlayProbe.kt.in
       - .github/probes/prepare_play.py
       - android/src/main/**
@@ -79,7 +80,7 @@ jobs:
           xcrun simctl boot "$id"
           trap 'xcrun simctl shutdown "$id" || true' EXIT
           xcrun simctl bootstatus "$id" -b
-          dart pub global run fvm:main flutter test --no-pub -d "$id" integration_test/mobile_test.dart -r expanded
+          python3 -B ../tool/ios_suite.py "$id"
       - name: Prepare Android NDK
         if: matrix.target == 'android'
         run: |
