@@ -29,8 +29,8 @@ final class HttpsFixture {
     Directory root, {
     Future<int?> Function(HttpRequest)? beforeResponse,
   }) async {
-    if (!Platform.isLinux && !Platform.isMacOS) {
-      throw UnsupportedError('HTTPS fixture requires Linux or macOS');
+    if (!Platform.isLinux && !Platform.isMacOS && !Platform.isWindows) {
+      throw UnsupportedError('HTTPS fixture requires a desktop host');
     }
     if (await FileSystemEntity.type(root.path, followLinks: false) !=
         FileSystemEntityType.directory) {

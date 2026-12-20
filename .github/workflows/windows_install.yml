@@ -20,7 +20,8 @@ on:
       - lib/src/project_config.dart
       - lib/src/project_bundle.dart
       - tool/windows_handoff.dart
-      - tool/fixture_feed.dart
+      - tool/https_fixture.dart
+      - tool/staged_feed.dart
       - bin/update_kit.dart
 permissions:
   contents: read
@@ -52,7 +53,7 @@ jobs:
           if ($env:KIT_FORMAT -eq 'nsis' -and !(Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
             choco install nsis -y --no-progress
           }
-      - name: Generate two installers and verify both Flutter frames
+      - name: Upgrade twice over private HTTPS and verify all three Flutter frames
         shell: bash
         run: bash .github/probes/windows_install.sh
       - name: Verify upgrade links and per-user removal

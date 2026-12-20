@@ -190,7 +190,7 @@ jobs:
           cp -R "$bundle" build/probe-next
           cp build/next-image "build/probe-next/$image"
           "${display[@]}" dart pub global run fvm:main dart run .github/probes/runner.dart
-      - name: Upgrade installed Flutter DEB and RPM releases and verify their first frames
+      - name: Launch two extracted Flutter TAR.GZ releases and upgrade installed DEB and RPM packages
         if: matrix.platform == 'linux'
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'

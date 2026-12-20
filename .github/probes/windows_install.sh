@@ -15,14 +15,31 @@ publisher=("${sdk[@]}" dart "$work/publisher.dill")
 "${publisher[@]}" keygen > "$work/seed" 2> "$work/public"
 public=$(sed -n 's/^Public key: //p' "$work/public" | tr -d '\r')
 [[ "${#public}" == 44 ]]
-(cd example && "${sdk[@]}" flutter create --platforms=windows --project-name update_kit_example .)
-cp .github/probes/frame.dart example/lib/frame.dart
-mkdir -p example/assets
-sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
+git archive HEAD > "$work/source.tar"
+prepare_example() {
+  (cd example && "${sdk[@]}" flutter create --platforms=windows --project-name update_kit_example .)
+  cp .github/probes/frame.dart example/lib/frame.dart
+  mkdir -p example/assets
+  sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
+}
+prepare_example
 if [[ $KIT_FORMAT == inno ]]; then
   dotnet tool install wix --version 5.0.2 --tool-path "$work/wix"
 fi
-for revision in 1 2; do
+for revision in 1 2 3; do
+  signer="$work/seed"
+  if [[ $revision == 3 ]]; then
+    # Rebuild from committed source, the retained seed and the signed v2 export.
+    mkdir "$work/fresh"
+    tar xf - -C "$work/fresh" < "$work/source.tar"
+    pushd "$work/fresh" > /dev/null
+    signer="$work/fresh-seed"
+    cp "$work/seed" "$signer"
+    "${sdk[@]}" flutter pub get --offline
+    "${sdk[@]}" dart compile kernel bin/update_kit.dart -o "$work/fresh.dill"
+    publisher=("${sdk[@]}" dart "$work/fresh.dill")
+    prepare_example
+  fi
   version="$revision.0.0"
   sed -i "s/^version:.*/version: $version+$revision/" example/pubspec.yaml
   cat > example/update_kit.yaml <<YAML
@@ -35,6 +52,7 @@ build:
   format: $KIT_FORMAT
   out: "$work/release-$revision"
   sequence: $revision
+  versionedAssets: true
   packaging:
     bundle: build/windows/x64/runner/Release
     runner: update_kit_example.exe
@@ -45,21 +63,25 @@ YAML
   if [[ $KIT_FORMAT == inno ]]; then
     printf '    shortcuts: [desktop, startMenu]\n    prerequisites: {vcRuntime: {}}\n' >> example/update_kit.yaml
   fi
-  if [[ $revision == 2 ]]; then
-    printf '  autoMapFrom: "%s/release-1/update_kit_example-setup.exe"\n' "$work" >> example/update_kit.yaml
+  if (( revision > 1 )); then
+    prev=$((revision - 1))
+    printf '  autoMapFrom: "%s/export-%s/v%s.0.0-%s-update_kit_example-setup.exe"\n' "$work" "$prev" "$prev" "$prev" >> example/update_kit.yaml
   fi
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   (cd example && "${sdk[@]}" flutter build windows --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
-  if [[ $KIT_FORMAT == inno ]]; then
-    bundle=example/build/windows/x64/runner/Release
+  bundle=example/build/windows/x64/runner/Release
+  cp "$bundle/data/app.so" "$work/code-$revision.so"
+  if [[ $KIT_FORMAT == inno && $revision != 3 ]]; then
     "${sdk[@]}" dart run bin/update_kit.dart export msi "$bundle" "$work/msi-$revision" example/update_kit.yaml update_kit_example.exe "$work/wix/wix.exe"
     cp "$bundle/data/app.so" "$work/msi-$revision/original.so"
   fi
   "${publisher[@]}" doctor example/update_kit.yaml --json
-  "${publisher[@]}" release windows-x64 example/update_kit.yaml < "$work/seed"
+  "${publisher[@]}" release windows-x64 example/update_kit.yaml < "$signer"
   # A random base64 public key can start with /. Git Bash must not
   # rewrite it as a Windows path. All paths here are already native.
   MSYS2_ARG_CONV_EXCL='*' "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
+  MSYS2_ARG_CONV_EXCL='*' "${publisher[@]}" publish --provider local "$work/release-$revision/update.json" "$public" "$work/export-$revision"
 done
-MSYS2_ARG_CONV_EXCL='*' KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work/release-1" "$work/release-2" "$public" "$KIT_FORMAT"
+popd > /dev/null
+MSYS2_ARG_CONV_EXCL='*' KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work" "$public" "$KIT_FORMAT"
 printf 'KIT_INSTALL_FIXTURE=%s\n' "$work" >> "$GITHUB_ENV"

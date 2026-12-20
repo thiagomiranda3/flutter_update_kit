@@ -104,6 +104,38 @@ def launch_getman(root, prefix, suffix, version):
         print(f"Verified installed Getman {suffix} {version} {action} with vault and draft")
 
 
+def launch_frame(prefix, kind, version):
+    launch = subprocess.run([prefix / "update_kit_example"], cwd=prefix, text=True,
+                            stdout=subprocess.PIPE, timeout=45)
+    if launch.returncode != 42 or f"Rendered Flutter package {version}" not in launch.stdout.splitlines():
+        raise RuntimeError(f"Expected first frame on {version}: {launch.stdout}")
+    print(f"Verified Flutter frame from installed {kind} at {version}")
+
+
+def verify_tar(root, fvm, bundle, version):
+    # Give each real AOT image its matching public asset in a private copy.
+    work = root / f"tar-{version}"
+    source = work / "bundle"
+    shutil.copytree(bundle, source)
+    project = work / "update_kit.yaml"
+    shutil.copyfile("example/update_kit.linux.yaml", project)
+    (work / "pubspec.yaml").write_text(f"version: {version}+1\n")
+    kit = [*fvm, "dart", "run", "bin/update_kit.dart"]
+    asset = "data/flutter_assets/assets/update_kit.json"
+    (source / asset).write_bytes(subprocess.check_output([*kit, "runtime-config", project], timeout=90))
+    subprocess.run([*kit, "export", "tar.gz", source, work / "export", project,
+                    "update_kit_example"], check=True, timeout=120)
+    prefix = work / "extracted"
+    prefix.mkdir()
+    subprocess.run(["tar", "-xzf", work / "export/app.tar.gz", "-C", prefix], check=True, timeout=45)
+    for relative in ("update_kit_example", "lib/libapp.so", "lib/libflutter_linux_gtk.so", asset):
+        target = prefix / relative
+        if (target.is_symlink() or not target.resolve(strict=True).is_relative_to(prefix)
+                or target.read_bytes() != (source / relative).read_bytes()):
+            raise RuntimeError(f"Changed archived Flutter file: {relative}")
+    launch_frame(prefix, ".tar.gz", version)
+
+
 def install_and_launch(root, package, version, bundle=None, *, getman=False):
     """Private package databases, no elevated permissions or host-wide writes."""
     if package.suffix == ".deb":
@@ -139,11 +171,7 @@ def install_and_launch(root, package, version, bundle=None, *, getman=False):
         if getman:
             launch_getman(root, prefix, package.suffix, version)
         else:
-            launch = subprocess.run([prefix / "update_kit_example"], cwd=prefix, text=True,
-                                    stdout=subprocess.PIPE, timeout=45)
-            if launch.returncode != 42 or f"Rendered Flutter package {version}" not in launch.stdout.splitlines():
-                raise RuntimeError(f"Expected first frame on {version}: {launch.stdout}")
-            print(f"Verified Flutter frame from installed {package.suffix} at {version}")
+            launch_frame(prefix, package.suffix, version)
     else:
         binary = prefix / "show-version"
         if binary.is_symlink() or binary.read_bytes() != program(version):
@@ -220,6 +248,9 @@ def main():
                 subprocess.run([*fvm, "dart", "run", "tool/compare_installers.dart",
                                 "--zstd", zstd, original, source], check=True, timeout=300)
             return
+        if flutter and not getman:
+            verify_tar(root, fvm, before, "1.0.0")
+            verify_tar(root, fvm, after, "2.0.0")
         originals = packages(root / "old", "1.0.0", before)
         fixtures = packages(root / "new", "2.0.0", after)
         profile = desktop(root, fixtures)

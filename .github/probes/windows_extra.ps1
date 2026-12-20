@@ -44,7 +44,7 @@ if (!$Portable) {
         if ($case -eq 'decline') {
             $spec = "dotnetDesktop: {version: '99.0.12345', installer: '$node', sha256: '$hash', thumbprint: '$pin'}"
         }
-        $project -replace '(?m)^  autoMapFrom: .+','' -replace '(?m)^  out: .+', "  out: '$out'" -replace 'vcRuntime: \{\}', $spec |
+        $project -replace '(?m)^  autoMapFrom: .+','' -replace '(?m)^  out: .+', "  out: '$out'" -replace 'versionedAssets: true', 'versionedAssets: false' -replace 'vcRuntime: \{\}', $spec |
             Set-Content $yaml -Encoding utf8NoBOM
         Get-Content "$work/seed" | & dart @sdk "$work/publisher.dill" release windows-x64 $yaml
         if ($LASTEXITCODE) { throw "Failed to package $case" }

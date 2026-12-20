@@ -7,12 +7,16 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
     [IO.Path]::GetFileName($work) -notmatch '^inno\.[a-zA-Z0-9]{8}$') {
     throw 'Expected a fresh GitHub-hosted Inno fixture'
 }
+$work = (Get-Item -LiteralPath $work).FullName
 $root = Join-Path $work 'msi-installed'
 if (Test-Path $root) { throw 'Expected a clean destination' }
 $env:KIT_FRAME_DIR = (New-Item -ItemType Directory "$work/msi-editor").FullName
 function Invoke-FixtureMsi([string]$operation, [int]$version) {
-    $log = "$work/msi-$version/$($operation.TrimStart('/')).log"
-    $params = @($operation, "$work/msi-$version/app.msi", '/qn', '/norestart', '/l*v', $log)
+    # Git Bash exports forward slashes. Windows Installer needs native paths.
+    $folder = Join-Path $work "msi-$version"
+    $package = (Get-Item -LiteralPath (Join-Path $folder 'app.msi')).FullName
+    $log = Join-Path $folder "$($operation.TrimStart('/')).log"
+    $params = @($operation, $package, '/qn', '/norestart', '/l*v', $log)
     if ($operation -eq '/i') { $params += "INSTALLFOLDER=$root" }
     $process = Start-Process msiexec.exe -ArgumentList $params -PassThru
     if (!$process.WaitForExit(120000) -or $process.ExitCode -ne 0) {
