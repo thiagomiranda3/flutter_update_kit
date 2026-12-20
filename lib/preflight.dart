@@ -13,10 +13,18 @@ export 'src/msix_package.dart' show MsixPackageIdentity, msixPackageIdentity;
 Future<ProcessResult> _windows(String command, String path) {
   final system = Platform.environment['SystemRoot'];
   if (system == null) throw UnsupportedError('Windows system root unavailable');
+  final shell = p.join(system, 'System32', 'WindowsPowerShell', 'v1.0');
   return Process.run(
-    p.join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
-    ['-NoProfile', '-NonInteractive', '-Command', command],
-    environment: {'KIT_CHECK_PATH': path},
+    p.join(shell, 'powershell.exe'),
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      // A PowerShell 7 parent can supply incompatible modules. Resolve
+      // signature commands only from the native system shell's modules.
+      r"$env:PSModulePath=[IO.Path]::Combine($PSHOME,'Modules'); " + command,
+    ],
+    environment: {'KIT_CHECK_PATH': p.normalize(path)},
   );
 }
 

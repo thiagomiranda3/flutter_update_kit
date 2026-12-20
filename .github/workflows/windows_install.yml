@@ -11,11 +11,7 @@ on:
       - .github/probes/windows_portable.ps1
       - .github/probes/windows_fixture.cjs
       - tool/export_build.py
-      - .github/probes/windows_extra.ps1
-      - .github/probes/windows_portable.ps1
-      - .github/probes/windows_fixture.cjs
       - tool/portable.dart
-      - tool/export_build.py
       - lib/portable.dart
       - lib/supervisor.dart
       - .github/probes/frame.dart
@@ -91,8 +87,13 @@ jobs:
         if: matrix.format == 'inno'
         shell: pwsh
         run: ./.github/probes/windows_msi.ps1
-      - name: Check missing and declined prerequisites and portable recovery
-        if: matrix.format == 'inno'
+      - name: Check missing and declined prerequisites
+        if: "!cancelled() && matrix.format == 'inno' && env.KIT_INSTALL_FIXTURE != ''"
         shell: pwsh
         timeout-minutes: 12
         run: ./.github/probes/windows_extra.ps1
+      - name: Verify the signed portable ZIPs with a standard user token
+        if: "!cancelled() && matrix.format == 'inno' && env.KIT_INSTALL_FIXTURE != ''"
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./.github/probes/windows_extra.ps1 -Portable

@@ -1,4 +1,5 @@
 # Disposable Windows CI only. Keep the machine certificate stores untouched.
+param([switch]$Portable)
 $ErrorActionPreference = 'Stop'
 $work = $env:KIT_INSTALL_FIXTURE
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windows' -or
@@ -15,32 +16,53 @@ $pin = $signature.SignerCertificate.Thumbprint
 $hash = (Get-FileHash $node -Algorithm SHA256).Hash.ToLowerInvariant()
 $public = ((Get-Content "$work/public" | Where-Object { $_ -match '^Public key: ' }) -replace '^Public key: ', '').Trim()
 $project = Get-Content -Raw example/update_kit.yaml
-Copy-Item "$PSScriptRoot/windows_fixture.cjs" "$work/fixture.cjs"
+Copy-Item "$PSScriptRoot/windows_fixture.cjs" "$work/fixture.cjs" -Force
+if (!$Portable) {
+    $probe = "$work/kit-dotnetDesktop.exe"
+    Copy-Item $node $probe
+    $copied = Get-AuthenticodeSignature -LiteralPath $probe
+    if ($copied.Status -ne 'Valid' -or $copied.SignerCertificate.Thumbprint -ne $pin) {
+        throw 'Staged Node.js signature did not match the installed binary'
+    }
+    $env:KIT_CHECK_PATH = $probe
+    $env:KIT_EXPECTED_PIN = $pin
+    & "$env:SystemRoot/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -Command '
+        $env:PSModulePath = Join-Path $PSHOME Modules
+        $s = Get-AuthenticodeSignature -LiteralPath $env:KIT_CHECK_PATH
+        if ($s.Status -ne 0 -or $s.SignerCertificate.Thumbprint -ne $env:KIT_EXPECTED_PIN) { exit 1 }
+    '
+    if ($LASTEXITCODE) { throw 'Windows PowerShell could not verify staged Node.js' }
+    Remove-Item Env:KIT_CHECK_PATH, Env:KIT_EXPECTED_PIN
+    Write-Host 'Both PowerShell hosts verified the copied prerequisite'
 
-# The uninstalled version cannot be satisfied on this image. Silent Inno
-# must reject setup in PrepareToInstall (7), even with a valid offline payload.
-foreach ($case in 'missing','decline') {
-    $out = "$work/$case"
-    $yaml = "example/$case.yaml"
-    $spec = "dotnetDesktop: {version: '99.0.12345'}"
-    if ($case -eq 'decline') {
-        $spec = "dotnetDesktop: {version: '99.0.12345', installer: '$node', sha256: '$hash', thumbprint: '$pin'}"
-    }
-    $project -replace '(?m)^  autoMapFrom: .+','' -replace '(?m)^  out: .+', "  out: '$out'" -replace 'vcRuntime: \{\}', $spec |
-        Set-Content $yaml -Encoding utf8NoBOM
-    Get-Content "$work/seed" | & dart @sdk "$work/publisher.dill" release windows-x64 $yaml
-    if ($LASTEXITCODE) { throw "Failed to package $case" }
-    $env:NODE_OPTIONS = "--require=$work/fixture.cjs"
-    try {
-        $setup = Start-Process "$out/update_kit_example-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$out/app","/LOG=$out/setup.log" -PassThru
-        if (!$setup.WaitForExit(90000) -or $setup.ExitCode -ne 7 -or
-            (Test-Path "$out/app/update_kit_example.exe") -or (Test-Path "$work/events")) {
-            Get-Content "$out/setup.log" -Tail 30
-            throw "Unexpected prerequisite result for $case ($($setup.ExitCode))"
+    # The uninstalled version cannot be satisfied on this image. Silent Inno
+    # must reject setup in PrepareToInstall (7), even with a valid offline payload.
+    foreach ($case in 'missing','decline') {
+        $out = "$work/$case"
+        $yaml = "example/$case.yaml"
+        $spec = "dotnetDesktop: {version: '99.0.12345'}"
+        if ($case -eq 'decline') {
+            $spec = "dotnetDesktop: {version: '99.0.12345', installer: '$node', sha256: '$hash', thumbprint: '$pin'}"
         }
-    } finally {
-        Remove-Item Env:NODE_OPTIONS
+        $project -replace '(?m)^  autoMapFrom: .+','' -replace '(?m)^  out: .+', "  out: '$out'" -replace 'vcRuntime: \{\}', $spec |
+            Set-Content $yaml -Encoding utf8NoBOM
+        Get-Content "$work/seed" | & dart @sdk "$work/publisher.dill" release windows-x64 $yaml
+        if ($LASTEXITCODE) { throw "Failed to package $case" }
+        $env:NODE_OPTIONS = "--require=$work/fixture.cjs"
+        try {
+            $setup = Start-Process "$out/update_kit_example-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$out/app","/LOG=$out/setup.log" -PassThru
+            if (!$setup.WaitForExit(90000) -or $setup.ExitCode -ne 7 -or
+                (Test-Path "$out/app/update_kit_example.exe") -or (Test-Path "$work/events")) {
+                Get-Content "$out/setup.log" -Tail 30
+                throw "Unexpected prerequisite result for $case ($($setup.ExitCode))"
+            }
+        } finally {
+            Remove-Item Env:NODE_OPTIONS
+        }
     }
+
+    Write-Host 'Missing dependency and declined offline installer left no application'
+    return
 }
 
 # Package a native Authenticode-signed test runner and seal each ZIP tree.
