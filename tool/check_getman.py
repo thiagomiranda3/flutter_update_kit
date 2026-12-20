@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 KIT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,12 @@ def check(repository, assets):
         for test in TESTS:
             if not (app / test).is_file():
                 raise SystemExit(f"Getman {revision} does not contain {test}")
+
+        policy_test = app / "tool/update_pilot/test_release_policy.py"
+        if policy_test.is_file():
+            subprocess.run(
+                [sys.executable, "-B", policy_test], cwd=app, check=True
+            )
 
         tests = list(TESTS)
         if assets is not None:

@@ -13,14 +13,26 @@ import '../tool/update_pilot/sign_desktop.dart';
 
 void main() {
   test('Getman verifies and reuses real installer bytes', () async {
-    final root = Directory('build/official-assets').absolute;
+    // Keep the verified inputs immutable. The locked and local publishers
+    // must never share signed manifests, cache state or staging directories.
+    final inputs = Directory('build/official-assets').absolute;
+    final root = await Directory.systemTemp.createTemp('getman-transfer-');
+    addTearDown(() => root.delete(recursive: true));
     final key = await Ed25519().newKeyPair();
     final public = base64Encode((await key.extractPublicKey()).bytes);
     const prior = '1.13.1';
     const latest = '1.14.0';
     for (final version in [prior, latest]) {
+      final output = await Directory('${root.path}/$version').create();
+      for (final asset in [
+        'getman-$version-windows-x64-setup.exe',
+        'getman-v$version-linux-x86_64.AppImage',
+      ]) {
+        await File('${inputs.path}/$version/$asset')
+            .copy('${output.path}/$asset');
+      }
       await signDesktop(
-        directory: '${root.path}/$version',
+        directory: output.path,
         tag: 'v$version',
         publicKey: public,
         sequence: version == prior ? 1 : 2,

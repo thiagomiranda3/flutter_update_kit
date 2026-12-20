@@ -1,10 +1,27 @@
 # Getman as a reference application
 
-The companion checkout is Getman branch `codex/getman-update-kit`, commit
-`ca8b182baba610a6d05326ea4bae4e7bb434e9e4`, based on the 1.14.0 release.
-The application pins `flutter_update_kit: 0.3.0-dev.4` from pub.dev.
-This describes the integration branch. Production activation and native
-distribution are separate steps.
+The [Getman integration](https://github.com/thiagomiranda3/Getman/tree/96e4857595df85c494d213bdbb45260adca15db0)
+on `codex/getman-update-kit` is based on the 1.14.0 release and pins
+`flutter_update_kit: 0.3.0-dev.4` from pub.dev. Production activation requires a release from this integration.
+
+## Release trust
+
+The [release workflow](https://github.com/thiagomiranda3/Getman/blob/96e4857595df85c494d213bdbb45260adca15db0/.github/workflows/release.yml)
+requires a reviewed Ed25519 public key for stable Windows and Linux builds.
+The [release policy](https://github.com/thiagomiranda3/Getman/blob/96e4857595df85c494d213bdbb45260adca15db0/tool/update_pilot/release_policy.py)
+rejects a missing or substituted key and verifies stable tag ancestry.
+The protected signing environment restricts the seed to approved tag jobs.
+The publisher reads the seed on stdin, checks signer identity and refuses
+to replace existing manifests. A separate job verifies the artifact handoff
+before publishing. Manual rehearsals use a disposable signer. The GitHub
+release job is skipped and the rehearsal manifests stay on the runner.
+
+When adapting this example, create an independent key for your own app.
+Keep the private seed out of Flutter defines, repository secrets shared by
+all workflows, logs and uploaded artifacts. Existing clients need a trusted
+initial installation with the matching public key. Changing the configured
+key alone does not migrate the client trust anchor. Publisher signatures
+and Windows Authenticode checks remain independent.
 
 ## Verify a change to the kit
 
@@ -17,7 +34,8 @@ python3 -B tool/check_getman.py ../getman-update-kit
 
 The [contract runner](../tool/check_getman.py) extracts Getman's HEAD to a
 temporary directory, verifies the lockfile and runs the same tests twice.
-The second pass overrides only the kit with this working directory. No
+The runner checks the release policy when present. Each pass signs in a
+fresh temporary directory. Only the second pass uses this working kit. No
 profile, version tag, signing credential or GitHub release is required.
 The tests use disposable keys, simulated GitHub responses and inert files.
 On POSIX hosts a subprocess test checks profile isolation and failure recovery.
