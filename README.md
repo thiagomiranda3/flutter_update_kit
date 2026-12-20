@@ -85,7 +85,8 @@ to omit the compiler and evaluators. The full package includes the publisher CLI
 
 On main, use [one desktop project](MIGRATION.md#use-one-desktop-project)
 to generate public settings, check a Flutter bundle and build releases
-from `update_kit.yaml` on Windows and Linux.
+from `update_kit.yaml` on Windows and Linux. For a compiled Flutter Linux
+bundle, see [package a Linux AppImage](MIGRATION.md#package-a-linux-appimage).
 
 Choose delivery based on what changed and which capabilities the host already includes.
 

@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Package a Linux Flutter bundle into a type 2 AppImage with the
+  `release` command, local tools and a signed update manifest.
+
 * Opt into per-app storage ownership with `exclusiveStorage`. Contending
   processes receive `UpdateStorageBusy` before network or installer access.
 

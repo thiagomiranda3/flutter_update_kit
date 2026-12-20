@@ -301,6 +301,49 @@ the next line. Keep both outside the source trees and output. Neither
 command uploads the result. Native installer authoring, packaging shortcuts,
 store publication and macOS signing use their existing platform tools.
 
+### Package a Linux AppImage
+
+On main the `release` command accepts an existing Flutter Linux release
+bundle. Use the static or GitHub project settings above and add this
+mapping in place of the source planner inputs.
+
+```yaml
+build:
+  format: appimage
+  out: releases/2.0.0
+  sequence: 20
+  autoMapFrom: releases/1.0.0/demo.AppImage
+```
+
+Omit `autoMapFrom` on the first release. Provide an unused output path, a
+square PNG icon and trusted local copies of
+[appimagetool](https://github.com/AppImage/appimagetool/tree/1.9.1)
+and its [type 2 runtime](https://github.com/AppImage/type2-runtime/tree/20251108).
+Verify the tools before use. The publisher passes the runtime explicitly.
+The [Linux workflow](.github/probes/appimage.sh) pins both x86-64 downloads
+and checks their hashes before use.
+
+Generate the public asset and compile the Flutter application first. Use a
+clean, self-contained release bundle with no links or private files. Keep
+the output and signing material outside the bundle. For a runner named
+`demo`, run
+
+```sh
+fvm dart run flutter_update_kit:update_kit release linux-x64 update_kit.yaml \\
+  build/linux/x64/release/bundle demo icon.png \\
+  /opt/tools/appimagetool /opt/tools/runtime-x86_64 < protected-seed
+```
+
+The publisher checks the project, signer, runner, engine and bundled
+settings. It stages an [AppDir](https://docs.appimage.org/reference/appdir.html)
+with the original Flutter layout under `usr/bin`, inspects the resulting
+[AppImage header](https://github.com/AppImage/AppImageSpec/blob/master/draft.md)
+and generates a signed `update.json` with the installer. It commits the
+output directory only after success. The signature covers the feed and
+installer digest. Embedded GPG signatures and upload are separate steps.
+Check native dependencies on the oldest Linux distribution you support.
+The tool copies the supplied bundle without discovering additional system libraries.
+
 ## Verify upgrades and rollback against the published preview
 
 Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if
