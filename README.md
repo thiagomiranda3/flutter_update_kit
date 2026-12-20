@@ -83,6 +83,10 @@ to omit the compiler and evaluators. The full package includes the publisher CLI
 
 ## Desktop distribution
 
+On main, use [one desktop project](MIGRATION.md#use-one-desktop-project)
+to generate public settings, check a Flutter bundle and build releases
+from `update_kit.yaml` on Windows and Linux.
+
 Choose delivery based on what changed and which capabilities the host already includes.
 
 * Ship a complete desktop build when changing native dependencies, the engine or the runner. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.

@@ -139,6 +139,99 @@ Releases uses the credential for API requests and drops it for the CDN.
 Configure Sparkle channels with `MacUpdates.start` before using the
 macOS adapter. Store distribution tracks remain managed by the stores.
 
+## Use one desktop project
+
+This first schema on main covers Windows and Linux installers, with
+optional AOT planning. Use a trusted local file beside the Flutter
+`pubspec.yaml`. Copy the [static Linux example](example/update_kit.linux.yaml)
+or the [GitHub Windows example](example/update_kit.windows.yaml) to
+`update_kit.yaml` and replace the placeholders, including the public key.
+Keep a separate project per target or distribution channel. Use public
+source locations only. Never put a credential in a path, repository name
+or other configuration field.
+
+The publisher reads the Flutter version including the build suffix from
+the adjacent pubspec. Optional `version` must agree exactly. The signed
+release drops the build suffix. A prerelease needs a channel other than
+`stable`. The target is `windows-x64`, `windows-arm64`, `linux-x64` or
+`linux-arm64`. Choose one HTTPS `feed` ending in `/update.json` or a
+`github` mapping with `owner`, `repository` and optional `maxPages` (1–10).
+The manifest asset is `update.json`. The key is a base64 Ed25519 public key.
+Unknown fields and conflicting delivery options fail validation.
+
+From an app with the full development checkout as a dependency, create
+the assets directory and run the following in a shell with UTF-8 output.
+
+```sh
+fvm dart run flutter_update_kit:update_kit runtime-config update_kit.yaml > assets/update_kit.json
+```
+
+Declare `assets/update_kit.json` under `flutter.assets` in the app's pubspec
+and rebuild. Only bundle the generated JSON. Validate it against independently
+known host metadata. The following assumes `rootBundle` from Flutter services
+and the imports from `setup.dart`.
+
+```dart
+final settings = DesktopConfig.parse(
+  await rootBundle.loadString('assets/update_kit.json'),
+  app: installedAppId,
+  target: installedTarget,
+  installedVersion: installedVersion,
+);
+final updates = FlutterUpdateKit.setup(
+  version: settings.version,
+  desktop: settings.desktop(
+    directory: privateStorage,
+    prepareToQuit: saveDraft,
+    quit: exitAfterSave,
+  ),
+);
+```
+
+Keep the verification key in the trusted app bundle. Never pass downloaded
+settings to this parser. Store authentication and shutdown decisions belong
+to host code. Pass a temporary token callback to `settings.desktop` only for
+an authenticated source.
+
+### Check the compiled output
+
+After compiling the desktop app, use the output directory and runner basename.
+For example, from the Linux project root run
+
+```sh
+fvm dart run flutter_update_kit:update_kit check-bundle update_kit.yaml build/linux/x64/release/bundle demo
+```
+
+This reads the runner and engine headers using the
+[Windows PE format](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format)
+or the [ELF header](https://man7.org/linux/man-pages/man5/elf.5.html) and
+[ELF machine identifiers](https://gabi.xinuos.com/elf/a-emachine.html).
+It also compares all public settings, including the app ID, version, source
+and verification key, in `data/flutter_assets/assets/update_kit.json`.
+This preflight checks consistency with the embedded asset. It cannot prove
+native installer identity or signature trust. Retain the separate package
+and signature checks.
+
+### Plan and build
+
+Add a `build` mapping for publishing. File paths are relative to the YAML
+file. Use `base` and `next` for the two exported source trees, plus a fresh
+`out` path for packaging. `installer` points to the already built installer.
+The advanced example shows `autoMapFrom` with a previous installer and
+`aotBuild` with two desktop bundles. Remove `aotBuild` for ordinary installer
+delivery. Existing JSON inputs remain supported.
+
+```sh
+fvm dart run flutter_update_kit:update_kit plan update_kit.yaml
+fvm dart run flutter_update_kit:update_kit build update_kit.yaml < protected-seeds
+```
+
+The offline builder verifies the first signing seed against the project's
+public key. Only AOT builds require a second, independent runner seed on
+the next line. Keep both outside the source trees and output. Neither
+command uploads the result. Native installer authoring, packaging shortcuts,
+store publication and macOS signing use their existing platform tools.
+
 ## Verify upgrades and rollback against the published preview
 
 Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if

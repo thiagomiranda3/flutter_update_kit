@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Configure Windows and Linux release inputs in `update_kit.yaml`, generate
+  a public asset with `runtime-config` and inspect it with `check-bundle`.
+
 * Track release checks, transfer progress, desktop speed and pending restart
   with `PlatformUpdates.status` and `statuses`. Change the headless interval
   with `setCheckInterval` and opt into timestamp persistence with `CheckHistory`.
