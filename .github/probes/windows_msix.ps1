@@ -42,9 +42,30 @@ try {
         } else {
             Add-AppxPackage -Path $package
         }
-        $app = Get-AppxPackage -Name 'example.desktop'
-        if ($app.Version -ne "$v.0.0.0" -or $app.Publisher -ne $cert.Subject -or
-            $app.Status -ne 'Ok') { throw 'Unexpected installed package' }
+        # Explorer hands off asynchronously. Registration may list the
+        # new version before deployment and removal of the old one finish.
+        $until = [DateTime]::UtcNow.AddSeconds(60)
+        $confirmed = 0
+        $last = ''
+        do {
+            $records = @(Get-AppxPackage -Name 'example.desktop')
+            $state = ($records | ForEach-Object { "$($_.Version) $($_.Publisher) $($_.Status)" }) -join ', '
+            if ($state -ne $last) {
+                Write-Host "MSIX registration: $state"
+                $last = $state
+            }
+            if ($records.Count -eq 1 -and $records[0].Version -eq "$v.0.0.0" -and
+                $records[0].Publisher -eq $cert.Subject -and $records[0].Status -eq 'Ok' -and
+                $records[0].InstallLocation -and (Test-Path -LiteralPath $records[0].InstallLocation)) {
+                $confirmed++
+                if ($confirmed -eq 2) { break }
+            } else {
+                $confirmed = 0
+            }
+            Start-Sleep -Milliseconds 750
+        } while ([DateTime]::UtcNow -lt $until)
+        if ($confirmed -ne 2) { throw "Unexpected installed package: $state" }
+        $app = $records[0]
         if ($DialogOnly) {
             Write-Host "Verified installed MSIX $v.0.0.0, publisher and status"
             continue
