@@ -122,9 +122,12 @@ an interrupted publication leaves the previous release available.
 - [x] Verify a signed Windows publisher, reject a mismatched certificate
   and stop an unsigned MSIX before installer handoff in the
   [Windows SDK probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50533301961/job/155924467485).
-- [ ] Exercise a trusted MSIX with App Installer and confirm the installed version.
-  [Signed MSIX](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636000312/job/156245269810)
-  passed through Add-AppxPackage at `514d86a`. The interactive UI remains open.
+- [x] Exercise a trusted MSIX with App Installer and confirm the installed version.
+  The [Windows dialog test at `c41d82a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50646024892/job/156276701391)
+  installed a local signed fixture at 1.0.0.0, invoked Update in App Installer,
+  and verified 2.0.0.0, publisher and package health. The [full Flutter
+  run](doc/exports.md#windows-app-installer) also verified the installed AOT,
+  launched the new version and recovered the draft and selection.
 - [x] Verify DEB and RPM installation and subsequent launch with real package managers.
   [Ubuntu package test](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50534081350/job/155926904621)
   installed a minimal 1.0.0 fixture, launched it, delivered 2.0.0 via the

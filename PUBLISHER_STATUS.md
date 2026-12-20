@@ -109,9 +109,12 @@ checks the saved request and restores two different selections.
 
 - [ ] **Desktop trust and recovery.** Exercise Developer ID, notarization,
   Gatekeeper and Sparkle in the actual install location on a clean Mac.
-  Test production Authenticode, App Installer and interactive DEB/RPM
-  prompts on clean systems. Force power loss and disk exhaustion during
-  installation and restoration. Verify installed identity and health after handoff. Full
+  [App Installer](doc/exports.md#windows-app-installer) passed on a
+  disposable Windows VM with test trust. Verify production Authenticode
+  and interactive installer prompts on clean systems, including DEB/RPM.
+  [Staging and profile copy](doc/portable.md) exhausted a disk image.
+  Test physical power loss and native installer rollback under disk pressure.
+  Verify installed identity and health after handoff. Full
   EXE installs do not inherit the AOT supervisor's rollback guarantees.
 - [ ] **Getman dev.** Integrate signed Windows and Linux feeds and the
   external launcher into the distributed app. Repeat the macOS production
