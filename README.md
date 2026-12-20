@@ -99,7 +99,7 @@ This is a developer preview. The delivery paths share release selection, while S
 
 Use Flutter 3.50.3 via FVM. Add this repository as a Git dependency named `flutter_update_kit` and pin a reviewed commit. Use Swift Package Manager for macOS. Import `package:flutter_update_kit/flutter_update_kit.dart` on desktop, `package:flutter_update_kit/eval.dart` for interpreted widgets and `package:flutter_update_kit/macos.dart` for Sparkle.
 
-Create one updater for each app process. Use an app-private support directory and one writer. Keep the same instance until shutdown. Use separate feeds per platform, architecture and channel. The kit persists a random bucket from 0 through 99 per installation. Concurrent first checks in one Dart isolate share this assignment. Pass an explicit cohort only to override it.
+Create one updater for each app process. Use an app-private support directory and one writer. On main, enable [exclusiveStorage](MIGRATION.md#coordinate-multiple-desktop-processes) in cooperating processes. Keep the same instance until shutdown. Use separate feeds per platform, architecture and channel. The kit persists a random bucket from 0 through 99 per installation. Concurrent first checks in one Dart isolate share this assignment. Pass an explicit cohort only to override it.
 
 ```dart
 final kit = UpdateKit(

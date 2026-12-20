@@ -139,6 +139,44 @@ Releases uses the credential for API requests and drops it for the CDN.
 Configure Sparkle channels with `MacUpdates.start` before using the
 macOS adapter. Store distribution tracks remain managed by the stores.
 
+## Coordinate multiple desktop processes
+
+Set `exclusiveStorage: true` on `UpdateKit`, `DesktopFeed`, `GitHubDesktopFeed`
+or `DesktopConfig.desktop` in every cooperating instance that manages one
+installation. Use one canonical, app-private storage directory per
+installation. The lock covers the app ID across channels, targets, ABIs and
+versions because rollout assignment and caches can be shared. Different
+storage directories are independent. Old clients and sessions without this
+option still require external coordination.
+
+The first storage operation requests a nonblocking OS file lock. Keep the
+owner alive across checks, downloads, cache maintenance, trial confirmation,
+save decisions and installer handoff. A competing session gets
+`UpdateStorageBusy` before it contacts the feed. Let it remain a normal app
+window. Retry with a fresh check once the updater owner has exited. Never
+translate contention into permission to install or to discard staged data.
+
+Use a single updater isolate per process. Dart's
+[RandomAccessFile.lock](https://api.dart.dev/dart-io/RandomAccessFile/lock.html)
+is process scoped on Linux and macOS. A second isolate must forward work to
+the owner. Never delete or separately open a live lock file. The empty file
+can outlive a crash. The OS releases the lock on process termination. Use
+local storage with working file locks and normal private-directory permissions.
+
+If a supervisor launches the host under a launcher lock, the child may take
+the storage lock. Release it with `await close()` before waiting on an
+independent launcher operation. Do not wait inside an updater callback for
+the same session to close. A host veto retains the staged installer. The lock
+ends with the updater session and cannot report the state of a detached
+installer after the host exits.
+
+The desktop workflow builds `tool/storage_probe.dart` as a standalone CLI.
+One process writes a 4,096-byte prefix and exits without cleanup. The
+contender must be unable to check, clean shared chunks or read the pending
+installer until then. It requests only the remaining 12,288 bytes,
+verifies the complete installer and vetoes exit. The independent Windows
+and Linux handoff probes check contention immediately before approval.
+
 ## Use one desktop project
 
 This first schema on main covers Windows and Linux installers, with

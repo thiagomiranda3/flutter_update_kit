@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Opt into per-app storage ownership with `exclusiveStorage`. Contending
+  processes receive `UpdateStorageBusy` before network or installer access.
+
 * Initialize a static desktop project with `init`, inspect local inputs
   with `doctor --json` and opt into a signed HTTP range check with `--probe`.
 
