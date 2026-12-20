@@ -62,6 +62,33 @@ Release _fit(Release release) {
 }
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'init') {
+    if (args.length != 6) {
+      stderr.writeln(
+        'update_kit init DIRECTORY APP TARGET|auto HTTPS_FEED PUBLIC_KEY',
+      );
+      stderr.writeln(
+        'Generate a key separately with update_kit keygen > NEW_PRIVATE_FILE and supply only its public output.',
+      );
+      exitCode = 64;
+      return;
+    }
+    try {
+      await initProject(Directory(args[1]), args[2], args[3], args[4], args[5]);
+      stdout.writeln(
+        'Created update_kit.yaml. Run runtime-config before building.',
+      );
+    } on FormatException catch (error) {
+      stderr.writeln(error.message);
+      exitCode = 1;
+    } on FileSystemException {
+      stderr.writeln(
+        'Could not create update_kit.yaml. Check directory access and existing files.',
+      );
+      exitCode = 1;
+    }
+    return;
+  }
   if (args.isNotEmpty && args.first == 'runner-patch') {
     final adaptive = args.length == 10 && args.last == '--adaptive';
     if ((!adaptive && args.length != 9) || stdin.hasTerminal) {

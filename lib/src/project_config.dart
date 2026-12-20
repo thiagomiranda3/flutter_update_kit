@@ -1,5 +1,6 @@
 // Offline project settings for the publisher. Excluded from runtime exports.
 import 'dart:convert';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -14,7 +15,64 @@ typedef UpdateProject = ({DesktopConfig runtime, Map<String, dynamic> build});
 
 /// Read a versioned project beside its pubspec. Diagnostics never interpolate
 /// arbitrary configuration, YAML parser excerpts or credential strings.
-Future<UpdateProject> readProject(File file) async {
+Future<UpdateProject> readProject(File file) => _readProject(file, null);
+
+/// Create a new static project after verifying the pubspec, platform and
+/// public settings. No private key file is created, opened or replaced.
+Future<void> initProject(
+  Directory directory,
+  String app,
+  String target,
+  String url,
+  String publicKey,
+) async {
+  final file = File(p.join(directory.path, 'update_kit.yaml'));
+  if (await FileSystemEntity.type(file.path, followLinks: false) !=
+      FileSystemEntityType.notFound) {
+    throw const FormatException(
+      'update_kit.yaml already exists. Existing settings preserved.',
+    );
+  }
+  if (target == 'auto') {
+    target = switch (Abi.current()) {
+      Abi.windowsX64 => 'windows-x64',
+      Abi.windowsArm64 => 'windows-arm64',
+      Abi.linuxX64 => 'linux-x64',
+      Abi.linuxArm64 => 'linux-arm64',
+      _ => throw const FormatException(
+        'Choose a Windows or Linux target explicitly for cross-platform setup',
+      ),
+    };
+  }
+  if (!const {
+        'windows-x64',
+        'linux-x64',
+        'linux-arm64',
+        'windows-arm64',
+      }.contains(target) ||
+      !await Directory(p.join(directory.path, target.split('-').first))
+          .exists()) {
+    throw const FormatException(
+      'Choose a Windows or Linux target enabled in this Flutter project',
+    );
+  }
+  final fields = <String, Object>{
+    'schema': 1,
+    'app': app,
+    'target': target,
+    'publicKey': publicKey,
+    'feed': url,
+  };
+  final data = fields.entries
+      .map((e) => '${e.key}: ${jsonEncode(e.value)}')
+      .join('\n');
+  await _readProject(file, fields);
+
+  await file.create(exclusive: true);
+  await file.writeAsString('$data\n', flush: true);
+}
+
+Future<UpdateProject> _readProject(File file, Map? initial) async {
   Future<Map> read(File source) async {
     final raw = await source
         .openRead(0, 65537)
@@ -29,7 +87,7 @@ Future<UpdateProject> readProject(File file) async {
   late final Map settings;
   late final String installed;
   try {
-    settings = await read(file);
+    settings = initial ?? await read(file);
     final spec = await read(File(p.join(directory, 'pubspec.yaml')));
     installed = spec['version'] as String;
     releaseVersion(installed);

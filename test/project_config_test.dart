@@ -28,6 +28,42 @@ void main() {
     app: 'example.demo',
     target: 'linux-x64',
   );
+  test(
+    'init rejects wrong targets and never overwrites settings or keys',
+    () async {
+      const url = 'https://example.invalid/update.json';
+      final private = await File(p.join(root.path, 'private.key'))
+          .writeAsString('unchanged');
+      Future<void> init(String target) =>
+          initProject(root, 'example.demo', target, url, key);
+      await expectLater(init('linux-x64'), throwsFormatException);
+      expect(file.existsSync(), isFalse);
+      await Directory(p.join(root.path, 'linux')).create();
+      await expectLater(init('windows-x64'), throwsFormatException);
+      await expectLater(
+        initProject(
+          root,
+          'example.demo',
+          'linux-x64',
+          'http://example.invalid/update.json',
+          key,
+        ),
+        throwsFormatException,
+      );
+      expect(file.existsSync(), isFalse);
+      await init('linux-x64');
+      final project = await readProject(file);
+      expect(project.runtime.version, '2.0.0+15');
+      expect(project.runtime.app, 'example.demo');
+      expect(project.runtime.target, 'linux-x64');
+      final changed = '${await file.readAsString()}# preserved';
+      await file.writeAsString(changed);
+      await expectLater(init('linux-x64'), throwsFormatException);
+      expect(await file.readAsString(), changed);
+      expect(await private.readAsString(), 'unchanged');
+    },
+  );
+
   for (final github in [true, false]) {
     test(
       'public runtime matches the offline project, github=$github',
