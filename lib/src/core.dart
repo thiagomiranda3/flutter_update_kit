@@ -28,6 +28,7 @@ export 'space.dart' show UpdateSpaceException, UpdateSpacePhase;
 export 'windows_installer.dart' show WindowsInstaller;
 
 part 'local_files.dart';
+part 'storage_owner.dart';
 part 'manifest.dart';
 part 'aot_feed.dart';
 part 'updates.dart';

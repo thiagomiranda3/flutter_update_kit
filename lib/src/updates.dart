@@ -94,6 +94,15 @@ class UpdateKit {
   /// Optional source for locating signed release assets by tag.
   final GitHubReleases? github;
   final Directory _root;
+
+  /// Acquire a nonblocking process lock before the first storage operation.
+  /// Use one updater isolate per process, opt in all competing sessions and
+  /// await [close] before transferring ownership. The scope is the app ID
+  /// and storage directory across targets, versions, ABIs and channels.
+  final bool exclusiveStorage;
+  late final _owner = exclusiveStorage
+      ? _StorageOwner(_root.parent, app)
+      : null;
   final SimplePublicKey _key;
   final List<SimplePublicKey> _additional;
   final Set<String> _revokedKeys;
@@ -211,6 +220,7 @@ class UpdateKit {
     List<Uri> mirrors = const [],
     this.github,
     required Directory storage,
+    this.exclusiveStorage = false,
     required String publicKey,
     List<String> additionalPublicKeys = const [],
     Set<String> revokedPublicKeys = const {},
@@ -337,7 +347,9 @@ class UpdateKit {
 
   /// Stable across restarts, ABI changes, channels and native upgrades.
   /// The bucket is local to this app and never travels with the request.
-  Future<int> installationCohort() async {
+  Future<int> installationCohort() => _owner?.use(_cohort) ?? _cohort();
+
+  Future<int> _cohort() async {
     if (cohort != null) return cohort!;
     final key = sha256.convert(utf8.encode(app));
     final parent = _root.parent;
@@ -406,9 +418,13 @@ class UpdateKit {
     _busy = true;
     _cancelled = false;
     try {
-      await _root.create(recursive: true);
-      await _requireDirectory(_root);
-      return await body();
+      Future<T> run() async {
+        await _root.create(recursive: true);
+        await _requireDirectory(_root);
+        return body();
+      }
+
+      return await (_owner?.use(run) ?? run());
     } on DownloadPaused catch (pause) {
       _emit(
         Phase.cancelled,
@@ -475,6 +491,7 @@ class UpdateKit {
     _closed = true;
     stop();
     cancel();
+    _owner?.close().ignore();
     if (_ownsClient) _client.close();
     unawaited(_events.close());
   }
@@ -485,8 +502,11 @@ class UpdateKit {
   /// before shutdown can settle, so use [dispose] inside such callbacks.
   Future<void> close() {
     dispose();
-    if (!_busy) return Future<void>.value();
-    return (_draining ??= Completer<void>()).future;
+    final owner = _owner;
+    if (!_busy) return owner?.close() ?? Future<void>.value();
+    final done = (_draining ??= Completer<void>()).future;
+    if (owner == null) return done;
+    return done.then((_) => owner.close());
   }
 
   /// Waits at least [every] after each completed check and optional transfer.
