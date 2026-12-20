@@ -109,6 +109,15 @@ build:
     check(set(names) == {"update.json", "v1.1.0-7-code.aot", "v1.1.0-7-demo.AppImage"},
           "Incorrect versioned installer or code filename")
     (versioned / "secret.key").write_text("never upload")
+    verify_remote = ["verify-remote", versioned / "update.json", public]
+    check(run(*verify_remote, success=False).returncode == 64, "Expected a feed URL")
+    invalid_key = run("verify-remote", versioned / "update.json", "PRIVATE-KEY!",
+                      "https://host/update.json", success=False)
+    check(b"PRIVATE-KEY" not in invalid_key.stdout + invalid_key.stderr, "Leaked key argument")
+    for url in ["http://localhost/update.json", "https://host/update.json?token=PRIVATE-URL",
+                "https://PRIVATE-URL@host/update.json", "https://[PRIVATE-URL"]:
+        rejected = run(*verify_remote, url, success=False)
+        check(b"PRIVATE-URL" not in rejected.stdout + rejected.stderr, "Leaked a feed URL")
     local, static = root / "export", root / "static"
     for provider, path in [("local", local), ("static", static)]:
         command = ["publish", "--provider", provider, versioned / "update.json", public, path]

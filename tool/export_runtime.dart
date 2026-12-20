@@ -18,6 +18,7 @@ Future<void> main(List<String> args) async {
     'lib/src/project_doctor.dart',
     'lib/src/project_bundle.dart',
     'lib/src/publication.dart',
+    'lib/src/remote_publication.dart',
     'lib/src/previous_release.dart',
     'lib/src/appimage_build.dart',
     'lib/src/windows_build.dart',

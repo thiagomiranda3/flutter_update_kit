@@ -1,0 +1,154 @@
+// Publisher-only verification of staged static assets. Nothing reads or
+// replaces the live feed, which may still point at an earlier release.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
+
+import '../flutter_update_kit.dart';
+import 'github_releases.dart';
+import 'publication.dart';
+import 'response_body.dart';
+
+/// Verify the signed bytes at [feed]'s origin before promoting a release.
+/// The caller owns [client]. This check requires direct public HTTPS hosting.
+Future<void> verifyRemoteAssets(
+  Publication source,
+  Uri feed,
+  http.Client client,
+) async {
+  if (feed.scheme != 'https' ||
+      feed.host.isEmpty ||
+      feed.userInfo.isNotEmpty ||
+      feed.hasQuery ||
+      feed.hasFragment ||
+      feed.pathSegments.isEmpty ||
+      feed.pathSegments.last != 'update.json' ||
+      feed.pathSegments.any((s) => !releaseFilename.hasMatch(s))) {
+    throw const FormatException('Expected a direct HTTPS update.json URL');
+  }
+  final release = source.release;
+  final assets = [release.installer, release.module, release.aot].nonNulls;
+  if (assets.isEmpty) {
+    throw const FormatException('No signed static assets to check');
+  }
+  for (final asset in assets) {
+    await _verify(client, feed.resolve(asset.name), [
+      (asset.size, asset.digest),
+    ], probe: asset == release.installer);
+    if (asset.hasZstd) {
+      await _verify(client, feed.resolve('${asset.name}.zst'), [
+        for (final chunk in asset.chunks)
+          (chunk.frameSize!, chunk.frameDigest!),
+      ], probe: true);
+    }
+  }
+}
+
+// Each full payload has one signed digest. A sidecar has one digest per
+// compressed frame. Stream across arbitrary HTTP chunk boundaries in both cases.
+Future<void> _verify(
+  http.Client client,
+  Uri uri,
+  List<(int, String)> parts, {
+  required bool probe,
+}) async {
+  final size = parts.fold<int>(0, (total, part) => total + part.$1);
+  final name = uri.pathSegments.last;
+  var index = 0, remaining = parts.first.$1;
+  ByteConversionSink? hash;
+  int? first;
+  try {
+    await _read(client, uri, size, (bytes) {
+      if (bytes.isEmpty) return;
+      first ??= bytes.first;
+      var offset = 0;
+      while (offset < bytes.length) {
+        hash ??= sha256.startChunkedConversion(
+          ChunkedConversionSink<Digest>.withCallback((values) {
+            if (values.single.toString() != parts[index].$2) {
+              throw const FormatException();
+            }
+          }),
+        );
+        final count = min(bytes.length - offset, remaining);
+        remaining -= count;
+        hash!.addSlice(bytes, offset, offset + count, remaining == 0);
+        offset += count;
+        if (remaining == 0) {
+          hash = null;
+          index++;
+          if (index < parts.length) remaining = parts[index].$1;
+        }
+      }
+    });
+  } on Object {
+    // Network errors can include the URL, headers or response contents.
+    throw FormatException(
+      'Serve the signed $name directly with its exact length and digest',
+    );
+  }
+  if (probe) {
+    try {
+      await _read(client, uri, size, (bytes) {
+        if (bytes.isNotEmpty && bytes.first != first) {
+          throw const FormatException();
+        }
+      }, range: true);
+    } on Object {
+      throw FormatException('Serve matching HTTP 206 byte ranges for $name');
+    }
+  }
+}
+
+Future<void> _read(
+  http.Client client,
+  Uri uri,
+  int size,
+  void Function(List<int>) consume, {
+  bool range = false,
+}) async {
+  const idle = Duration(seconds: 30);
+  final abort = Completer<void>();
+  final request = http.AbortableRequest('GET', uri, abortTrigger: abort.future)
+    ..followRedirects = false
+    ..headers['Accept-Encoding'] = 'identity';
+  if (range) request.headers['Range'] = 'bytes=0-0';
+  final timer = Timer(
+    range ? idle : const Duration(minutes: 15),
+    () => abort.complete(),
+  );
+  try {
+    final response = await client.send(request).timeout(idle);
+    final headers = response.headers;
+    final expected = range ? 1 : size;
+    final resolved = switch (response) {
+      http.BaseResponseWithUrl(:final url) => url,
+      _ => uri,
+    };
+    if (response.isRedirect ||
+        resolved != uri ||
+        (response.request != null && response.request!.url != uri) ||
+        response.statusCode != (range ? 206 : 200) ||
+        response.contentLength != expected ||
+        (headers.containsKey('content-length') &&
+            headers['content-length'] != '$expected') ||
+        headers['content-range'] != (range ? 'bytes 0-0/$size' : null) ||
+        (headers['content-encoding'] ?? 'identity') != 'identity') {
+      discardBody(response);
+      throw const FormatException();
+    }
+    var received = 0;
+    await consumeBody(response.stream, uri, abort, (bytes) {
+      received += bytes.length;
+      if (received > expected) throw const FormatException();
+      consume(bytes);
+    }, idleTimeout: idle);
+    if (received != expected) throw const FormatException();
+  } finally {
+    timer.cancel();
+    if (!abort.isCompleted) abort.complete();
+  }
+}

@@ -17,6 +17,7 @@ import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
 import 'package:flutter_update_kit/src/publication.dart';
+import 'package:flutter_update_kit/src/remote_publication.dart';
 import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/supervisor.dart';
 import 'package:http/http.dart' as http;
@@ -157,6 +158,47 @@ Future<void> _sparkle(List<String> args, {required bool verify}) async {
 }
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'verify-remote') {
+    if (args.length != 4) {
+      stderr.writeln('update_kit verify-remote MANIFEST PUBLIC HTTPS_FEED');
+      exitCode = 64;
+      return;
+    }
+    final feed = Uri.tryParse(args[3]);
+    if (feed == null) {
+      stderr.writeln('Invalid HTTPS feed URL');
+      exitCode = 64;
+      return;
+    }
+    late final Publication source;
+    try {
+      source = await Publication.open(
+        File(args[1]),
+        SimplePublicKey(base64Decode(args[2]), type: KeyPairType.ed25519),
+      );
+    } on Exception {
+      stderr.writeln('Check the signed manifest and public key');
+      exitCode = 1;
+      return;
+    }
+    final client = http.Client();
+    try {
+      await verifyRemoteAssets(source, feed, client);
+      stdout.writeln(
+        jsonEncode({
+          'verified': true,
+          'version': source.release.version,
+          'sequence': source.release.sequence,
+        }),
+      );
+    } on FormatException catch (error) {
+      stderr.writeln(error.message);
+      exitCode = 1;
+    } finally {
+      client.close();
+    }
+    return;
+  }
   if (args.isNotEmpty && args.first == 'fetch-previous') {
     if (args.length != 4 ||
         args[3].startsWith('--') ||
@@ -585,7 +627,7 @@ Future<void> main(List<String> args) async {
   if (args.length != 2 ||
       !['sign', 'plan', 'pack', 'build'].contains(args.first)) {
     stderr.writeln(
-      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
+      'update_kit publish out/update.json publicKey owner/repo [--dry-run]\nupdate_kit verify update.json publicKey\nupdate_kit verify-remote MANIFEST PUBLIC HTTPS_FEED\nupdate_kit bind entry.dart ClassName\nupdate_kit gate|promote|withdraw update.json publicKey config.json < private.key\nupdate_kit plan|pack|build config.json|update_kit.yaml\nupdate_kit runtime-config update_kit.yaml\nupdate_kit check-bundle update_kit.yaml BUNDLE RUNNER\nupdate_kit seal root app version entry < private.key\nupdate_kit keygen > private.key\nupdate_kit sign release.json < private.key > update.json',
     );
     exitCode = 64;
     return;
