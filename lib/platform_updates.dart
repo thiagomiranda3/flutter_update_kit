@@ -2,6 +2,7 @@
 library;
 
 export 'src/check_history.dart' show CheckHistory;
+export 'src/desktop_config.dart' show DesktopConfig;
 export 'src/github_releases.dart' show GitHubReleases;
 export 'src/platform_contract.dart'
     show

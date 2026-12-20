@@ -14,6 +14,7 @@ Future<void> main(List<String> args) async {
   }
   const excluded = {
     'lib/pack.dart',
+    'lib/src/project_config.dart',
     'lib/aot_patch.dart',
     'lib/aot_plan.dart',
     'lib/src/macos_build.dart',
@@ -34,7 +35,7 @@ Future<void> main(List<String> args) async {
       ].contains(line);
     }
     if (!omit &&
-        !RegExp(r'^  (analyzer|dart_eval|flutter_eval):').hasMatch(line)) {
+        !RegExp(r'^  (analyzer|dart_eval|flutter_eval|yaml):').hasMatch(line)) {
       runtime.writeln(line);
     }
   }
