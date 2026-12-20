@@ -425,22 +425,42 @@ Future<void> main(List<String> args) async {
     return;
   }
   if (args.length >= 2 && args.first == 'publish' && args[1] == '--provider') {
+    const usage =
+        'publish --provider github|local|static MANIFEST PUBLIC DEST [--dry-run] '
+        '[--promote] [--previous-public-key KEY]';
     if (args.length < 6 ||
         args[5].trim().isEmpty ||
         args[5].startsWith('--') ||
-        !const {'github', 'static', 'local'}.contains(args[2]) ||
-        args
-            .skip(6)
-            .any(
-              (f) =>
-                  f != '--dry-run' && (args[2] != 'static' || f != '--promote'),
-            ) ||
-        args.skip(6).toSet().length != args.length - 6) {
-      stderr.writeln(
-        'publish --provider github|local|static MANIFEST PUBLIC DEST [--dry-run] [--promote]',
-      );
+        !const {'github', 'static', 'local'}.contains(args[2])) {
+      stderr.writeln(usage);
       exitCode = 64;
       return;
+    }
+    final flags = <String>{};
+    SimplePublicKey? previous;
+    for (var i = 6; i < args.length; i++) {
+      final option = args[i];
+      if (!flags.add(option) ||
+          !(option == '--dry-run' ||
+              (args[2] == 'static' &&
+                  (option == '--promote' ||
+                      option == '--previous-public-key')))) {
+        stderr.writeln(usage);
+        exitCode = 64;
+        return;
+      }
+      if (option == '--previous-public-key') {
+        try {
+          if (++i == args.length) throw const FormatException();
+          final bytes = base64Decode(args[i]);
+          if (bytes.length != 32) throw const FormatException();
+          previous = SimplePublicKey(bytes, type: KeyPairType.ed25519);
+        } on FormatException {
+          stderr.writeln('Expected the previous base64 Ed25519 public key');
+          exitCode = 64;
+          return;
+        }
+      }
     }
     if (args[2] == 'github') {
       return main(['publish', ...args.skip(3)]);
@@ -451,7 +471,6 @@ Future<void> main(List<String> args) async {
     );
     final source = await Publication.open(File(args[3]), key);
     final destination = Directory(args[5]).absolute;
-    final flags = args.skip(6);
     final dry = flags.contains('--dry-run');
     final promote = flags.contains('--promote');
     if (args[2] == 'local') {
@@ -469,6 +488,7 @@ Future<void> main(List<String> args) async {
         destination,
         promote: promote,
         preview: dry,
+        previousPublicKey: previous,
       );
     }
     stdout.writeln(

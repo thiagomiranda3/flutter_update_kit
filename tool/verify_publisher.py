@@ -157,6 +157,39 @@ build:
           'Unexpected cached baseline')
     Path(previous['autoMapFrom']).write_bytes(b'damaged')
     run(*lookup, success=False)
+    # Rotate the static feed using public keys only. Existing clients must
+    # receive the new key via a trusted host update before this step.
+    replacement, next_public = keygen()
+    rotated = root / 'rotation'
+    rotated.mkdir()
+    next_image = rotated / "demo-1.2.AppImage"
+    next_image.write_bytes(b"replacement")
+    rotate_config = rotated / "release.json"
+    rotate_config.write_text(json.dumps(dict(app="demo", channel="stable", target="linux-x64",
+        version="1.2.0", sequence=8, installer=str(next_image))))
+    manifest = rotated / "update.json"
+    manifest.write_bytes(run("sign", rotate_config, data=replacement).stdout)
+    rotate = ["publish", "--provider", "static", manifest, next_public, static]
+    flag = "--previous-public-key"
+    for invalid in [[flag], [flag, public, flag, public], [flag, "PRIVATE-INVALID!"],
+                    [flag, "--promote"], [flag, "YWJj"]]:
+        rejected = run(*rotate, *invalid, success=False)
+        check(rejected.returncode == 64 and b"PRIVATE-INVALID" not in rejected.stderr,
+              "Expected rejection of malformed rotation flags")
+    for provider in ["github", "local"]:
+        rejected = run("publish", "--provider", provider, *rotate[3:], flag, public,
+                       "--dry-run", success=False)
+        check(rejected.returncode == 64, "Wrong provider accepted a rotation flag")
+    run(*rotate, success=False)
+    run(*rotate, flag, public, "--dry-run")
+    check(not (static / next_image.name).exists(), "Preview wrote rotated assets")
+    run(*rotate, flag, public)
+    run("verify", static / "update.json", public)
+    run(*rotate, "--promote", success=False)
+    run(*rotate, "--promote", flag, public)
+    run(*rotate, flag, public, "--promote")
+    run("verify", static / "update.json", next_public)
+    run("verify", static / "update.json", public, success=False)
     project.write_text(project.read_text() + "token: PRIVATE-PROJECT-INPUT\n")
     invalid = run("doctor", project, "--json", success=False)
     check(invalid.returncode == 1 and not json.loads(invalid.stdout)["ok"]

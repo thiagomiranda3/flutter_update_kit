@@ -27,7 +27,14 @@ final class Publication {
   Publication._(this.manifest, this.envelope, this.release, this._key);
 
   /// Read only the policy so a damaged release can still be withdrawn.
-  static Future<Publication> open(File file, SimplePublicKey key) async {
+  static Future<Publication> open(File file, SimplePublicKey key) =>
+      _read(file, key);
+
+  static Future<Publication> _read(
+    File file,
+    SimplePublicKey key, {
+    SimplePublicKey? previousPublicKey,
+  }) async {
     if (await _type(file) != FileSystemEntityType.file ||
         await file.length() > Release.maxManifestBytes) {
       throw const FormatException('Expected a bounded regular manifest file');
@@ -39,12 +46,22 @@ final class Publication {
       throw const FormatException('Oversized manifest');
     }
     final text = utf8.decode(bytes);
-    return Publication._(
-      file.absolute,
-      text,
-      await Release.verify(text, key),
-      key,
-    );
+    Future<Publication> verify(SimplePublicKey candidate) async =>
+        Publication._(
+          file.absolute,
+          text,
+          await Release.verify(text, candidate),
+          candidate,
+        );
+
+    // A retry may already see the promoted feed. Verify the same bounded
+    // snapshot with the operator's old key only if the current key fails.
+    try {
+      return await verify(key);
+    } on FormatException {
+      if (previousPublicKey == null) rethrow;
+      return verify(previousPublicKey);
+    }
   }
 
   Map<String, Artifact> get _members => {
@@ -92,9 +109,17 @@ final class Publication {
         .writeAsString(envelope, flush: true);
   }
 
-  Future<void> _validateTransition(File feed) async {
-    if (await _type(feed) == FileSystemEntityType.notFound) return;
-    final old = await Publication.open(feed, _key);
+  Future<void> _validateTransition(
+    File feed,
+    SimplePublicKey? previousPublicKey,
+  ) async {
+    if (await _type(feed) == FileSystemEntityType.notFound) {
+      if (previousPublicKey != null) {
+        throw const FormatException('Key rotation requires an existing feed');
+      }
+      return;
+    }
+    final old = await _read(feed, _key, previousPublicKey: previousPublicKey);
     if (old.envelope == envelope) return;
     final previous = old.release;
     if (previous.app != release.app ||
@@ -118,16 +143,29 @@ final class Publication {
 
   /// Write new assets without changing update.json. Promotion rechecks
   /// every destination file and atomically replaces the feed last.
+  ///
+  /// Supply [previousPublicKey] only during an explicit signing-key rotation.
+  /// It authorizes verification of the existing destination feed for this
+  /// call only. The new release must already be verified with the current key.
   Future<void> publishDirectory(
     Directory root, {
     required bool promote,
     bool preview = false,
+    SimplePublicKey? previousPublicKey,
   }) async {
+    if (previousPublicKey != null &&
+        (previousPublicKey.type != KeyPairType.ed25519 ||
+            previousPublicKey.bytes.length != 32)) {
+      throw const FormatException('Expected an Ed25519 previous public key');
+    }
     await verifyFiles();
     final type = await _type(root);
     if (type != FileSystemEntityType.notFound &&
         type != FileSystemEntityType.directory) {
       throw const FormatException('Expected a regular publication directory');
+    }
+    if (previousPublicKey != null && type == FileSystemEntityType.notFound) {
+      throw const FormatException('Key rotation requires an existing feed');
     }
     if (promote && type == FileSystemEntityType.notFound) {
       throw const FormatException('Stage the release before promotion');
@@ -137,7 +175,7 @@ final class Publication {
       throw const FormatException('Keep the source outside the destination');
     }
     Future<void> apply(Directory? staging) async {
-      await _validateTransition(feed);
+      await _validateTransition(feed, previousPublicKey);
       for (final entry in _members.entries) {
         final file = File(p.join(root.path, entry.key));
         if (promote || await _type(file) != FileSystemEntityType.notFound) {
