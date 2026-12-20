@@ -1,7 +1,6 @@
 # Signed release feed v1
 
-This interoperable publisher profile describes the checkout extending
-`67638a2` and the behavior of the hosted `0.3.0-dev.1`, `dev.2` and
+This interoperable publisher profile describes `0.3.0-dev.4` and the behavior of the hosted `0.3.0-dev.1`, `dev.2` and
 `dev.3` clients. Test cases are in [feed-v1.json](../test/fixtures/feed-v1.json).
 The payloads describe an inert six-byte file containing the ASCII word
 `sample`. Never use a fixture verification key in a real application.
@@ -128,8 +127,8 @@ A valid withdrawal is a policy update even when there is no offer.
 
 ## Mandatory extensions and migration
 
-The checkout rejects a present `requiredFeatures` unless it is an empty
-array. **The three hosted previews ignore that member.** A new field alone
+Version `0.3.0-dev.4` rejects a present `requiredFeatures` unless it is an empty
+array. **The three earlier previews ignore that member.** A new field alone
 cannot keep older clients from acting on a release. Continue publishing
 compatible policies at the old URL. Deliver a supported, signed native
 upgrade that understands the next format, pinned keys and separate

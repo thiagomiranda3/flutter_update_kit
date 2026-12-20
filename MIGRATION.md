@@ -1,8 +1,9 @@
-# Upgrading to 0.3.0-dev.3
+# Upgrading to 0.3.0-dev.4
 
-See the [release notes](CHANGELOG.md) for the full list. Multiple-method
-bindings, `InstallerDriver`, `checkInterval` on `UpdatePrompt` and the
-profile space reserve require this preview. Use matching native
+See the [release notes](CHANGELOG.md) for the full list. When upgrading
+from dev.3, check the new [project settings](doc/project.md) and
+[feed compatibility rules](doc/feed-v1.md). Keep `requiredFeatures` empty
+for v1 clients. Use matching native
 plugins and Dart code from one revision. Build a fresh host before opting
 into relocated AOT blocks.
 
@@ -214,7 +215,7 @@ release drops the build suffix. A prerelease needs a channel other than
 The manifest asset is `update.json`. The key is a base64 Ed25519 public key.
 Unknown fields and conflicting delivery options fail validation.
 
-From an app with flutter_update_kit 0.3.0-dev.3 as a dependency, create
+From an app with flutter_update_kit 0.3.0-dev.4 as a dependency, create
 the assets directory and run the following in a shell with UTF-8 output.
 
 ```sh
@@ -409,7 +410,7 @@ to simple release filenames. Credentials, query parameters, fragments and
 redirects are rejected. Verification uses the local signed manifest and
 leaves the live feed untouched, even on the first release.
 
-For private hosting the development branch also accepts
+For private hosting, 0.3.0-dev.4 also accepts
 [`--get-urls-stdin`](doc/providers.md#check-private-gets-before-rollout). Keep
 the feed argument free of credentials and provide a separate JSON map of
 temporary GET URLs. Verification leaves the remote files untouched.

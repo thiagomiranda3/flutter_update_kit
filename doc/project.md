@@ -1,6 +1,6 @@
 # Desktop publishing from one project
 
-These additions require the checkout extending `67638a2`. See the
+These additions are available in `0.3.0-dev.4`. See the
 [desktop setup guide](../MIGRATION.md#use-one-desktop-project) for key
 generation, project bootstrap, the public asset and the manual driver.
 Start with the [minimal static project](../example/update_kit.linux.yaml)

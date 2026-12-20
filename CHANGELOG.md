@@ -1,4 +1,4 @@
-## Unreleased
+## 0.3.0-dev.4
 
 * Verify private desktop downloads and range responses with
   [`verify-remote --get-urls-stdin`](doc/providers.md#check-private-gets-before-rollout).

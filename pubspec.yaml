@@ -1,6 +1,6 @@
 name: flutter_update_kit
 description: Open-source Flutter updates for six platforms with store flows, web reloads, self-hosted desktop deltas, offline installs and supervised recovery.
-version: 0.3.0-dev.3
+version: 0.3.0-dev.4
 repository: https://github.com/thiagomiranda3/flutter_update_kit
 issue_tracker: https://github.com/thiagomiranda3/flutter_update_kit/issues
 topics:

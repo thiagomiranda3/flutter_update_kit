@@ -21,7 +21,7 @@ Shorebird comparisons. P0, P1 and P2 describe order within this queue.
 Use overlapping OSS checks as acceptance tests along the way. Keep the
 [release gates](BACKLOG.md#10--stable-release) in force.
 
-The queue started at `f744e07`. Recheck [unreleased changes](CHANGELOG.md)
+The queue started at `f744e07`. Recheck [release notes](CHANGELOG.md)
 and existing tests before each task. Command names and APIs below are
 proposals. Keep existing consumers, signed feeds and CLI invocations working.
 The publisher owns keys, distribution, traffic and support. All core flows
@@ -30,7 +30,7 @@ must work without a kit account, maintainer server or mandatory telemetry.
 **20 December 2026 checkpoint.** All local results below use implementation
 `6f5574c3a7448509c263380038018e50e69e50f6` on macOS arm64 with Flutter
 3.50.3 and Dart 3.14.3 unless a different revision or host is given.
-This checkout extends `67638a2`. The published preview is still 0.3.0-dev.3.
+These checks cover changes since `67638a2` for the 0.3.0-dev.4 preview.
 Clean archives passed static analysis, 477 package tests and five example
 tests. At `13b6039`, eight Chrome tests, five example tests, 22 Python tests
 and 15 feed cases in Node passed. The `94d48a3` revision added three portable

@@ -1,6 +1,6 @@
 # Move a supervised installation
 
-These instructions use the checkout extending `67638a2`. A portable update
+These instructions use `0.3.0-dev.4`. A portable update
 has its own detached bundle signature. The host must obtain approval and
 verify the distribution policy for the intended app, channel, version and
 target before staging. The portable launcher does not poll a server, verify

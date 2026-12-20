@@ -13,15 +13,14 @@ through differential downloads or offline media. Supervised desktop bundles
 can recover automatically after a failed launch. The kit requires no hosted
 account. You pay for your chosen storage and bandwidth.
 
-**[0.3.0-dev.3](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.3) is a preview.**
+**[0.3.0-dev.4](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.4) is a preview.**
 Mobile code updates go through the stores. Web updates reload the page.
 Desktop AOT patches are experimental. Full EXE installers have their own
 recovery behavior. See [release notes](CHANGELOG.md), [migration](MIGRATION.md),
 [platform setup](PLATFORMS.md), the [example](example/lib/main.dart),
 [release readiness](BACKLOG.md) and [remaining publisher work](PUBLISHER_STATUS.md).
 
-**Working from source.** Features in [Unreleased](CHANGELOG.md#unreleased)
-require this checkout. Start with [one project file](doc/project.md),
+**Publishing desktop updates.** Start with [one project file](doc/project.md),
 [build and recover three releases](doc/rehearsal.md) or compare
 [package formats](doc/exports.md) and [hosting options](doc/providers.md).
 The [macOS comparison](doc/comparison.md) measures startup with a stalled feed
@@ -55,7 +54,7 @@ covers interval changes and optional timestamp history.
 
 ```yaml
 dependencies:
-  flutter_update_kit: 0.3.0-dev.3
+  flutter_update_kit: 0.3.0-dev.4
 ```
 
 ```dart

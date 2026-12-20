@@ -1,11 +1,11 @@
 # Remaining work for Flutter Update Kit
 
 Development checkpoint for 20 December 2026. The
-[0.3.0-dev.3 preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.3)
-adds remote verification and static key rotation. See the [migration guide](MIGRATION.md)
+[0.3.0-dev.4 preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.4)
+adds desktop packaging, offline recovery and private download verification. See the [migration guide](MIGRATION.md)
 and the [roadmap](BACKLOG.md) for release criteria.
 
-## Development branch verification
+## Preview verification
 
 The [desktop tests](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970868)
 and [six platform builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637970899)
@@ -13,8 +13,7 @@ passed at `0254e7d` on 20 December 2026. The [web job](https://github.com/thiago
 confirmed 160/160 Pana points, all six platform tags, WebAssembly and
 Swift Package Manager. Local checks through `0254e7d` passed with 483 package
 tests, five example tests, 24 Python tests and 15 Node feed cases. The
-publication dry run reported zero warnings. The development branch keeps
-the published version unchanged.
+publication dry run reported zero warnings.
 
 ## Reproducible publisher checks
 
@@ -101,10 +100,10 @@ checks the saved request and restores two different selections.
   rerun platform CI, Pana and a dry run, and obtain release approval before
   publishing another permanent version.
 
-## What changed since the preview
+## What changed since 0.3.0-dev.3
 
 Implementation `6f5574c` and the retained-inventory rehearsal at `cc02cde`
-are source revisions on the development branch. The working backlog records evidence per criterion.
+are included in 0.3.0-dev.4. The working backlog records evidence per criterion.
 The [recovery drill](doc/providers.md#restore-the-retained-test-inventory-with-another-operator)
 passed on a clean, network-restricted copy with a second automated operator. Early results use disposable keys and profiles.
 Each CI link records its own source revision.
