@@ -1,4 +1,9 @@
-## Unreleased
+## 0.3.0-dev.2
+
+This preview adds desktop packaging and offline distribution, improves
+recovery and differential downloads, and expands the Flutter setup API.
+Review the [migration guide](MIGRATION.md) before upgrading. Desktop AOT
+patching is experimental. Mobile executable updates use the stores.
 
 * Adjust installer map ranking with `mapRequestCostBytes` or opt out
   of publishing installer maps with `disableInstallerMap`.

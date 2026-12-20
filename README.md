@@ -9,10 +9,9 @@ Check for Flutter updates with one API. Let users review a release, save
 their work and approve installation or reload. Keep your own desktop feed
 and signing keys. Mobile apps use the official stores for code delivery.
 
-**0.3.0-dev.1 is a preview.** The main branch also contains
-[unreleased changes](CHANGELOG.md), including adaptive AOT transfer,
+**0.3.0-dev.2 is a preview.** See the [release notes](CHANGELOG.md) for adaptive AOT transfer,
 offline recovery controls and localized prompts. See [migration](MIGRATION.md),
-[platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart)
+[platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart),
 [release readiness](BACKLOG.md) and [remaining publisher work](PUBLISHER_STATUS.md).
 
 <img src="doc/available.png" width="310" alt="Example offering version 1.1.0 with release notes"> <img src="doc/current.png" width="310" alt="Example showing the installed version after a simulated update">
@@ -26,13 +25,13 @@ offline recovery controls and localized prompts. See [migration](MIGRATION.md),
 | Windows | Signed HTTPS installer manifest | EXE or MSIX handoff |
 | Linux | Signed HTTPS installer manifest | AppImage replacement or DEB/RPM handoff |
 
-## Two setup examples on main
+## Two setup examples
 
 The [Flutter example](example/lib/main.dart) starts with a custom interface
 using `FlutterUpdateKit.setup`. Run it with `--dart-define=UPDATE_PROVIDER=true`
 to try `UpdateKitProvider` and the built-in prompt. Both use a simulated
 release by default. See [setup after the first frame](MIGRATION.md#start-after-the-first-flutter-frame)
-for explicit host configuration. These APIs require the current checkout.
+for explicit host configuration.
 
 Read `updates.status` and listen to `updates.statuses` to show progress,
 release versions, readiness and the next check. The [scheduling guide](MIGRATION.md#schedule-checks-and-show-status)
@@ -42,7 +41,7 @@ covers interval changes and optional timestamp history.
 
 ```yaml
 dependencies:
-  flutter_update_kit: 0.3.0-dev.1
+  flutter_update_kit: 0.3.0-dev.2
 ```
 
 ```dart
@@ -83,11 +82,11 @@ to omit the compiler and evaluators. The full package includes the publisher CLI
 
 ## Desktop distribution
 
-On main, use [one desktop project](MIGRATION.md#use-one-desktop-project)
+Use [one desktop project](MIGRATION.md#use-one-desktop-project)
 to generate public settings, check a Flutter bundle and build releases
 from `update_kit.yaml` on Windows and Linux.
 
-| Publisher task on main | Guide |
+| Publisher task | Guide |
 |---|---|
 | Package a Windows x64 EXE | [Inno Setup or NSIS](MIGRATION.md#package-a-windows-x64-installer) |
 | Package a Linux bundle | [AppImage](MIGRATION.md#package-a-linux-appimage) |
@@ -100,7 +99,7 @@ Choose delivery based on what changed and which capabilities the host already in
 
 * Ship a complete desktop build when changing native dependencies, the engine or the runner. On macOS, Sparkle manages the appcast, prompts, differential download, validation, installation and relaunch. Windows launches a verified EXE with interactive, Inno Setup and NSIS profiles. Linux replaces a writable AppImage and can start the new process.
 * Ship a smaller signed Dart bytecode module for a feature the host exposes. The host can remount it immediately or activate it on next launch. An unconfirmed trial rolls back on the next boot. If both saved copies fail verification, the host uses its embedded UI.
-* On the main branch, opt into [signed AOT patches](AOT.md) to replace compatible compiled Dart code at the next launch. The experiment requires a macOS loader or a Windows or Linux launcher and a complete native fallback. See [recovery after an unavailable patch](AOT.md#recover-a-missing-code-patch-on-desktop).
+* Opt into [signed AOT patches](AOT.md) to replace compatible compiled Dart code at the next launch. The experiment requires a macOS loader or a Windows or Linux launcher and a complete native fallback. See [recovery after an unavailable patch](AOT.md#recover-a-missing-code-patch-on-desktop).
 
 This is a developer preview. The delivery paths share release selection, while Sparkle has its own signed feed and trust configuration. There is no arbitrary Flutter AOT hot reload. Native plugins and unsupported Dart or Flutter APIs require a full build. Only run modules from publishers you trust. Signatures authenticate the publisher, they do not isolate malicious code or prevent a hang in the interpreter.
 
@@ -108,7 +107,7 @@ This is a developer preview. The delivery paths share release selection, while S
 
 Use Flutter 3.50.3 via FVM. Add this repository as a Git dependency named `flutter_update_kit` and pin a reviewed commit. Use Swift Package Manager for macOS. Import `package:flutter_update_kit/flutter_update_kit.dart` on desktop, `package:flutter_update_kit/eval.dart` for interpreted widgets and `package:flutter_update_kit/macos.dart` for Sparkle.
 
-Create one updater for each app process. Use an app-private support directory and one writer. On main, enable [exclusiveStorage](MIGRATION.md#coordinate-multiple-desktop-processes) in cooperating processes. Keep the same instance until shutdown. Use separate feeds per platform, architecture and channel. The kit persists a random bucket from 0 through 99 per installation. Concurrent first checks in one Dart isolate share this assignment. Pass an explicit cohort only to override it.
+Create one updater for each app process. Use an app-private support directory and one writer. Enable [exclusiveStorage](MIGRATION.md#coordinate-multiple-desktop-processes) in cooperating processes. Keep the same instance until shutdown. Use separate feeds per platform, architecture and channel. The kit persists a random bucket from 0 through 99 per installation. Concurrent first checks in one Dart isolate share this assignment. Pass an explicit cohort only to override it.
 
 ```dart
 final kit = UpdateKit(
@@ -256,7 +255,7 @@ gh release upload v1.1.0 macos-arm64.json dist/view.evc appcast.xml dist/demo-1.
 
 Set `"differential": true` when signing an installer to include hashes for aligned 2 MiB blocks. Call `await kit.download(offer, reuseFrom: previousFile)` with a previously downloaded installer or the installed AppImage. Matching blocks may be reused at different offsets or repeated. They are copied locally and contiguous changed blocks are fetched via HTTP ranges. If the server ignores Range, the partial output is reset and the complete file is fetched. The final signed digest is always checked. The Windows seed must be the previous setup executable, not an installed program. Progress measures bytes assembled including reused blocks. Sparkle handles macOS deltas independently.
 
-On the main branch, set `reusePreviousInstaller: true` on `UpdateKit` to
+Set `reusePreviousInstaller: true` on `UpdateKit` to
 locate the previous setup file automatically on Windows or Linux. Enable
 this before the first download and keep the same private storage directory
 in later releases. After an upgrade the kit looks up the exact running
@@ -352,7 +351,7 @@ python3 tool/pack_macos.py SDK_BIN KEY OLD.app NEW.app NEW_DIRECTORY https://hos
   `fvm flutter create --platforms=macos,linux,windows .` and
   `fvm flutter run -d macos` with the path dependency pointing to the kit.
 
-## Offline recovery controls on main
+## Offline recovery controls
 
 Use a signed snapshot when displaying a recovery choice. For a staged
 module or installer, call `discardStaged` before installer handoff. To

@@ -1,7 +1,7 @@
 # Remaining work for Flutter Update Kit
 
-Development checkpoint for 19 December 2026. The [published preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.1)
-and the [unreleased changes](CHANGELOG.md) have different capabilities.
+Development checkpoint for 19 December 2026. The [previous preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.1)
+and the [0.3.0-dev.2 release](CHANGELOG.md) have different capabilities.
 Use [the migration guide](MIGRATION.md) to reproduce the current flows.
 See [the roadmap](BACKLOG.md) for the full release criteria.
 

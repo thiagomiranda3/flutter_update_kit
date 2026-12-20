@@ -1,8 +1,8 @@
-# Moving from 0.2.0-dev.1 to 0.3.0-dev.1
+# Upgrading to 0.3.0-dev.2
 
-This checkout includes [unreleased changes](CHANGELOG.md). Multiple-method
+See the [release notes](CHANGELOG.md) for the full list. Multiple-method
 bindings, `InstallerDriver`, `checkInterval` on `UpdatePrompt` and the
-profile space reserve require this development code. Use matching native
+profile space reserve require this preview. Use matching native
 plugins and Dart code from one revision. Build a fresh host before opting
 into relocated AOT blocks.
 
@@ -25,7 +25,7 @@ key at runtime. Only embed the public key in a real client.
 
 ## Start after the first Flutter frame
 
-On main, import `package:flutter_update_kit/setup.dart`. Choose one owner.
+Import `package:flutter_update_kit/setup.dart`. Choose one owner.
 Keep it alive across navigation. Supply your installed version and
 storefront, plus a signed `DesktopFeed` on Windows and Linux. A Flutter
 version such as `1.2.3+45` stays visible in status. Windows and Linux
@@ -179,7 +179,7 @@ and Linux handoff probes check contention immediately before approval.
 
 ## Use one desktop project
 
-This first schema on main covers Windows and Linux installers, with
+This schema covers Windows and Linux installers, with
 optional AOT planning. Use a trusted local file beside the Flutter
 `pubspec.yaml`. Copy the [static Linux example](example/update_kit.linux.yaml)
 or the [GitHub Windows example](example/update_kit.windows.yaml) to
@@ -197,7 +197,7 @@ release drops the build suffix. A prerelease needs a channel other than
 The manifest asset is `update.json`. The key is a base64 Ed25519 public key.
 Unknown fields and conflicting delivery options fail validation.
 
-From an app with the full development checkout as a dependency, create
+From an app with flutter_update_kit 0.3.0-dev.2 as a dependency, create
 the assets directory and run the following in a shell with UTF-8 output.
 
 ```sh
@@ -452,7 +452,7 @@ locate the included Python scripts.
 
 ### Package a Windows x64 installer
 
-On main, start with a Windows project as above. Bundle the generated
+Start with a Windows project as above. Bundle the generated
 runtime asset and build a clean Flutter release for Windows x64. Keep
 private files, previous releases and output paths outside the bundle.
 
@@ -508,7 +508,7 @@ The AOT supervisor's rollback guarantees do not apply to EXE installation.
 
 ### Package a Linux AppImage
 
-On main the `release` command accepts an existing Flutter Linux release
+The `release` command accepts an existing Flutter Linux release
 bundle. Use the static or GitHub project settings above and add this
 mapping in place of the source planner inputs.
 
@@ -749,7 +749,7 @@ retained without a map. The optional AOT planner compares the chosen
 installer's body bytes against the patch size. Clients with a different
 baseline may see different savings.
 
-On main, set `build.mapRequestCostBytes` alongside `autoMapFrom` to
+Set `build.mapRequestCostBytes` alongside `autoMapFrom` to
 weight requests differently for this release. The legacy JSON key has
 the same name. Zero ranks the client's viable strategies by body and
 manifest bytes alone. For a rough latency estimate, multiply expected
