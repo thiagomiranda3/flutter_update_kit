@@ -265,6 +265,82 @@ void main() {
     );
   }
 
+  testWidgets('provider ignores results from replaced and unmounted sessions', (
+    tester,
+  ) async {
+    final errors = <Object>[];
+    final drivers = List.generate(3, (_) => _PendingSetup());
+    for (final driver in drivers) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: UpdateKitProvider(
+              version: '1',
+              updates: PlatformUpdates.withDriver(driver),
+              onError: errors.add,
+              child: const Text('Host'),
+            ),
+          ),
+        ),
+      );
+      expect(driver.checks, 1);
+    }
+    drivers.first.pending.complete(const PlatformOffer('old'));
+    drivers[1].pending.completeError(StateError('late'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update old'), findsNothing);
+    expect(find.text('Host'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    drivers.last.pending.complete(const PlatformOffer('unmounted'));
+    await tester.pump();
+    expect(errors, isEmpty);
+    expect(drivers.map((d) => d.disposed), [1, 1, 1]);
+  });
+
+  for (final stale in [false, true]) {
+    testWidgets(
+      'provider requires fresh approval after save veto or replacement, stale=$stale',
+      (tester) async {
+        final driver = _Driver()..build = '201';
+        final session = PlatformUpdates.withDriver(driver);
+        final saved = Completer<bool>();
+        var saves = 0;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: UpdateKitProvider(
+                version: '1',
+                updates: session,
+                beforeApply: () async =>
+                    ++saves == 1 ? await saved.future : true,
+                child: const Text('Host'),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Update'));
+        await tester.pump();
+        if (stale) {
+          driver.build = '202';
+          await session.check();
+        }
+        saved.complete(stale);
+        await tester.pumpAndSettle();
+        expect(driver.starts, 0);
+        expect(
+          find.text(stale ? 'Update 2 (202)' : 'Update 2 (201)'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Update'));
+        await tester.pumpAndSettle();
+        expect(saves, 2);
+        expect(driver.starts, 1);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('disposing before the first frame keeps setup offline', (
     tester,
   ) async {
@@ -1375,7 +1451,7 @@ void main() {
   });
 
   testWidgets(
-    'a mandatory desktop download can stop without bypassing the prompt',
+    'a mandatory provider download can stop without bypassing the prompt',
     (tester) async {
       final driver = _Controlled()..phase = 'idle';
       final session = PlatformUpdates.withDriver(driver);
@@ -1383,7 +1459,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: UpdatePrompt(
+            body: UpdateKitProvider(
+              version: '1',
               updates: session,
               labels: UpdatePromptLabels.ptBR,
               child: const Text('Workspace'),
@@ -1391,7 +1468,7 @@ void main() {
           ),
         ),
       );
-      await tester.pump();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Atualizar'));
       await tester.pump();
       await tester.pump();
