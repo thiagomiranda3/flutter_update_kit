@@ -1,5 +1,9 @@
 ## Unreleased
 
+* Track release checks, transfer progress, desktop speed and pending restart
+  with `PlatformUpdates.status` and `statuses`. Change the headless interval
+  with `setCheckInterval` and opt into timestamp persistence with `CheckHistory`.
+
 * Use `UpdateKitProvider` or `FlutterUpdateKit.setup` from `setup.dart`
   for optional checks after the first Flutter frame.
 

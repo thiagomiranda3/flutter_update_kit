@@ -61,12 +61,80 @@ updates = FlutterUpdateKit.setup(
 );
 ```
 
-The startup callbacks apply only to this first check. A null offer means
-the app is current. Use `checkOnStart: false` for manual checks only.
+With the default configuration the callbacks apply to the startup check.
+A null offer means the app is current. Use `checkOnStart: false` without
+an interval for manual checks only.
 After explicit approval, pass the displayed object to
 `updates.apply(expected: offer)`. For desktop downloads you can use
 `updates.stage(expected: offer)` and check again before restart. Never
 attach a second automatic prompt or scheduler to the same session.
+
+### Schedule checks and show status
+
+Use `checkInterval: const Duration(hours: 6)` to repeat automatic checks.
+The prompt schedules in the foreground and refreshes on resume. Rebuild it
+with another interval to change the schedule. Headless setup runs a Dart
+timer while the isolate can execute. It cannot wake a suspended process.
+Set `updates.setCheckInterval(duration)` on a headless session, or pass
+`null` to stop polling. Automatic callbacks also receive periodic results.
+Manual requests return their own futures. The headless timer restarts after
+a check, stage or apply finishes and respects the driver's retry delay.
+Polling never approves a download or restart.
+
+Use `updates.status` as the initial state and subscribe to `updates.statuses`
+for changes. A settings page can show the latest attempt and success,
+scheduled time and retry deadline in local time. The dates are UTC.
+Treat errors as private and use your own localized messages.
+
+```dart
+StreamBuilder<PlatformStatus>(
+  initialData: updates.status,
+  stream: updates.statuses,
+  builder: (context, snapshot) {
+    final status = snapshot.requireData;
+    return Text(status.pendingRestart == true
+        ? 'Update ready for review'
+        : status.offeredVersion ?? status.currentVersion ?? 'Unknown');
+  },
+)
+```
+
+`fraction` uses assembled bytes. Desktop `bytesPerSecond` measures the
+response body rate, excluding bytes reused from disk. A null value is
+unknown. Display pending restart only when the session has evidence of
+a staged installer or a Play download awaiting completion. Recheck and
+get fresh approval before installation. A store handoff alone cannot
+establish the installed version.
+
+### Remember check times
+
+Optionally supply the same `history` parameter to either setup path. Use a
+separate preference key for each app, channel and feed. Load the string
+with the host's existing preferences API and keep the object stable.
+
+```dart
+final history = CheckHistory(
+  initial: preferences.getString(historyKey),
+  save: (value) async {
+    await preferences.setString(historyKey, value);
+  },
+);
+```
+
+The bounded record contains a schema number and the last completed
+attempt and success timestamps. No credentials, error text, offers, timers,
+approvals or restart decisions survive through this preference. Missing
+or damaged records start empty. Check `history.writeError` after
+`await history.flush()` to diagnose persistence failures. Headless
+`await updates.close()` also drains writes. Avoid awaiting either operation
+from the storage callback itself.
+
+For Windows and Linux use `DesktopFeed.channel` to opt into a signed
+channel and `accessToken` for a short-lived bearer credential per request.
+Keep the token in the callback. Static feeds reject redirects. GitHub
+Releases uses the credential for API requests and drops it for the CDN.
+Configure Sparkle channels with `MacUpdates.start` before using the
+macOS adapter. Store distribution tracks remain managed by the stores.
 
 ## Verify upgrades and rollback against the published preview
 

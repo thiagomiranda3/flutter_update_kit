@@ -34,6 +34,10 @@ to try `UpdateKitProvider` and the built-in prompt. Both use a simulated
 release by default. See [setup after the first frame](MIGRATION.md#start-after-the-first-flutter-frame)
 for explicit host configuration. These APIs require the current checkout.
 
+Read `updates.status` and listen to `updates.statuses` to show progress,
+release versions, readiness and the next check. The [scheduling guide](MIGRATION.md#schedule-checks-and-show-status)
+covers interval changes and optional timestamp history.
+
 ## Start with one session
 
 ```yaml
