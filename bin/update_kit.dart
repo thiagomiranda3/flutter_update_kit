@@ -12,12 +12,14 @@ import 'package:flutter_update_kit/runner_patch.dart';
 import 'package:flutter_update_kit/src/appimage_build.dart';
 import 'package:flutter_update_kit/src/github_releases.dart'
     show releaseFilename;
+import 'package:flutter_update_kit/src/previous_release.dart';
 import 'package:flutter_update_kit/src/project_bundle.dart';
 import 'package:flutter_update_kit/src/project_config.dart';
 import 'package:flutter_update_kit/src/project_doctor.dart';
 import 'package:flutter_update_kit/src/publication.dart';
 import 'package:flutter_update_kit/src/windows_build.dart';
 import 'package:flutter_update_kit/supervisor.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 // FormatException from the base64 decoder can include the original input.
@@ -155,6 +157,42 @@ Future<void> _sparkle(List<String> args, {required bool verify}) async {
 }
 
 Future<void> main(List<String> args) async {
+  if (args.isNotEmpty && args.first == 'fetch-previous') {
+    if (args.length != 4 ||
+        args[3].startsWith('--') ||
+        args[3].trim().isEmpty ||
+        (args[2].startsWith('--') && args[2] != '--feed')) {
+      stderr.writeln('update_kit fetch-previous PROJECT MANIFEST|--feed CACHE');
+      exitCode = 64;
+      return;
+    }
+    final project = await readProject(File(args[1]));
+    final client = args[2] == '--feed' ? http.Client() : null;
+    try {
+      final previous = await fetchPrevious(
+        project,
+        Directory(args[3]),
+        manifest: client == null ? File(args[2]) : null,
+        client: client,
+      );
+      stdout.writeln(
+        jsonEncode(
+          previous == null
+              ? {'available': false, 'reason': 'no-installer'}
+              : {
+                  'available': true,
+                  'cached': previous.cached,
+                  'version': previous.version,
+                  'sha256': previous.digest,
+                  'autoMapFrom': previous.file.path,
+                },
+        ),
+      );
+    } finally {
+      client?.close();
+    }
+    return;
+  }
   if (args.isNotEmpty && args.first == 'verify-sparkle') {
     return _sparkle(args, verify: true);
   }

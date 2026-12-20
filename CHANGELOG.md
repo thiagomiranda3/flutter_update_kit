@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Fetch an older signed installer for differential builds with
+  `fetch-previous`. Recheck content-addressed cache entries before reuse.
+
 * Read signed offline releases with `UpdateKit(offlineDirectory: ...)`.
   Reuse local blocks and verify the staged installer in private storage.
 

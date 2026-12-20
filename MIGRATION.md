@@ -311,6 +311,32 @@ signing. Increase the sequence for each new release. Update
 retains the name `update.json`. Omit this option to keep existing names.
 The signing-only command does not rename input files.
 
+### Fetch an earlier installer on a clean build machine
+
+Use the **new** project's pubspec version, app ID, channel, architecture
+and ABI. Pass a previously published manifest with the original installer
+beside it. For an explicitly configured public HTTPS feed, replace the
+manifest path with `--feed`. The network mode accepts direct downloads
+only. Use a local copy of the release for authenticated GitHub downloads.
+
+```sh
+fvm dart run flutter_update_kit:update_kit fetch-previous update_kit.yaml \
+  site/update.json .installer-cache
+```
+
+Read `autoMapFrom` from the JSON output and set it under `build` before
+running the release command. The publisher verifies the signed manifest
+every time and checks the cached installer against its signed SHA-256
+digest. It checks version order and any configured sequence. It refuses
+revoked versions, incompatible feeds, changed files and invalid cache hits.
+Keep the private cache outside the app bundle and exported files.
+
+On the first publication, omit the lookup and ship a full installer.
+A verified module-only release reports `available: false`. A missing or
+invalid manifest is an error. This operation retrieves only the previous
+installer. AOT comparisons need the original desktop build trees, and the
+module planner still needs the source trees.
+
 ### Export and promote a verified desktop feed
 
 Use a separate, trusted directory per application, target and channel.

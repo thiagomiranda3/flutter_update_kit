@@ -150,7 +150,12 @@ Future<ProjectReport> diagnoseProject(
   return report;
 }
 
-Future<List<int>> _read(http.Client client, Uri uri, {int? total}) async {
+/// Bound a direct HTTPS manifest or one-byte Range probe.
+Future<List<int>> readProjectResponse(
+  http.Client client,
+  Uri uri, {
+  int? total,
+}) async {
   final abort = Completer<void>();
   const timeout = Duration(seconds: 10);
   final request = http.AbortableRequest('GET', uri, abortTrigger: abort.future)
@@ -193,7 +198,7 @@ Future<void> _probe(
 ) async {
   final url = config.feed!;
   final release = await Release.verify(
-    utf8.decode(await _read(client, url)),
+    utf8.decode(await readProjectResponse(client, url)),
     SimplePublicKey(base64Decode(config.publicKey), type: KeyPairType.ed25519),
   );
   if (release.app != config.app ||
@@ -208,10 +213,18 @@ Future<void> _probe(
   }
   final asset = release.installer!;
   try {
-    await _read(client, url.resolve(asset.name), total: asset.size);
+    await readProjectResponse(
+      client,
+      url.resolve(asset.name),
+      total: asset.size,
+    );
     if (asset.hasZstd) {
       final size = asset.chunks.fold<int>(0, (sum, c) => sum + c.frameSize!);
-      await _read(client, url.resolve('${asset.name}.zst'), total: size);
+      await readProjectResponse(
+        client,
+        url.resolve('${asset.name}.zst'),
+        total: size,
+      );
     }
     report._add(
       'range',
