@@ -6,12 +6,43 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/setup.dart';
 import 'package:flutter_update_kit/src/web_driver.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  testWidgets('setup starts one browser check after the frame without reload', (
+    tester,
+  ) async {
+    var requests = 0;
+    var reloads = 0;
+    final driver = BrowserUpdatePlugin(
+      '1.0.0',
+      Uri.base,
+      () => reloads++,
+      MockClient((_) async {
+        requests++;
+        return http.Response('{"version":"2.0.0"}', 200);
+      }),
+    );
+    final seen = <Object?>[];
+    final session = FlutterUpdateKit.setup(
+      version: '1.0.0',
+      updates: PlatformUpdates.withDriver(driver),
+      onChecked: seen.add,
+      onError: seen.add,
+    );
+    addTearDown(session.close);
+    expect(requests, 0);
+    await tester.pump();
+    await tester.pump();
+    expect(requests, 1);
+    expect(seen, [session.available]);
+    expect(session.available?.version, '2.0.0');
+    expect(reloads, 0);
+  });
+
   test(
     'a deployment rate limit covers cache-busted URLs and blocks reload',
     () async {

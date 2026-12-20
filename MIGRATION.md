@@ -23,6 +23,51 @@ for updates, download the signed overlay and apply it. The app changes the
 title and the theme without replacing your draft. The demo generates a fixture
 key at runtime. Only embed the public key in a real client.
 
+## Start after the first Flutter frame
+
+On main, import `package:flutter_update_kit/setup.dart`. Choose one owner.
+Keep it alive across navigation. Supply your installed version and
+storefront, plus a signed `DesktopFeed` on Windows and Linux.
+
+```dart
+UpdateKitProvider(
+  version: installedVersion,
+  desktop: desktopFeed,
+  country: 'BR',
+  labels: UpdatePromptLabels.ptBR,
+  beforeApply: saveDraft,
+  child: const HomePage(),
+)
+```
+
+Place the provider inside a Material app. It owns its session and shows
+the existing update prompt. Access it below the provider with
+`UpdateKitProvider.of(context)`. Keep the desktop configuration stable
+across builds. A new configuration replaces the session. An optional
+`updates` argument transfers ownership of an existing dedicated session.
+Pass it instead of `desktop` for a custom adapter.
+
+For your own UI, call the following from `initState` after initializing the
+Flutter binding. Store the returned session and call `updates.dispose()`
+at shutdown. Neither API waits for a release server to render the app.
+
+```dart
+updates = FlutterUpdateKit.setup(
+  version: installedVersion,
+  desktop: desktopFeed,
+  country: 'BR',
+  onChecked: displayOffer,
+  onError: showCheckFailure,
+);
+```
+
+The startup callbacks apply only to this first check. A null offer means
+the app is current. Use `checkOnStart: false` for manual checks only.
+After explicit approval, pass the displayed object to
+`updates.apply(expected: offer)`. For desktop downloads you can use
+`updates.stage(expected: offer)` and check again before restart. Never
+attach a second automatic prompt or scheduler to the same session.
+
 ## Verify upgrades and rollback against the published preview
 
 Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if

@@ -121,6 +121,9 @@ class UpdatePrompt extends StatefulWidget {
   /// a pending signed desktop deadline can still trigger a refresh.
   final Duration? checkInterval;
 
+  /// Wait until the first frame before starting the initial check.
+  final bool deferFirstCheck;
+
   /// Local host policy that can require an eligible update.
   final bool Function(PlatformOffer)? require;
 
@@ -143,6 +146,7 @@ class UpdatePrompt extends StatefulWidget {
     this.checkInterval,
     this.onError,
     this.beforeApply,
+    this.deferFirstCheck = false,
     this.separateDownload = false,
     this.labels = const UpdatePromptLabels(),
   });
@@ -163,6 +167,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
   Timer? _retryDelay;
   DateTime? _checkStarted;
   bool _foreground = true;
+  bool _waitingForFrame = false;
 
   void _validateInterval() {
     final interval = widget.checkInterval;
@@ -275,7 +280,16 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
         unawaited(_check());
       }
     });
-    unawaited(_check());
+    _waitingForFrame = widget.deferFirstCheck;
+    if (!_waitingForFrame) {
+      unawaited(_check());
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation) return;
+      _waitingForFrame = false;
+      unawaited(_check());
+    });
   }
 
   @override
@@ -290,7 +304,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       value.mandatory || value.resume || (widget.require?.call(value) ?? false);
   Future<void> _check() async {
     _timer?.cancel();
-    if (!mounted || !_foreground) return;
+    if (!mounted || !_foreground || _waitingForFrame) return;
     if (_busy) {
       _refresh = true;
       return;

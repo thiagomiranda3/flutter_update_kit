@@ -4,13 +4,62 @@ import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_update_kit/desktop.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/setup.dart';
 import 'package:flutter_update_kit/widgets.dart';
 import 'package:http/http.dart' as http;
 
 void main() {
+  for (final offline in [false, true]) {
+    testWidgets(
+      'provider preserves typing during deferred startup, offline=$offline',
+      (tester) async {
+        final driver = _PendingDriver();
+        final updates = PlatformUpdates.withDriver(driver);
+        final errors = <Object>[];
+        Widget page() => MaterialApp(
+          home: Scaffold(
+            body: UpdateKitProvider(
+              version: '1.0.0',
+              updates: updates,
+              onError: errors.add,
+              child: Builder(
+                builder: (context) {
+                  expect(UpdateKitProvider.of(context), same(updates));
+                  return const TextField();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(page());
+        expect(driver.checks, 1);
+        expect(driver.phase, SchedulerPhase.postFrameCallbacks);
+        final editor = tester.element(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), 'unsent draft');
+        await tester.pumpWidget(page());
+        expect(driver.checks, 1);
+        if (offline) {
+          driver.pending.completeError(const SocketException('offline'));
+        } else {
+          driver.pending.complete(const PlatformOffer('2.0.0'));
+        }
+        await tester.pumpAndSettle();
+        if (!offline) {
+          await tester.tap(find.text('Later'));
+          await tester.pumpAndSettle();
+        }
+        expect(errors, offline ? hasLength(1) : isEmpty);
+        expect(tester.element(find.byType(TextField)), same(editor));
+        expect(find.text('unsent draft'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        expect(driver.disposals, 1);
+      },
+    );
+  }
+
   testWidgets('screen swap keeps the route, form text and selection', (
     tester,
   ) async {
@@ -228,4 +277,22 @@ class _CoolingKit extends _DelayedKit {
     version: null,
     error: TimeoutException('private server details'),
   );
+}
+
+class _PendingDriver extends PlatformDriver {
+  final pending = Completer<PlatformOffer?>();
+  int checks = 0, disposals = 0;
+  SchedulerPhase? phase;
+  @override
+  Future<PlatformOffer?> check() {
+    checks++;
+    phase = SchedulerBinding.instance.schedulerPhase;
+    return pending.future;
+  }
+
+  @override
+  Future<bool> apply(PlatformOffer offer, {required bool immediate}) async =>
+      fail('Unexpected install');
+  @override
+  void dispose() => disposals++;
 }

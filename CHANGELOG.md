@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Use `UpdateKitProvider` or `FlutterUpdateKit.setup` from `setup.dart`
+  for optional checks after the first Flutter frame.
+
 * Display both installation checks in a localized `LauncherRecoveryPanel`
   from an independent Flutter launcher, with optional host repair options.
 

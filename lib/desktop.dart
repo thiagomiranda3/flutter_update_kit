@@ -9,10 +9,16 @@ import 'package:flutter_update_kit/diagnostics.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
 import 'package:http/http.dart' as http;
 
+import 'src/setup_binding.dart' as binding;
+
 export 'src/installer_driver.dart' show InstallerDriver;
 
 /// Owns the check timer and diagnostics for one updater.
 class FlutterUpdateKit {
+  /// Creates a Flutter platform session immediately. The optional startup
+  /// check runs after a frame. Import setup.dart in cross-platform hosts.
+  static const setup = binding.setup;
+
   /// Use for explicit checks, downloads and installation after user consent.
   final AutoUpdater updater;
 

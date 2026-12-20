@@ -3,8 +3,10 @@ library;
 
 import 'dart:async';
 
-import 'src/native_driver.dart'
-    if (dart.library.js_interop) 'src/web_driver.dart';
+import 'src/setup_stub.dart'
+    if (dart.library.js_interop) 'src/web_driver.dart'
+    if (dart.library.ui) 'src/native_driver.dart'
+    show createDriver;
 import 'src/platform_contract.dart';
 
 export 'src/github_releases.dart' show GitHubReleases;
@@ -47,6 +49,9 @@ class PlatformUpdates {
 
   /// Uses an alternate delivery backend, for example a local test store.
   PlatformUpdates.withDriver(this._driver);
+
+  /// Whether disposal has begun. No further operations can be started.
+  bool get isClosed => _disposed;
 
   /// Last verified offer, cleared on refresh or accepted handoff.
   PlatformOffer? get available => _offer;

@@ -7,11 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_update_kit/overlay.dart';
-import 'package:flutter_update_kit/platform_updates.dart';
+import 'package:flutter_update_kit/setup.dart';
 import 'package:flutter_update_kit/src/platform_contract.dart'
     show MetadataReader;
 import 'package:flutter_update_kit/src/store_driver.dart';
-import 'package:flutter_update_kit/update_prompt.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -233,6 +232,53 @@ class _Pausable extends _Controlled implements PausableDownload {
 }
 
 void main() {
+  for (final disposeEarly in [false, true]) {
+    testWidgets(
+      'headless setup defers a shared check and suppresses late callbacks, disposed=$disposeEarly',
+      (tester) async {
+        final driver = _PendingSetup();
+        final seen = <Object?>[];
+        final session = FlutterUpdateKit.setup(
+          version: '1.0.0',
+          updates: PlatformUpdates.withDriver(driver),
+          onChecked: seen.add,
+          onError: seen.add,
+        );
+        addTearDown(session.dispose);
+        expect(driver.checks, 0);
+        await tester.pumpWidget(const SizedBox());
+        expect(driver.checks, 1);
+        final repeated = session.check();
+        final result = expectLater(
+          repeated,
+          disposeEarly ? throwsStateError : completion(isA<PlatformOffer>()),
+        );
+        expect(driver.checks, 1);
+        if (disposeEarly) session.dispose();
+        driver.pending.complete(const PlatformOffer('2.0.0'));
+        await tester.pump();
+        await result;
+        expect(seen, disposeEarly ? isEmpty : [session.available]);
+        await session.close();
+        expect(driver.disposed, 1);
+      },
+    );
+  }
+
+  testWidgets('disposing before the first frame keeps setup offline', (
+    tester,
+  ) async {
+    final driver = _PendingSetup();
+    final session = FlutterUpdateKit.setup(
+      version: '1.0.0',
+      updates: PlatformUpdates.withDriver(driver),
+    );
+    session.dispose();
+    await tester.pumpWidget(const SizedBox());
+    expect(driver.checks, 0);
+    expect(driver.disposed, 1);
+  });
+
   for (final action in ['check', 'stage', 'apply']) {
     test(
       'close drains $action exactly once and preserves its result',
@@ -1710,4 +1756,17 @@ void main() {
       },
     );
   }
+}
+
+class _PendingSetup extends _Driver {
+  final pending = Completer<PlatformOffer?>();
+  int disposed = 0;
+  @override
+  Future<PlatformOffer?> check() {
+    checks++;
+    return pending.future;
+  }
+
+  @override
+  void dispose() => disposed++;
 }
