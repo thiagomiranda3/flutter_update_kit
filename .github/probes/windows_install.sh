@@ -77,6 +77,8 @@ YAML
   if [[ $KIT_FORMAT == inno && $revision != 3 ]]; then
     "${sdk[@]}" dart run bin/update_kit.dart export msi "$bundle" "$work/msi-$revision" example/update_kit.yaml update_kit_example.exe "$work/wix/wix.exe"
     cp "$bundle/data/app.so" "$work/msi-$revision/original.so"
+    powershell.exe -NoProfile -NonInteractive -File tool/verify_windows_trust.ps1 \
+      -FlutterBundle "$bundle" -Revision "$revision" -FixtureOutput "$work/fixture-$revision.msix"
   fi
   "${publisher[@]}" doctor example/update_kit.yaml --json
   "${publisher[@]}" release windows-x64 example/update_kit.yaml < "$signer"

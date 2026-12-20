@@ -1,5 +1,9 @@
 # Build an unsigned MSIX from the inert CI probe without touching certificate stores.
-param([string]$FlutterBundle)
+param(
+    [string]$FlutterBundle,
+    [ValidateRange(1,2)][int]$Revision = 1,
+    [string]$FixtureOutput
+)
 $ErrorActionPreference = 'Stop'
 $sdkRoot = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
 $sdk = Get-ChildItem -LiteralPath $sdkRoot -Directory |
@@ -25,18 +29,19 @@ $output = Join-Path $work.FullName 'probe.msix'
 if ($FlutterBundle) {
     $runnerName = 'update_kit_example.exe'
     $project = 'example/update_kit.windows.yaml'
+    if ($FixtureOutput) { $project = 'example/update_kit.yaml' }
     $packageFolder = Join-Path $work.FullName 'export'
     $runner = Join-Path $FlutterBundle $runnerName
     if (!(Test-Path -LiteralPath $runner)) { throw 'Missing Flutter runner' }
     Get-ChildItem -LiteralPath $FlutterBundle -Force | Copy-Item -Destination $source.FullName -Recurse
     $wix = Get-Command wix.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($wix) {
+    if ($wix -and !$FixtureOutput) {
         $version = & $wix.Source --version
         if ($LASTEXITCODE -ne 0 -or $version -notmatch '^([5-9]|[1-9][0-9]+)\.') {
             $wix = $null
         }
     }
-    if ($wix) {
+    if ($wix -and !$FixtureOutput) {
         $msiFolder = Join-Path $work.FullName 'msi'
         dart pub global run fvm:main dart run bin/update_kit.dart export msi $FlutterBundle $msiFolder $project $runnerName $wix.Source
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath (Join-Path $msiFolder 'app.msi'))) {
@@ -87,7 +92,7 @@ if ($FlutterBundle) {
     # the real Flutter payload and that SDK extraction preserves its bytes.
     $xmlPath = Join-Path $source.FullName 'AppxManifest.xml'
     $xml = Get-Content -LiteralPath $xmlPath -Raw
-    $xml = $xml.Replace('Kit.Fixture', 'example.desktop').Replace('2.0.0.0', '1.0.0.0').Replace('probe.exe', $runnerName)
+    $xml = $xml.Replace('Kit.Fixture', 'example.desktop').Replace('2.0.0.0', "$Revision.0.0.0").Replace('probe.exe', $runnerName)
     Set-Content -LiteralPath $xmlPath -Value $xml -Encoding utf8
     dart pub global run fvm:main dart run bin/update_kit.dart export msix $source.FullName $packageFolder $project $runnerName $builder
     if ($LASTEXITCODE -ne 0) { throw 'MSIX export failed' }
@@ -99,6 +104,10 @@ if ($FlutterBundle) {
         $original = Get-FileHash -LiteralPath (Join-Path $FlutterBundle $file)
         $copy = Get-FileHash -LiteralPath (Join-Path $unpacked $file)
         if ($original.Hash -ne $copy.Hash) { throw 'Changed Flutter file after MSIX export' }
+    }
+    if ($FixtureOutput) {
+        if (Test-Path -LiteralPath $FixtureOutput) { throw 'Output exists' }
+        Copy-Item -LiteralPath $package -Destination $FixtureOutput
     }
     return
 }

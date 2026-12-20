@@ -7,6 +7,8 @@ on:
       - .github/workflows/windows_install.yml
       - .github/probes/windows_install.sh
       - .github/probes/windows_msi.ps1
+      - .github/probes/windows_msix.ps1
+      - tool/verify_windows_trust.ps1
       - .github/probes/windows_extra.ps1
       - .github/probes/windows_portable.ps1
       - .github/probes/windows_fixture.cjs
@@ -88,6 +90,10 @@ jobs:
         if: matrix.format == 'inno'
         shell: pwsh
         run: ./.github/probes/windows_msi.ps1
+      - name: Sign and install two MSIX packages with a disposable test publisher
+        if: matrix.format == 'inno'
+        shell: powershell
+        run: ./.github/probes/windows_msix.ps1
       - name: Check missing and declined prerequisites
         if: "!cancelled() && matrix.format == 'inno' && env.KIT_INSTALL_FIXTURE != ''"
         shell: pwsh
