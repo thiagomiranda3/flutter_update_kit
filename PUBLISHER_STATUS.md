@@ -77,9 +77,21 @@ checks the saved request and restores two different selections.
 
 ## Evidence to reuse
 
-- The [AppImage job](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50562780703/job/156016881715)
-  launched both Flutter versions through a staged directory and again
-  after disconnecting the offline export.
+The [three-version AppImage run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50564824880/job/156023326676)
+at `8a1a273` took 8 seconds for publisher setup and 23, 12 and 12 seconds
+for the Flutter builds. Each full installer was 8,911,352 bytes.
+
+| Source | Upgrade | HTTP body bytes | Requests (ranges) | Check + download | Handoff to frame |
+|---|---|---:|---:|---:|---:|
+| Loopback HTTPS | 1 → 2 | 4,924,576 | 8 (5) | 542 ms | 726 ms |
+| Loopback HTTPS | 2 → 3 | 4,924,588 | 8 (5) | 392 ms | 625 ms |
+| Offline export | 1 → 2 | 0 | 0 (0) | 380 ms | 539 ms |
+| Offline export | 2 → 3 | 0 | 0 (0) | 324 ms | 554 ms |
+
+Counts include manifest rechecks and exclude publisher traffic, headers
+and TLS overhead. The frame marker is polled every 100 ms. These are
+single-run measurements on a disposable runner with local storage.
+
 - [Inno Setup](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50561716427/job/156013572488)
   and [NSIS](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50561716427/job/156013572599)
   reopened the updated app and matched its AOT bytes on disposable Windows hosts.
