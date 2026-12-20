@@ -31,15 +31,28 @@ feed: https://fixture.invalid/update.json
 publicKey: "$public"
 build:
   format: appimage
+  versionedAssets: true
   out: "$work/release-$revision"
   sequence: $revision
 YAML
   if [[ $revision == 2 ]]; then
-    printf '  autoMapFrom: "%s/release-1/update_kit_example.AppImage"\n' "$work" >> example/update_kit.yaml
+    printf '  autoMapFrom: "%s/release-1/v1.0.0-1-update_kit_example.AppImage"\n' "$work" >> example/update_kit.yaml
   fi
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   (cd example && "${sdk[@]}" flutter build linux --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
   "${publisher[@]}" release linux-x64 example/update_kit.yaml example/build/linux/x64/release/bundle update_kit_example example/web/icons/Icon-192.png "$tool" "$runtime" < "$work/seed"
   "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
+  publish=("${publisher[@]}" publish --provider static "$work/release-$revision/update.json" "$public" "$work/site")
+  "${publish[@]}" --dry-run
+  "${publish[@]}"
+  if [[ $revision == 2 ]]; then
+    cmp "$work/site/update.json" "$work/release-1/update.json"
+  else
+    [[ ! -e "$work/site/update.json" ]]
+  fi
+  "${publish[@]}" --promote
+  "${publisher[@]}" verify "$work/site/update.json" "$public"
 done
-"${sdk[@]}" dart run tool/appimage_handoff.dart "$work/release-1" "$work/release-2" "$public"
+"${publisher[@]}" publish --provider local "$work/site/update.json" "$public" "$work/export"
+"${sdk[@]}" dart run tool/appimage_handoff.dart "$work/site" "$work/site" "$public"
+KIT_OFFLINE=1 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work/site" "$work/export" "$public"

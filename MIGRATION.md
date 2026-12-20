@@ -375,6 +375,8 @@ network fallback. A mounted network share still depends on the operating
 system's network connection. Use a separate trusted storage directory.
 If the drive disappears before staging finishes, reconnect and recheck.
 Once staged, the installer can be verified from private storage on restart.
+If you enable `recheckInstallers`, leave the media connected through
+handoff so the additional policy check can finish.
 
 Offline policy freshness is limited to the latest signed sequence already
 observed, the host's minimum sequence and the selected export. Show the

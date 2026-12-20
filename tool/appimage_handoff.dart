@@ -14,11 +14,12 @@ void require(bool value, String reason) {
 
 Future<void> main(List<String> args) async {
   if (!Platform.isLinux) throw UnsupportedError('Linux required');
-  const app = 'update_kit_example.AppImage';
+  const original = 'v1.0.0-1-update_kit_example.AppImage';
+  const app = 'v2.0.0-2-update_kit_example.AppImage';
   if (args.length == 3) {
     final root = await Directory.systemTemp.createTemp('appimage-ci-');
     try {
-      final image = await File(p.join(args.first, app))
+      final image = await File(p.join(args.first, original))
           .copy(p.join(root.path, 'installed.AppImage'));
       final env = {
         'APPIMAGE_EXTRACT_AND_RUN': '1',
@@ -62,12 +63,19 @@ Future<void> main(List<String> args) async {
         await current.resolveSymbolicLinks() == current.path,
     'Expected a private test installation',
   );
-  final first = await Artifact.fromFile(File(p.join(base, app)));
+  final first = await Artifact.fromFile(File(p.join(base, original)));
   require(
     (await Artifact.fromFile(current)).digest == first.digest,
     'Wrong base installation',
   );
-  final feed = await FixtureFeed.open(next, app);
+  final offline = Platform.environment['KIT_OFFLINE'] == '1';
+  final feed = offline ? null : await FixtureFeed.open(next, app);
+  final drive = await root.createTemp('drive-');
+  if (offline) {
+    for (final name in ['update.json', app]) {
+      await File(p.join(next, name)).copy(p.join(drive.path, name));
+    }
+  }
   final kit = UpdateKit(
     app: 'example.desktop',
     target: 'linux-x64',
@@ -76,15 +84,20 @@ Future<void> main(List<String> args) async {
     storage: Directory(p.join(root.path, 'state')),
     exclusiveStorage: true,
     current: '1.0.0',
-    feed: Uri.https('fixture.invalid', '/update.json'),
+    offlineDirectory: offline ? drive : null,
+    feed: offline ? null : Uri.https('fixture.invalid', '/update.json'),
     publicKey: public,
-    client: feed.client,
-    recheckInstallers: true,
+    client: feed?.client,
+    recheckInstallers: !offline,
   );
   try {
     final offer = (await kit.check())!;
     require(offer.release.version == '2.0.0', 'Expected newer release');
     await kit.download(offer, reuseFrom: current);
+    if (offline) {
+      await drive.rename(p.join(root.path, 'removed'));
+      require(!await drive.exists(), 'Expected disconnected media');
+    }
     await kit.launchInstaller(expected: offer.release);
     require(
       (await Artifact.fromFile(current)).digest ==
@@ -104,12 +117,13 @@ Future<void> main(List<String> args) async {
         'from': '1.0.0',
         'to': '2.0.0',
         'frames': 2,
-        'bytes': feed.transferred,
-        'full': feed.payload.length,
+        'offline': offline,
+        if (feed != null) 'bytes': feed.transferred,
+        'full': offer.release.installer!.size,
       }),
     );
   } finally {
     await kit.close();
-    feed.client.close();
+    feed?.client.close();
   }
 }
