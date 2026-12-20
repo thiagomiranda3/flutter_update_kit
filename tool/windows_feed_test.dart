@@ -58,6 +58,7 @@ void main() {
       target: 'windows-x64',
       publicKey: base64Encode((await key.extractPublicKey()).bytes),
       directory: root.path,
+      exclusiveStorage: true,
       windowsInstaller: profile,
       prepareToQuit: () async {
         steps.add('save');

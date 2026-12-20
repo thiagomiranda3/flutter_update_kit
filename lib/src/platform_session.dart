@@ -355,6 +355,7 @@ class PlatformUpdates {
         // Preserve the outcome on the original check, stage or apply future.
       }
     }
+    if (_driver case final DriverShutdown driver) await driver.drain();
     await _history?.flush();
   }
 

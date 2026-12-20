@@ -99,6 +99,12 @@ class RecheckDownload implements Exception {
 /// Progress from Play or a signed desktop installer download.
 typedef StoreProgress = ({String phase, int bytes, int total, int error});
 
+/// Internal capability for drivers with asynchronous resource cleanup.
+abstract interface class DriverShutdown {
+  /// Wait for all owned storage to become available again after dispose.
+  Future<void> drain();
+}
+
 /// Optional scheduling hint for drivers that track server retry deadlines.
 abstract interface class CheckCooldown {
   /// Remaining delay before at least one feed origin can be queried.
@@ -183,6 +189,10 @@ class DesktopFeed {
 
   /// Local app-private data directory.
   final String directory;
+
+  /// Hold an OS lock for this application's storage until the session closes.
+  /// Enable in all cooperating updater processes. Use one updater isolate.
+  final bool exclusiveStorage;
 
   /// Release channel expected in the signed manifest.
   final String channel;
@@ -273,6 +283,7 @@ class DesktopFeed {
     required this.prepareToQuit,
     required this.quit,
     this.channel = 'stable',
+    this.exclusiveStorage = false,
     this.previousInstaller,
     this.reusePreviousInstaller = false,
     this.previewDownload = false,
@@ -314,6 +325,7 @@ class GitHubDesktopFeed extends DesktopFeed {
     required super.prepareToQuit,
     required super.quit,
     super.channel,
+    super.exclusiveStorage,
     super.accessToken,
     super.previousInstaller,
     super.reusePreviousInstaller,

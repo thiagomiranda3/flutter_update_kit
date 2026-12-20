@@ -71,6 +71,7 @@ InstallerDriver createInstallerDriver(String version, DesktopFeed config) {
         current: releaseVersion(version),
         abi: 'installer-only',
         storage: Directory(config.directory),
+        exclusiveStorage: config.exclusiveStorage,
         publicKey: config.publicKey,
         minimumSequence: config.minimumSequence,
         additionalPublicKeys: config.additionalPublicKeys,

@@ -120,6 +120,7 @@ Future<void> main(List<String> args) async {
     abi: 'fixture',
     feed: Uri.parse('https://updates.invalid/feed.json'),
     storage: root,
+    exclusiveStorage: true,
     publicKey: base64Encode((await key.extractPublicKey()).bytes),
     client: client,
     recheckInstallers: true,
@@ -252,7 +253,7 @@ Future<void> main(List<String> args) async {
       'Verified native handoff on $target for ${p.extension(file.path)}',
     );
   } finally {
-    kit.dispose();
+    await kit.close();
     client.close();
   }
 }

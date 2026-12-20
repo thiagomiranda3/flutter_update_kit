@@ -2,16 +2,6 @@
 // across checks, transfers, pending trials, approval and installer launch.
 part of 'core.dart';
 
-/// Another cooperating updater currently owns this installation's storage.
-/// Retry from a fresh check after the owner exits or closes its session.
-final class UpdateStorageBusy implements Exception {
-  /// A nonblocking attempt to acquire the app's update lock failed.
-  const UpdateStorageBusy();
-
-  @override
-  String toString() => 'Update storage is already in use';
-}
-
 final class _StorageOwner {
   // POSIX file locks are process scoped. Guard a second session in the
   // owning isolate before opening a second descriptor for the same inode.

@@ -64,6 +64,41 @@ void main() {
     },
   );
 
+  test('awaiting platform close transfers the desktop storage lock', () async {
+    final root = await Directory.systemTemp.createTemp('driver-lock');
+    addTearDown(() => root.delete(recursive: true));
+    final config = DesktopFeed(
+      url: Uri.https('example.invalid', '/update.json'),
+      app: 'demo',
+      target: 'windows-x64',
+      directory: root.path,
+      exclusiveStorage: true,
+      retries: 0,
+      prepareToQuit: () async => false,
+      quit: () async {},
+      publicKey: base64Encode(List.filled(32, 7)),
+    );
+    var requests = 0;
+    PlatformUpdates open() => http.runWithClient(
+      () => PlatformUpdates.withDriver(createInstallerDriver('1.0.0', config)),
+      () => MockClient((_) async {
+        requests++;
+        return http.Response('', 404);
+      }),
+    );
+    final owner = open();
+    final next = open();
+    addTearDown(owner.close);
+    addTearDown(next.close);
+    await expectLater(owner.check(), throwsA(isA<UpdateHttpException>()));
+    expect(requests, 1);
+    await expectLater(next.check(), throwsA(isA<UpdateStorageBusy>()));
+    expect(requests, 1);
+    await owner.close();
+    await expectLater(next.check(), throwsA(isA<UpdateHttpException>()));
+    expect(requests, 2);
+  });
+
   for (final github in [false, true]) {
     test(
       'desktop transport limits reach the client (github=$github)',

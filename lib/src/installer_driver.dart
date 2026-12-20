@@ -13,7 +13,8 @@ class InstallerDriver extends PlatformDriver
         PausableDownload,
         CheckCooldown,
         InstallerStaging,
-        TransferMetrics {
+        TransferMetrics,
+        DriverShutdown {
   final AutoUpdater _updater;
 
   /// Optional reference file for differential transfer.
@@ -182,6 +183,9 @@ class InstallerDriver extends PlatformDriver
     }
     return _updater.quitAndInstall(expected: approved.release);
   }
+
+  @override
+  Future<void> drain() => _updater.kit.close();
 
   @override
   void dispose() {

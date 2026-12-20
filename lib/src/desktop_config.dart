@@ -89,6 +89,7 @@ final class DesktopConfig {
     required Future<bool> Function() prepareToQuit,
     required Future<void> Function() quit,
     Future<String> Function()? accessToken,
+    bool exclusiveStorage = false,
   }) {
     if (github case final source?) {
       return GitHubDesktopFeed(
@@ -101,6 +102,7 @@ final class DesktopConfig {
         prepareToQuit: prepareToQuit,
         quit: quit,
         accessToken: accessToken,
+        exclusiveStorage: exclusiveStorage,
       );
     }
     return DesktopFeed(
@@ -113,6 +115,7 @@ final class DesktopConfig {
       prepareToQuit: prepareToQuit,
       quit: quit,
       accessToken: accessToken,
+      exclusiveStorage: exclusiveStorage,
     );
   }
 }

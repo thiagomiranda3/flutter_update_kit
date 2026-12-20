@@ -16,6 +16,7 @@ export 'src/platform_contract.dart'
         PlatformOffer,
         StoreProgress,
         TransferMetrics;
+export 'src/storage_busy.dart' show UpdateStorageBusy;
 export 'src/windows_installer.dart' show WindowsInstaller;
 
 export 'src/platform_status.dart' show PlatformOperation, PlatformStatus;

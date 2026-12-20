@@ -21,10 +21,12 @@ import 'github_releases.dart';
 import 'response_body.dart';
 import 'retry_after.dart';
 import 'space.dart';
+import 'storage_busy.dart';
 import 'windows_installer.dart';
 
 export 'github_releases.dart' show GitHubReleases;
 export 'space.dart' show UpdateSpaceException, UpdateSpacePhase;
+export 'storage_busy.dart' show UpdateStorageBusy;
 export 'windows_installer.dart' show WindowsInstaller;
 
 part 'local_files.dart';
