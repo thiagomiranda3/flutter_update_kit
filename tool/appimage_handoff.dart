@@ -1,12 +1,14 @@
-// CI-only fixture. Install into a new test path without touching a user's
-// AppImage. The child receives its own explicit APPIMAGE environment.
+// CI-only installation with a private APPIMAGE and profile. Each pass
+// runs three real Flutter versions and reuses only the installed image.
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/flutter_update_kit.dart';
+import 'package:flutter_update_kit/src/publication.dart';
 import 'package:path/path.dart' as p;
 
-import 'fixture_feed.dart';
+import 'staged_feed.dart';
 
 void require(bool value, String reason) {
   if (!value) throw StateError(reason);
@@ -14,13 +16,33 @@ void require(bool value, String reason) {
 
 Future<void> main(List<String> args) async {
   if (!Platform.isLinux) throw UnsupportedError('Linux required');
-  const original = 'v1.0.0-1-update_kit_example.AppImage';
-  const app = 'v2.0.0-2-update_kit_example.AppImage';
-  if (args.length == 3) {
+  final key = SimplePublicKey(base64Decode(args[1]), type: KeyPairType.ed25519);
+  Future<Publication> release(int revision) async {
+    final source = await Publication.open(
+      File(p.join(args.first, 'export-$revision', 'update.json')),
+      key,
+    );
+    require(
+      source.release.version == '$revision.0.0' &&
+          source.release.installer?.name ==
+              'v$revision.0.0-$revision-update_kit_example.AppImage',
+      'Wrong export',
+    );
+    return source;
+  }
+
+  final first = await release(1);
+  if (args.length == 2) {
     final root = await Directory.systemTemp.createTemp('appimage-ci-');
     try {
-      final image = await File(p.join(args.first, original))
-          .copy(p.join(root.path, 'installed.AppImage'));
+      final image = await File(
+        p.join(first.manifest.parent.path, first.release.installer!.name),
+      ).copy(p.join(root.path, 'installed.AppImage'));
+      require(
+        (await Artifact.fromFile(image)).digest ==
+            first.release.installer!.digest,
+        'Wrong initial AppImage',
+      );
       final env = {
         'APPIMAGE_EXTRACT_AND_RUN': '1',
         'KIT_FRAME_DIR': root.path,
@@ -43,7 +65,7 @@ Future<void> main(List<String> args) async {
         Platform.script.toFilePath(),
         ...args,
         root.path,
-      ], environment: env).timeout(const Duration(minutes: 3));
+      ], environment: env).timeout(const Duration(minutes: 6));
       stdout.write(child.stdout);
       stderr.write(child.stderr);
       require(child.exitCode == 0, 'AppImage update failed');
@@ -52,30 +74,61 @@ Future<void> main(List<String> args) async {
     }
     return;
   }
-  final [base, next, public, dir] = args;
-  final root = Directory(dir);
+  final root = Directory(args[2]);
   final current = File(p.join(root.path, 'installed.AppImage'));
   require(
-    Platform.environment['KIT_FRAME_DIR'] == dir &&
+    Platform.environment['KIT_FRAME_DIR'] == root.path &&
         Platform.environment['APPIMAGE'] == current.absolute.path &&
         p.isWithin(Directory.systemTemp.absolute.path, root.path) &&
         p.basename(root.path).startsWith('appimage-ci-') &&
         await current.resolveSymbolicLinks() == current.path,
     'Expected a private test installation',
   );
-  final first = await Artifact.fromFile(File(p.join(base, original)));
   require(
-    (await Artifact.fromFile(current)).digest == first.digest,
+    (await Artifact.fromFile(current)).digest ==
+        first.release.installer!.digest,
     'Wrong base installation',
   );
-  final offline = Platform.environment['KIT_OFFLINE'] == '1';
-  final feed = offline ? null : await FixtureFeed.open(next, app);
-  final drive = await root.createTemp('drive-');
-  if (offline) {
-    for (final name in ['update.json', app]) {
-      await File(p.join(next, name)).copy(p.join(drive.path, name));
+  Future<void> upgrade(StagedFeed? site) async {
+    if (site != null) await site.publish(first);
+    for (final revision in [2, 3]) {
+      final source = await release(revision);
+      await site?.publish(source, interrupt: revision == 2);
+      await _install(root, current, source, args[1], revision, site);
     }
   }
+
+  if (Platform.environment['KIT_OFFLINE'] == '1') {
+    return HttpOverrides.runZoned(
+      () => upgrade(null),
+      createHttpClient: (_) => throw StateError('HTTP in offline rehearsal'),
+    );
+  }
+  final site = await StagedFeed.start(root, key);
+  try {
+    await upgrade(site);
+  } finally {
+    await site.host.close();
+  }
+}
+
+Future<void> _install(
+  Directory root,
+  File current,
+  Publication source,
+  String public,
+  int revision,
+  StagedFeed? site,
+) async {
+  final host = site?.host;
+  final drive = host == null ? await root.createTemp('drive-') : null;
+  if (drive != null) await source.exportTo(drive);
+  final before = host?.bytesServed ?? 0;
+  final requests = host?.requests ?? 0;
+  final ranges = host?.rangeRequests ?? 0;
+  final client = host?.client();
+  final from = '${revision - 1}.0.0';
+  final to = source.release.version;
   final kit = UpdateKit(
     app: 'example.desktop',
     target: 'linux-x64',
@@ -83,47 +136,54 @@ Future<void> main(List<String> args) async {
     abi: 'installer-only',
     storage: Directory(p.join(root.path, 'state')),
     exclusiveStorage: true,
-    current: '1.0.0',
-    offlineDirectory: offline ? drive : null,
-    feed: offline ? null : Uri.https('fixture.invalid', '/update.json'),
+    current: from,
+    offlineDirectory: drive,
+    feed: host?.feed,
     publicKey: public,
-    client: feed?.client,
-    recheckInstallers: !offline,
+    client: client,
+    recheckInstallers: drive == null,
   );
   try {
+    final download = Stopwatch()..start();
     final offer = (await kit.check())!;
-    require(offer.release.version == '2.0.0', 'Expected newer release');
+    require(offer.release.version == to, 'Expected newer release');
     await kit.download(offer, reuseFrom: current);
-    if (offline) {
-      await drive.rename(p.join(root.path, 'removed'));
+    download.stop();
+    if (drive != null) {
+      await drive.rename(p.join(root.path, 'removed-$revision'));
       require(!await drive.exists(), 'Expected disconnected media');
     }
+    final restart = Stopwatch()..start();
     await kit.launchInstaller(expected: offer.release);
+    final signal = File(
+      p.join(root.path, revision == 2 ? 'next-frame' : 'third-frame'),
+    );
+    for (var i = 0; i < 600 && !await signal.exists(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    require(await signal.readAsString() == to, 'Missing updated Flutter frame');
+    restart.stop();
     require(
       (await Artifact.fromFile(current)).digest ==
           offer.release.installer!.digest,
       'Changed installed bytes',
     );
-    final signal = File(p.join(dir, 'next-frame'));
-    for (var i = 0; i < 600 && !await signal.exists(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    require(
-      await signal.readAsString() == '2.0.0',
-      'Missing updated Flutter frame',
-    );
     stdout.writeln(
       jsonEncode({
-        'from': '1.0.0',
-        'to': '2.0.0',
-        'frames': 2,
-        'offline': offline,
-        if (feed != null) 'bytes': feed.transferred,
+        'from': from,
+        'to': to,
+        'frames': revision,
+        'offline': drive != null,
+        'httpBodyBytes': (host?.bytesServed ?? 0) - before,
+        'requests': (host?.requests ?? 0) - requests,
+        'ranges': (host?.rangeRequests ?? 0) - ranges,
         'full': offer.release.installer!.size,
+        'checkAndDownloadMs': download.elapsedMilliseconds,
+        'handoffToFrameMs': restart.elapsedMilliseconds,
       }),
     );
   } finally {
     await kit.close();
-    feed?.client.close();
+    client?.close();
   }
 }

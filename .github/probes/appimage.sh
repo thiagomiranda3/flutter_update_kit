@@ -3,6 +3,7 @@
 set -euo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux ]]
 umask 077
+setup_start=$SECONDS
 work=$(mktemp -d "$RUNNER_TEMP/appimage.XXXXXXXX")
 tool="$work/appimagetool"
 runtime="$work/runtime"
@@ -20,7 +21,8 @@ public=$(sed -n 's/^Public key: //p' "$work/public")
 cp .github/probes/frame.dart example/lib/frame.dart
 mkdir -p example/assets
 sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
-for revision in 1 2; do
+printf '{"publisherSetupSeconds":%d}\n' "$((SECONDS - setup_start))"
+for revision in 1 2 3; do
   version="$revision.0.0"
   sed -i "s/^version:.*/version: $version+$revision/" example/pubspec.yaml
   cat > example/update_kit.yaml <<YAML
@@ -35,7 +37,7 @@ build:
   out: "$work/release-$revision"
   sequence: $revision
 YAML
-  if [[ $revision == 2 ]]; then
+  if (( revision > 1 )); then
     lookup=("${publisher[@]}" fetch-previous example/update_kit.yaml "$work/site/update.json" "$work/verified cache")
     "${lookup[@]}" > "$work/first.json"
     "${lookup[@]}" > "$work/hit.json"
@@ -52,20 +54,22 @@ with open('example/update_kit.yaml','a') as config:
 PY
   fi
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
+  build_start=$SECONDS
   (cd example && "${sdk[@]}" flutter build linux --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
+  printf '{"revision":%d,"flutterBuildSeconds":%d}\n' "$revision" "$((SECONDS - build_start))"
   "${publisher[@]}" release linux-x64 example/update_kit.yaml example/build/linux/x64/release/bundle update_kit_example example/web/icons/Icon-192.png "$tool" "$runtime" < "$work/seed"
   "${publisher[@]}" verify "$work/release-$revision/update.json" "$public"
   publish=("${publisher[@]}" publish --provider static "$work/release-$revision/update.json" "$public" "$work/site")
   "${publish[@]}" --dry-run
   "${publish[@]}"
-  if [[ $revision == 2 ]]; then
-    cmp "$work/site/update.json" "$work/release-1/update.json"
+  if (( revision > 1 )); then
+    cmp "$work/site/update.json" "$work/release-$((revision - 1))/update.json"
   else
     [[ ! -e "$work/site/update.json" ]]
   fi
   "${publish[@]}" --promote
   "${publisher[@]}" verify "$work/site/update.json" "$public"
+  "${publisher[@]}" publish --provider local "$work/site/update.json" "$public" "$work/export-$revision"
 done
-"${publisher[@]}" publish --provider local "$work/site/update.json" "$public" "$work/export"
-"${sdk[@]}" dart run tool/appimage_handoff.dart "$work/site" "$work/site" "$public"
-KIT_OFFLINE=1 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work/site" "$work/export" "$public"
+"${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
+KIT_OFFLINE=1 "${sdk[@]}" dart run tool/appimage_handoff.dart "$work" "$public"
