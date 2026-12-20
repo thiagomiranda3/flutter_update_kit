@@ -81,20 +81,40 @@ prerequisites or additional OS integration.
 ## Evidence by format
 
 The [platform workflow](../.github/workflows/platforms.yml) exercises exports
-on the native runners. The entries below distinguish previous results on
+on the native runners. The entries below distinguish [CI at d17534f](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587) on
 Flutter 3.50.3 from the local macOS arm64 checks on 20 December 2026.
 No entry establishes production distribution trust.
 
 | Format | First-install artifact | In-app handoff | Installed version and launch |
 |---|---|---|---|
-| Linux AppImage | [Three signed releases at 8a1a273](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50564824880/job/156023326676) | HTTPS and offline | 1 → 2 → 3 frames, draft and selection |
-| Linux DEB, RPM | New export awaiting Linux. [Packaging fixture at 4de27c4](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50540448533/job/155946869538) | Private handler | Database, files and Flutter frame for two versions in private roots |
-| Linux TAR.GZ | New export awaiting Linux | Manual extraction | Pending |
-| Windows Inno, NSIS | [Inno](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50561716427/job/156013572488) and [NSIS](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50561716427/job/156013572599) per-user EXEs at 9560775 | Previous fixture succeeded | Two builds launched. New prerequisites and shortcuts await Windows |
-| Windows MSI | WiX template awaits Windows | External only | Pending |
-| Windows MSIX | Needs SDK and trusted signer | [Unsigned fixture rejected at 74b645d](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50533301961/job/155924467485) | Pending |
-| Windows ZIP | Awaits Windows | Separate launcher | Local shell children on macOS only |
-| macOS DMG, PKG | Real Flutter build. Mounted read-only DMG, expanded PKG and verified app signature | First install only | Pending |
-| macOS Sparkle ZIP | Two local ad hoc archives | Delta rebuilt and bad signatures rejected | No clean-machine installation in this run |
-| APK, AAB, IPA | Archive fixtures passed. Local Android SDK and eligible iOS distribution environment unavailable | Official stores | Eligible devices required |
+| Linux AppImage | [Three signed releases at d17534f](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580065222/job/156071024876) | HTTPS and offline | 1 → 2 → 3 frames, draft and selection |
+| Linux DEB, RPM | [Export, metadata and extracted bytes](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587/job/156071019642) | Private handler | Database, files and Flutter frame for two versions in private roots |
+| Linux TAR.GZ | Runner, engine, AOT, modes and settings matched | Manual extraction | [Two extracted trees at `1b735df`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50581683054/job/156076020196) rendered 1.0.0 and 2.0.0 |
+| Windows Inno, NSIS | [Inno](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474) and [NSIS](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707288) per-user EXEs | One save and exit per upgrade | All three frames and installed AOT matched over HTTPS at `e979255`. Inno shortcuts and uninstall passed |
+| Windows MSI | [WiX 5.0.2 at `e979255`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474) | External msiexec | Install v1, upgrade to v2, match installed AOT and editor frames, uninstall |
+| Windows MSIX | [SDK pack, unpack and comparison](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587/job/156071019679) | Unsigned fixture rejected | Trusted installation pending |
+| Windows ZIP | Generated and CRC tested on Windows | Separate launcher | [Standard user on Windows](portable.md#standard-user-on-windows) moved v2, recovered after v3 failure and preserved all drafts. Signed Node child |
+| macOS DMG, PKG | Three Getman releases, mounted DMG and expanded PKG, verified AOT and app signature | First install only | Launched extracted copies 1 → 2 → 3. System installer pending |
+| macOS Sparkle ZIP | [Three ad hoc archives](sparkle-rehearsal.md) | Both sequential deltas and the direct delta rebuilt. Damaged delta rejected and full ZIP restored | Six sandboxed editor launches at `1b735df` restored drafts and selections. Scripted launch only |
+| APK, AAB, IPA | [Real APK and AAB debug builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587/job/156071019597) matched exports. IPA fixture only. Provisioning unavailable | Official stores | Eligible devices required |
 | Web directory, ZIP | Release build, directory equality and ZIP check passed | Browser reload | No installer |
+
+## Test a local macOS export
+
+On 20 December 2026 the [Getman archives](transfer-study.md#three-complete-getman-archives)
+from `3f0870c` were each unpacked with ditto. The CLI exported each
+getman.app as both DMG and PKG. For every version, mount the DMG read-only
+without opening Finder and expand the PKG with `pkgutil --expand-full`.
+Verify both copies using `codesign --verify --strict --deep`, read the
+bundle version, and compare the SHA-256 of Contents/Frameworks/App.framework/App
+with the build. Detach the volume when done.
+
+The local test copied v1 and v3 from the mounted images and v2 from the
+expanded payload to the same private path, preserving each previous copy.
+With `KIT_MODE=disabled`, use the test-only Getman entry point. The
+`UPDATE_PROFILE` and `KIT_PROFILE_ACTION` pairs were base/seed,
+modern/migrate and modern/reopen. All three observed a rasterized frame
+and verified the expected vault, saved request and draft. Exit codes
+were 42, 0 and 42 as defined in [the pilot](../tool/probe_getman_startup.py).
+This used the disposable sandbox and ad hoc signatures. The system
+Installer, App Store and production Gatekeeper flow were outside this run.

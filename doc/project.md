@@ -128,6 +128,15 @@ exit leaves the application files untouched. The vendor installer may
 require UAC, change shared runtimes or require a reboot. Retry after reboot.
 Test every supported scenario on a disposable Windows machine.
 
+In the [Windows prerequisite probe at `e979255`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474),
+the clean per-user app install used the preinstalled VC runtime. Requiring an
+absent .NET version stopped Inno with exit 7. A second package embedded an
+offline Authenticode-signed Node executable as an inert substitute for a
+vendor redistributable. Both PowerShell versions checked its certificate.
+Suppressing the confirmation selected No, returned 7 and left no app files
+or execution marker. This covers the unattended refusal path. Interactive
+UAC, successful vendor installation and reboot still require a separate trial.
+
 Consult Microsoft's references on [Visual C++ redistribution](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files),
 [WebView2 detection and offline installation](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)
 and [.NET runtime discovery](https://learn.microsoft.com/en-us/dotnet/core/install/how-to-detect-installed-versions).

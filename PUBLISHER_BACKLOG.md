@@ -12,8 +12,8 @@ and CI evidence must identify the exact kit tag or commit they require.
 
 ## Start here — Flutter integration and distribution
 
-**Next verification is DX-01 on Windows.** Run the single-approval installer
-and verify the installed v2 code and first frame. Continue through the open
+**Next verification is DX-05 on trusted desktop systems.** The single-approval
+Windows installer and installed code checks passed. Continue through the open
 DX-01 to DX-16 criteria in order, ahead of the
 [earlier publisher initiatives](#publisher-independence-tests) and further
 Shorebird comparisons. P0, P1 and P2 describe order within this queue.
@@ -31,7 +31,10 @@ must work without a kit account, maintainer server or mandatory telemetry.
 3.50.3 and Dart 3.14.3 unless a different revision or host is given.
 This checkout extends `67638a2`. The published preview is still 0.3.0-dev.3.
 Clean archives passed static analysis, 477 package tests and five example
-tests. The later `cc02cde` drill also passed all 477 tests and eight in Chrome. Local doubles, test keys and ad hoc signatures do not establish
+tests. At `13b6039`, eight Chrome tests, five example tests, 22 Python tests
+and 15 feed cases in Node passed. The `94d48a3` revision added three portable
+recovery tests and passed all 480 package tests.
+Local doubles, test keys and ad hoc signatures do not establish
 production trust. See [current blockers](PUBLISHER_STATUS.md) and the
 [format matrix](doc/exports.md) before choosing a release target.
 
@@ -74,11 +77,11 @@ desktop save veto, exact offer recheck and explicit approval. Surface store,
 Sparkle and web actions according to their actual capabilities.
 
 **20 Dec · `6f5574c`.** Both Flutter examples, scheduling, persistence, redirects,
-stale offers, cancellation and save vetoes passed locally. The [new Windows
-probe](tool/windows_handoff.dart) counts one save and exit after a single
-approval. Run it with both native installers.
+stale offers, cancellation and save vetoes passed locally. [Windows CI at d17534f](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580063378)
+confirmed one approval, one save, one exit and two Flutter frames per
+installer. Installed 2.0.0 AOT bytes matched the build for Inno and NSIS.
 
-- [ ] Demonstrate both APIs with the same [example](example/lib/main.dart).
+- [x] Demonstrate both APIs with the same [example](example/lib/main.dart).
   Test offline startup, repeated mounts, cancellation, a stale offer and
   a rejected exit. Show one approved Windows install without a second kit
   prompt while leaving OS dialogs intact.
@@ -152,7 +155,8 @@ Document lock ordering with the supervisor and native installer.
 bytes from another installation before cleanup. [CI at
 67638a2](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50566980597)
 separately logged a blocked competitor, one transfer and native handoff on Windows
-and Linux. Rerun the expanded cache checks there.
+and Linux. The [expanded probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064582)
+also passed on the three desktop runners at `d17534f`.
 
 - [x] Start two real processes against one installation. Prove one transfer
   and one handoff, then terminate the owner mid-write and verify safe retry.
@@ -176,8 +180,16 @@ and the [auto_updater signing workflow](https://pub.dev/packages/auto_updater/ch
 **20 Dec · `6f5574c`.** [Export matrix](doc/exports.md) separates builds, handoff
 and launch. Verified local DMG, expanded PKG, web directory and ZIP. Sparkle
 reconstructed a 17,287,888-byte ZIP payload with a 1,246-byte delta and rejected
-three corruptions. Mobile archive fixtures passed. Native store signing, trusted
-installs and the Windows and Linux jobs remain outstanding.
+three corruptions. [CI at d17534f](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587)
+verified DEB, RPM, TAR.GZ, Windows ZIP and MSIX packaging, APK and AAB debug
+archives, web outputs, DMG, PKG and Sparkle.
+[Linux at `1b735df`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50581683054/job/156076020196)
+rendered both versions from TAR.GZ, DEB and RPM. The [local Getman
+exercise](doc/exports.md#test-a-local-macos-export) launched three builds
+from DMG and expanded PKG payloads. [Windows steps at `e979255`](doc/exports.md#evidence-by-format)
+checked both MSI builds and all three Inno and NSIS launches.
+Trusted MSIX and system installation
+on macOS remain open.
 
 - [ ] Produce and upgrade two real desktop builds on each supported host.
   Verify Windows EXE, MSI and MSIX, macOS DMG, PKG and Sparkle ZIP, Linux
@@ -200,10 +212,10 @@ ready for HTTPS hosting and GitHub drafts. Split export, upload, remote
 verification and feed promotion. Use immutable artifact names and switch
 the signed feed last. Preserve preview and explicit publication controls.
 
-**20 Dec · `6f5574c`.** Local publication interruption, rejection, retry and stale
-feed tests passed. [AppImage at 8a1a273](PUBLISHER_STATUS.md#evidence-to-reuse)
-recorded 8 s scripted setup and 23/12/12 s builds. Run the [updated
-rehearsal](doc/rehearsal.md) on Linux and time an independent operator.
+**20 Dec · `9d78f40`.** Linux publication interruption, rejection and retry
+passed. The [clean clone](doc/rehearsal.md#measured-setup-and-builds) took
+93 s including 9 s of scripted setup and 12/11/13 s of compilation.
+Measure an independent contributor's hands-on time separately.
 
 - [ ] Complete [OSS-01](#oss-01--publish-twice-from-a-clean-checkout) and
   [OSS-02](#oss-02--prove-network-independence) with one disposable Linux app.
@@ -227,7 +239,7 @@ Treat removable media as untrusted. Explain the age of the last known policy.
 
 **20 Dec · `6f5574c`.** [Offline tests](test/offline_source_test.dart) cover
 interrupted copies, changed paths, lost media or share, links and stale policy.
-Linux at [8a1a273](PUBLISHER_STATUS.md#evidence-to-reuse) restored two drafts with
+Linux at [d17534f](PUBLISHER_STATUS.md#evidence-to-reuse) restored two drafts with
 zero updater requests. Loss of a mount is simulated. Physical removal remains a
 separate field trial.
 
@@ -271,13 +283,15 @@ requests, latency, CPU, memory, disk and reconstruction cost. Include AOT
 only for compatible opt-in code changes. Rust, plugin or engine changes
 still require a full compatible build even when transferred differentially.
 
-**20 Dec · `6f5574c`.** [Transfer study](doc/transfer-study.md) used Getman
-release bytes and two rebuilt Rust libraries. Direct fixed blocks for 1 → 3 cost
-2,674,528 bytes, FastCDC 3,488,611 and two hops 6,144,893. Retry and full fallback
-passed. Inputs had local signatures. Repeat with installable, platform-verified
-Getman releases before enabling chains.
+**20 Dec · `3f0870c`.** The [three signed Getman archives](doc/transfer-study.md#three-complete-getman-archives)
+used a Dart edit followed by a Rust library change. Direct FastCDC for
+1 → 3 cost 29,361,156 bytes versus 47,372,436 over two hops. Both runs
+verified each reconstructed app with codesign, including full fallback
+after losing the intermediate. Fixed blocks won on the earlier inert fixture.
+The archive experiment used ad hoc signatures and a private transport
+harness. Production signing and activation remain separate.
 
-- [ ] Benchmark adjacent and skipped Getman releases including a Rust
+- [x] Benchmark adjacent and skipped Getman releases including a Rust
   library change. Compare cold and warm caches, slow links and interrupted
   chains. Verify reconstructed bytes and platform signatures before use.
   Bound chain length and fall back to a verified full artifact when needed.
@@ -300,11 +314,15 @@ Start menu shortcuts with per-user or machine scope where supported.
 **20 Dec · `6f5574c`.** [Windows packaging
 tests](test/windows_packaging_test.dart) reject missing or wrong-architecture DLLs
 and inspect generated consent and shortcut logic.
-[CI](.github/workflows/windows_install.yml) checks per-user upgrade and removal.
-Clean, provisioned, disconnected and declined Windows installations still need
-native runs.
+[Inno on Windows at d17534f](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580063378/job/156071019465)
+verified clean per-user install, preinstalled VC runtime, upgrade, one shortcut
+per destination and removal preserving an unrelated shortcut.
+[The prerequisite step at `e979255`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474)
+verified a local signed payload in both PowerShell hosts. Missing .NET and a
+silent default refusal each stopped before file replacement. No vendor runtime
+was executed. Native paths fixed the separate MSI failure at `1b735df`.
 
-- [ ] Exercise clean, already provisioned, offline and declined installs.
+- [x] Exercise clean, already provisioned, offline and declined installs.
   Detect a missing DLL before shipment. Verify upgrades avoid duplicate
   shortcuts and uninstall removes only entries owned by this app.
 
@@ -343,11 +361,16 @@ storage explicit. Check writable space, lock ownership and removable media
 before activation. Document the equivalent Linux AppImage path.
 
 **20 Dec · `6f5574c`.** [Portable tests](doc/portable.md) launched real POSIX
-children, moved the folder and restored a previous profile. Low space, read-only
-and missing media were simulated. Windows ZIP launch and physical disconnection
-remain open.
+children, moved the folder and restored a previous profile. Recovery at
+`94d48a3` also rejected the loss of a journal after migration. The [volume
+probe](doc/portable.md#exercise-an-actual-volume-on-macos) at `7176443`
+refused a 40 MiB payload, detected a read-only mount, stopped after the source
+volume disappeared during staging and reopened the draft after retry.
+The [Windows restricted-token run](doc/portable.md#standard-user-on-windows)
+at `e979255` passed extraction, update, move and rollback with three preserved
+drafts. Physical disconnection during a write remains a hardware trial.
 
-- [ ] Extract, launch, update, move the folder and recover from a failed
+- [x] Extract, launch, update, move the folder and recover from a failed
   launch as a standard user. Test read-only media, low space and sudden
   removal. Preserve drafts without requiring global registration.
 
@@ -387,12 +410,13 @@ cost of migrating a Flutter application.
 feed as the default. Document the two trust models, supported channels,
 authentication, native UI and differences in cancellation and rollback.
 
-**20 Dec · `6f5574c`.** The [sample](doc/winsparkle.md) passed dependency
-resolution and analysis. Three simulated appcast tests covered signature
-rejection, consent and scheduling. Run WinSparkle with an existing signed feed on
-Windows.
+**20 Dec · `9d78f40`.** The [Windows release probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580447425/job/156072207100)
+compiled the sample with auto_updater 2.0.0. The native DLL read the existing
+test appcast once per case after consent. It rejected the corrupted payload
+and delivered the verified one to an inert callback once. See [boundaries](doc/winsparkle.md).
+Default desktop checks run without the optional binding.
 
-- [ ] Migrate a sample app without republishing its existing signed
+- [x] Migrate a sample app without republishing its existing signed
   appcast. Test invalid signatures, consent and exactly one scheduler.
   Verify the default path works without WinSparkle installed.
 
@@ -569,15 +593,18 @@ Keep the current GitHub draft workflow available as an optional second recipe.
 
 ### OSS-01 — Publish twice from a clean checkout
 
-**20 Dec · `6f5574c`.** The [walkthrough and inventory](doc/rehearsal.md) use
-disposable keys. Prior Linux CI rendered all three versions. The new
-fresh-workspace v3 restore and independent local versus CI setup time await Linux.
+**20 Dec · `d17534f`.** The [AppImage run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580065222/job/156071024876)
+built v3 from the archived source and retained v2 export, verified the installed
+versions and restored the draft and selections. Scripted setup took 9 s,
+Flutter builds 22/14/15 s. [A fresh clone at `9d78f40`](doc/rehearsal.md#measured-setup-and-builds)
+passed with the local entry point and credentials removed on that job's runner.
+Independent hands-on timing remains open.
 
 - [x] Supply a minimal publisher template, a copyable terminal walkthrough
   and a local HTTPS fixture with disposable trust confined to the test.
   Include one directory tree showing what ships, what stays private and
   what to retain to publish the next version.
-- [ ] Build and launch v1, stage v2, verify it offline, upload immutable
+- [x] Build and launch v1, stage v2, verify it offline, upload immutable
   artifacts first and switch the signed feed last. Approve the update,
   relaunch and assert v2 rendered with a saved draft intact. Repeat for v3
   from a fresh workspace using only the documented publisher backup.
@@ -588,12 +615,14 @@ fresh-workspace v3 restore and independent local versus CI setup time await Linu
 
 ### OSS-02 — Prove network independence
 
-**20 Dec · `6f5574c`.** The [network drill](doc/rehearsal.md) covers a denied
-destination, unreachable primary, stale policy, editing during an optional check,
-local recovery and two known HTTPS origins. Run the per-origin counters with the
-complete Linux handoff. The counters exclude OS and provisioning traffic.
+**20 Dec · `d17534f`.** [Linux](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580065222/job/156071024876)
+recorded eight requests to one loopback origin per update, five ranges and
+zero offline requests. [A repeat at `9d78f40`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580448446/job/156072213718)
+matched those counts in a loopback-only namespace. The [network drill](doc/rehearsal.md) covers denied
+destinations, unreachable primary, stale policy, editing and local recovery.
+Updater counters exclude OS and provisioning traffic.
 
-- [ ] Run OSS-01 after provisioning the SDK and dependencies. Restrict the
+- [x] Run OSS-01 after provisioning the SDK and dependencies. Restrict the
   desktop test to its configured local origin. Record attempted destinations
   for check, download, restart and recovery, including blocked attempts.
   Fail on undeclared updater traffic. Separate OS and build traffic.
@@ -611,7 +640,9 @@ complete Linux handoff. The counters exclude OS and provisioning traffic.
 publication](test/https_publication_test.dart) cover stale feeds, missing or
 invalid payloads, redirects, ranges and retry. Use [the promotion
 procedure](MIGRATION.md#export-and-promote-a-verified-desktop-feed) before and
-after the switch.
+after the switch. At `94d48a3`, the [CLI probe](tool/verify_publisher.py) also
+checked that short verification keys produce exit 1 and a redacted error
+in JSON mode before any request.
 
 - [x] Extend offline verification and the existing publication dry run with
   an optional read-only check against a staging URL. Compare the hosted files
@@ -712,8 +743,15 @@ human review remain outside the automated drill.
 **20 Dec · `6f5574c`.** See [platform evidence](doc/exports.md), [cancelled
 edits](doc/mobile-edits.md) and [40 Getman launches](doc/getman-startup.md). All
 40 restored edits, including ten stalled checks. These were macOS launches with
-simulated transport. Repeat the complete installer and Sparkle sequence on native
-hosts.
+simulated transport. [Three Sparkle builds](doc/sparkle-rehearsal.md) at
+`9d2461a` reconstructed both sequential and skipped upgrades. The `1b735df`
+sandboxed editor repeated the 1 → 2 → 3 launch sequence with the rebuilt
+delta and with the full recovery ZIP. All six frames and editor checks passed.
+[Windows at `e979255`](doc/exports.md#evidence-by-format) rebuilt the v3
+publisher in a fresh workspace from source, key and signed v2 export, retried
+a failed upload and launched three versions through both installers.
+On macOS the harness chose the fallback and launched each binary. Native Sparkle
+installation and automatic relaunch remain open.
 
 - [x] Turn the [existing probes](BACKLOG.md#verification-notes) into a table
   per OS, package type, SDK and kit revision. Distinguish mock responses,
@@ -749,8 +787,12 @@ ignore unknown required features and need a compatible feed.
 
 **20 Dec · `6f5574c`.** [Contributor guide](CONTRIBUTING.md) documents offline
 tests, private reporting, recipe ownership and reproducibility. No release tag was
-available locally or on origin. A separate contributor still needs to reproduce a
-tagged release.
+available locally or on origin. A second automated operator ran
+`fvm flutter pub get --offline` and `python3 -B tool/verify_publisher.py`
+in clean clones with external networking blocked. Publisher checks took
+50.96 s at `67638a2` and 52.61 s at `9d2461a`. Both produced the same 60,000-byte
+synthetic installer. Signed policy and AOT hashes differed across disposable
+keys and revisions. A contributor still needs to reproduce a tagged release.
 
 - [x] Provide a contributor guide with a no-account local test command,
   supported SDK policy, security reporting route and release checklist.

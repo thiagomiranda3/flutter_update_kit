@@ -78,7 +78,19 @@ process until restart. Disposing a session cannot recall a native dialog.
 The host sample resolved its dependencies and passed Dart analysis on
 macOS. [Three local tests](../test/winsparkle_test.dart) exercised a mock
 appcast, real Ed25519 verification in the simulated native boundary,
-corruption, cancellation, changed metadata and a single scheduler. No
-Windows installation or DLL was executed. Run an interactive Windows
-trial with a damaged installer, a changed appcast and a saved draft before
-shipping this optional integration.
+corruption, cancellation, changed metadata and a single scheduler.
+
+[Windows CI at 9d78f40](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580447425/job/156072207100)
+built the sample and exercised the WinSparkle DLL in a release host on
+20 December 2026. The [probe](../.github/probes/winsparkle.py) kept the
+existing appcast bytes across previews and the native check. The first
+offer lost approval on refresh. Only the fresh offer started a native
+check, with one feed read and one payload request per process. Corrupted
+bytes caused a signature error and no handoff. Valid bytes produced one
+download event, a before-quit event and one captured handoff.
+
+The temporary copy simulated HTTPS previews and served identical XML on
+HTTP loopback to the DLL. A host callback intercepted inert test bytes
+instead of starting an installer. Production requires HTTPS. Test the
+interactive native dialog, saved draft and installed version separately
+before shipping.

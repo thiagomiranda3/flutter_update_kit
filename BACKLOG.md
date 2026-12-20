@@ -6,9 +6,10 @@ The Getman reference app lives on its dev branch.
 
 ## Start here — Next implementation queue
 
-**Next verification is [DX-01 on Windows](PUBLISHER_BACKLOG.md#dx-01-simple-flutter-integration).**
-First-frame and editing tests passed during a stalled check. Run the
-single-approval installer probe and verify the installed code and frame.
+**Next verification is [DX-05](PUBLISHER_BACKLOG.md#dx-05-generate-installers-from-flutter-builds).**
+The first-frame and editing tests passed during a stalled check. Inno and
+NSIS each reached the expected Windows frame with one approval per upgrade.
+See [CI revisions and remaining distribution checks](PUBLISHER_STATUS.md).
 Continue with the remaining checks below. This queue takes priority over the earlier
 publisher backlog and further Shorebird comparisons. Each link opens the
 rationale, implementation notes and acceptance checklist. Record progress

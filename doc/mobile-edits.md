@@ -37,7 +37,12 @@ the draft during simulated Play cancellation through Kotlin and during
 a host veto of the iOS product prompt. The local generated host passed
 `dart analyze --fatal-infos integration_test` and compiled using
 `flutter build ios --debug --no-codesign --no-pub -t integration_test/mobile_test.dart`.
-The Android build requires the missing SDK. No iOS simulator runtime was
-installed. Neither mock dispatch nor compilation verifies a store upgrade
-or a later launch. Run physical-device release checks with eligible store
-accounts before claiming those outcomes.
+The local host lacked the Android SDK and an iOS simulator runtime.
+
+[Android CI](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580069550/job/156071039786)
+at `d17534f` passed five emulator tests, including Kotlin cancellation,
+retry and flexible Play delivery through the simulated service. The
+[iPhone simulator](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580069550/job/156071040077)
+passed two tests covering the installed host channel, the product prompt
+veto and data recovery. Both used the revised draft checks. Actual store
+upgrades and relaunch still require eligible accounts on physical devices.

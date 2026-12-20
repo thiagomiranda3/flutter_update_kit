@@ -101,8 +101,8 @@ production Windows certificate, or Windows desktop stdout plumbing.
 On a development Mac, run this optional probe as a normal user. It creates
 a fresh 32 MiB HFS+ disk image under a private temporary directory, mounts
 it without opening Finder and detaches only that image. It requires
-`hdiutil` and uses disposable signed shell fixtures. The platform callback
-accepts only the test scenario by construction. Do not use it to assess
+`hdiutil` and uses disposable signed shell fixtures. The test callback
+returns true for the disposable fixtures. Do not use it to assess
 distribution trust.
 
 ```sh
@@ -120,3 +120,19 @@ draft. A new attempt with the source remounted succeeded. Version 2 opened
 the draft after the volume was detached again. The test covers filesystem
 disappearance. Physical device failure or loss of power while the controller
 is writing requires a separate hardware test.
+
+## Standard user on Windows
+
+On 20 December 2026 [the hosted Windows job at `e979255`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474)
+built the Dart launcher, exported three ZIP files with the Flutter engine
+and AOT code, and sealed each version with a disposable publisher key.
+The entry point was an Authenticode-signed Node executable running
+[the child fixture](../.github/probes/windows_fixture.cjs). Flutter editor
+frames were tested separately with the [EXE and MSI builds](exports.md).
+
+The [restricted process](../.github/probes/windows_portable.ps1) checked
+that it lacked administrator rights. It copied the launcher, extracted
+the first release, staged v2, moved the installation to a path containing
+a space and staged a failing v3. The observed launch order was 1, 2, 2,
+3, 2, 2. The original, edited and failed profiles retained their respective
+drafts. No global registration was required.

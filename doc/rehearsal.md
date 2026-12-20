@@ -1,7 +1,7 @@
 # Rehearse a signed release and recovery
 
-Use a disposable checkout including `cc02cde` for the retained-inventory
-test. Earlier Linux results below use a different revision. Start with the
+Use a disposable checkout including `9d78f40` for the isolated Linux test
+and the retained-inventory drill. Start with the
 [Linux template](../example/update_kit.linux.yaml). The rehearsal creates a
 temporary copy with the fixture's own key, feed and sequence. The private
 CA is scoped to the test HTTP client. No system certificate is installed.
@@ -72,6 +72,26 @@ export away before launch. A directory rename simulates disconnection.
 [Historical timings and bytes](../PUBLISHER_STATUS.md#evidence-to-reuse)
 belong to the revision linked there. Re-run after changing the fixture.
 
+## Measured setup and builds
+
+On 20 December 2026 [the Linux job at `9d78f40`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580448446/job/156072213718)
+ran the hosted entry point and a second copy from a fresh clone on the
+same x86_64 machine. With SDK and dependencies already provisioned, the
+second pass used the local command above in a stripped environment without
+provider credentials. The clone and rehearsal took 93 seconds together.
+
+| Entry point | Script setup | Flutter v1 / v2 / v3 | HTTP body bytes 1 → 2 / 2 → 3 | GETs (ranges) |
+|---|---:|---:|---:|---:|
+| Hosted | 8 s | 18 / 11 / 13 s | 4,924,576 / 4,924,588 | 8 (5) / 8 (5) |
+| Local command in clean clone | 9 s | 12 / 11 / 13 s | 4,033,552 / 4,033,852 | 6 (3) / 7 (4) |
+
+The hosted job repeated both upgrade paths inside a loopback-only network
+namespace. The HTTPS counts matched the first pass. All offline runs recorded
+zero requests. Each pass restored the saved request, two drafts and their
+selections. Script setup excludes compiler time, packaging and handoff.
+Neither pass needed manual repairs. A new contributor's hands-on setup time
+and an independent workstation run remain unmeasured.
+
 ## Verify service boundaries
 
 On macOS or Linux with the same cached dependencies run these checks.
@@ -88,7 +108,7 @@ KIT_TEST_ZSTD="$(command -v zstd)" fvm flutter test --no-pub \
 |---|---|
 | Direct HTTPS fixture on macOS | One `https://127.0.0.1:<ephemeral-port>` origin for the feed and assets. A deliberate foreign request is blocked before connection. |
 | Failover fixture on macOS | Two configured loopback HTTPS ports. The old listener stops and the mirror serves recovery. No third origin. |
-| Linux AppImage | Check and download use the fixture origin. Handoff may recheck the feed. Offline mode rejects HTTP. The added per-origin counter awaits Linux. |
+| Linux AppImage | Check and download use the fixture origin. Handoff may recheck the feed. Offline mode rejects HTTP. The [d17534f run](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580065222/job/156071024876) recorded eight GETs at the fixture origin per upgrade and zero offline attempts. |
 | Optional integrations | Publisher mirrors, private gateway and asset origins, GitHub API and release CDN, Sparkle appcast and enclosures, Play or Apple services, or the web app origin. Test each enabled path independently. |
 
 The counters cover the updater transport. They cannot observe arbitrary

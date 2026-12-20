@@ -129,3 +129,59 @@ egress, GETs and one storage billing period for the latest verified export.
 It excludes provider-specific minimums, retained older releases, retries
 and write requests. Prices default to zero. All modes are advisory for this
 experiment. Production decisions still require native platform checks.
+
+## Three complete Getman archives
+
+On 20 December 2026 the transport study at `3f0870c` repeated the experiment
+with three complete locally signed macOS release builds. **FastCDC was the
+smallest direct transfer for these compressed archives**. The earlier fixed
+block result applies to the inert concatenated fixture above. The 1 → 3 chain
+required more payload bytes than downloading the whole target.
+
+The [archive builder](../tool/getman_archives.py) used Getman
+`dacd399ea10b38f95d65a242a30219a690e7b43f`, the disposable startup entry
+point and a distinct bundle ID. The cached dependency substitution described
+in [the startup study](getman-startup.md) applies here too. Version 2 accepted
+a leading v in the Dart version parser. Version 3 additionally changed the
+Rust text limit from 4096 to 4095. The packaged getman_core binary had the
+same SHA-256 prefix `2b9f94d8bb70f026` in v1 and v2, then `ac48a4a8097729b2`
+in v3. The ZIP sizes were 46,741,459, 46,741,918 and 46,741,931 bytes.
+
+| Payload body bytes / GETs | 1 → 2 | 2 → 3 | 1 → 3 |
+|---|---:|---:|---:|
+| Full, fixed blocks or cold without a seed | 46,741,918 / 1 | 46,741,931 / 1 | 46,741,931 / 1 |
+| FastCDC, previous ZIP or warm cache | 29,361,143 / 19 | 18,011,293 / 12 | 29,361,156 / 19 |
+| FastCDC after one 503 | 29,361,143 / 20 | 18,011,293 / 13 | 29,361,156 / 20 |
+| Ranges refused | 46,741,918 / 2 | 46,741,931 / 2 | 46,741,931 / 2 |
+
+Two complete runs agreed on all 27 reported payload counts and predictions
+per run. Each row additionally read two manifests. Timings in the second
+run for 1 → 3 were 1,160 ms full, 1,890 ms FastCDC, 2,803 ms with an extra
+40 ms per request and 1,172 ms with a warm cache. The two-hop limit cost
+47,372,436 bytes and 31 payload GETs. Removing the verified intermediate
+after preview recovered with one full GET. The default mix of 250 v1 and
+750 v2 clients predicted 20,848,758,750 payload bytes and 7,588,000 metadata
+bytes over 15,750 requests with FastCDC. The v3 upload was 46,745,725 bytes
+including its manifest. The complete second run took 70.97 s wall, 59.74 s
+user CPU and 24.79 s system CPU with 341,835,776 bytes peak RSS. These are
+single-machine results with other tasks active.
+
+The probe treats each ZIP as opaque installer bytes inside the existing
+Linux transport fixture. It never runs an AppImage or feeds one to macOS.
+It verifies the signed manifest and digest, extracts each recovered local
+archive with ditto, checks its version and requires
+`codesign --verify --deep --strict` before reusing a staged intermediate.
+The payload timings exclude these independent macOS checks. All signatures
+were ad hoc. This measures transport and signed bundle integrity. Sparkle
+installation, Developer ID, notarization and distribution trust are separate.
+
+Use only ZIPs you build yourself with the script. It requires the
+[startup pilot environment](getman-startup.md) and Rust targets for both
+macOS architectures. Start from the kit root and choose fresh output paths.
+
+```sh
+python3 -B tool/getman_archives.py ../getman build/getman-archives
+printf '%s\n' '{"trustedMacArchives":"build/getman-archives"}' > build/getman-input.json
+fvm dart build cli --target=tool/transfer_study.dart --output=build/getman-study
+build/getman-study/bundle/bin/transfer_study build/getman-input.json > build/getman-result.json
+```
