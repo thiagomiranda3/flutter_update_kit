@@ -6,6 +6,11 @@ on:
     paths:
       - .github/workflows/windows_install.yml
       - .github/probes/windows_install.sh
+      - .github/probes/windows_msi.ps1
+      - .github/probes/windows_extra.ps1
+      - .github/probes/windows_portable.ps1
+      - .github/probes/windows_fixture.cjs
+      - tool/export_build.py
       - .github/probes/windows_extra.ps1
       - .github/probes/windows_portable.ps1
       - .github/probes/windows_fixture.cjs
@@ -82,6 +87,10 @@ jobs:
             if (Test-Path $path) { throw 'Shortcut remained after uninstall' }
           }
           Remove-Item -LiteralPath $sentinel
+      - name: Upgrade two WiX packages and compare installed code and frames
+        if: matrix.format == 'inno'
+        shell: pwsh
+        run: ./.github/probes/windows_msi.ps1
       - name: Check missing and declined prerequisites and portable recovery
         if: matrix.format == 'inno'
         shell: pwsh

@@ -19,6 +19,9 @@ public=$(sed -n 's/^Public key: //p' "$work/public" | tr -d '\r')
 cp .github/probes/frame.dart example/lib/frame.dart
 mkdir -p example/assets
 sed -i '/^  uses-material-design: true/a\  assets:\n    - assets/update_kit.json' example/pubspec.yaml
+if [[ $KIT_FORMAT == inno ]]; then
+  dotnet tool install wix --version 5.0.2 --tool-path "$work/wix"
+fi
 for revision in 1 2; do
   version="$revision.0.0"
   sed -i "s/^version:.*/version: $version+$revision/" example/pubspec.yaml
@@ -47,6 +50,11 @@ YAML
   fi
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   (cd example && "${sdk[@]}" flutter build windows --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
+  if [[ $KIT_FORMAT == inno ]]; then
+    bundle=example/build/windows/x64/runner/Release
+    "${sdk[@]}" dart run bin/update_kit.dart export msi "$bundle" "$work/msi-$revision" example/update_kit.yaml update_kit_example.exe "$work/wix/wix.exe"
+    cp "$bundle/data/app.so" "$work/msi-$revision/original.so"
+  fi
   "${publisher[@]}" doctor example/update_kit.yaml --json
   "${publisher[@]}" release windows-x64 example/update_kit.yaml < "$work/seed"
   # A random base64 public key can start with /. Git Bash must not
