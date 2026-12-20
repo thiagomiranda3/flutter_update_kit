@@ -56,6 +56,11 @@ void main() {
     await expectLater(study({'nativeV1': 'old'}), throwsFormatException);
     await expectLater(study({'latencyMs': 7000}), throwsFormatException);
     await expectLater(study({'secret': 'never'}), throwsFormatException);
+    await expectLater(
+      study({'trustedMacArchives': 'local', 'reference': 'other'}),
+      throwsFormatException,
+    );
+    await expectLater(study({'trustedMacArchives': ''}), throwsFormatException);
   });
   test(
     'measure signed requests, retries, warm reuse and failed second hop over TLS',

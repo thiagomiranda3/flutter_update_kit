@@ -151,12 +151,50 @@ Row forecast(List<Row> rows, Map<String, dynamic> options) {
   };
 }
 
+// Only use local ZIPs created by getman_archives.py. The digest of every
+// staged copy has already been matched to the trusted, signed input.
+Future<void> _verifyMacArchive(File archive, Directory root, int number) async {
+  final dir = await root.createTemp('verify-');
+  try {
+    final bundle = p.join(dir.path, 'getman.app');
+    final extracted = await Process.run('/usr/bin/ditto', [
+      '-x',
+      '-k',
+      archive.path,
+      dir.path,
+    ]);
+    if (extracted.exitCode != 0) throw StateError('Cannot read local archive');
+    final signature = await Process.run('/usr/bin/codesign', [
+      '--verify',
+      '--deep',
+      '--strict',
+      bundle,
+    ]);
+    final version = await Process.run('/usr/bin/plutil', [
+      '-extract',
+      'CFBundleShortVersionString',
+      'raw',
+      '-o',
+      '-',
+      p.join(bundle, 'Contents', 'Info.plist'),
+    ]);
+    if (signature.exitCode != 0 ||
+        version.exitCode != 0 ||
+        version.stdout.toString().trim() != _version(number)) {
+      throw StateError('Failed recovered app signature or version check');
+    }
+  } finally {
+    await dir.delete(recursive: true);
+  }
+}
+
 Future<Row> study(Map<String, dynamic> options) async {
   const keys = {
     'mode',
     'reference',
     'nativeV1',
     'nativeV3',
+    'trustedMacArchives',
     'v1',
     'v2',
     'latencyMs',
@@ -166,6 +204,15 @@ Future<Row> study(Map<String, dynamic> options) async {
     'per1000Requests',
   };
   final latency = options['latencyMs'] ?? 40;
+  final archives = options['trustedMacArchives'];
+  if (archives != null &&
+      (!Platform.isMacOS ||
+          archives is! String ||
+          archives.isEmpty ||
+          options['reference'] != null ||
+          options['nativeV1'] != null)) {
+    throw const FormatException('Use a separate local macOS archive set');
+  }
   if (options.keys.any((key) => !keys.contains(key)) ||
       latency is! int ||
       latency < 0 ||
@@ -204,28 +251,46 @@ Future<Row> study(Map<String, dynamic> options) async {
       final trees = <int, Directory>{};
       final installers = <int, File>{};
       final assets = <(int, String), Artifact>{};
-      final reference = await _fixture(options['reference'], 6 << 20, 17);
-      final first = await _fixture(options['nativeV1'], 400000, 29);
-      final last = await _fixture(options['nativeV3'], 400000, 31);
-      final image = await _fixture(null, 1 << 20, 88);
       for (final n in [1, 2, 3]) {
-        final dir = trees[n] = await root.createTemp('tree-');
-        final lib = await Directory(p.join(dir.path, 'lib')).create();
-        final native = n == 3 ? last : first;
-        image[64] = n;
-        await File(p.join(dir.path, 'runner')).writeAsString('fixture');
-        await File(p.join(dir.path, 'common.bin')).writeAsBytes(reference);
-        await File(p.join(lib.path, 'libapp.so')).writeAsBytes(image);
-        await File(p.join(lib.path, 'native.so')).writeAsBytes(native);
-        final file = installers[n] = File(
-          p.join(site.path, 'fixture-$n.AppImage'),
-        );
-        final output = file.openWrite();
-        output
-          ..add(image)
-          ..add(reference)
-          ..add(native);
-        await output.close();
+        installers[n] = File(p.join(site.path, 'fixture-$n.AppImage'));
+      }
+      if (archives == null) {
+        final reference = await _fixture(options['reference'], 6 << 20, 17);
+        final first = await _fixture(options['nativeV1'], 400000, 29);
+        final last = await _fixture(options['nativeV3'], 400000, 31);
+        final image = await _fixture(null, 1 << 20, 88);
+        for (final n in [1, 2, 3]) {
+          final dir = trees[n] = await root.createTemp('tree-');
+          final lib = await Directory(p.join(dir.path, 'lib')).create();
+          final native = n == 3 ? last : first;
+          image[64] = n;
+          await File(p.join(dir.path, 'runner')).writeAsString('fixture');
+          await File(p.join(dir.path, 'common.bin')).writeAsBytes(reference);
+          await File(p.join(lib.path, 'libapp.so')).writeAsBytes(image);
+          await File(p.join(lib.path, 'native.so')).writeAsBytes(native);
+          final file = installers[n]!;
+          final output = file.openWrite();
+          output
+            ..add(image)
+            ..add(reference)
+            ..add(native);
+          await output.close();
+        }
+      } else {
+        for (final n in [1, 2, 3]) {
+          final file = installers[n]!;
+          final input = File(p.join(archives as String, '$n.zip'));
+          if (await FileSystemEntity.type(input.path, followLinks: false) !=
+                  FileSystemEntityType.file ||
+              await input.length() > 128 << 20) {
+            throw const FormatException('Expected a regular ZIP up to 128 MiB');
+          }
+          await input.copy(file.path);
+          await _verifyMacArchive(file, root, n);
+        }
+      }
+      for (final n in [1, 2, 3]) {
+        final file = installers[n]!;
         for (final method in ['fastcdc', 'fixed', 'full']) {
           assets[(n, method)] = await Artifact.fromFile(
             file,
@@ -293,12 +358,18 @@ Future<Row> study(Map<String, dynamic> options) async {
           }
           final consumed = server.bytesServed - bytes - metadata * manifest;
           final requests = server.requests - calls - metadata;
-          if (test == 'first-hop') {
+          final measuredMs = clock.elapsedMilliseconds;
+          if (test == 'first-hop' || archives != null) {
             final staged = await storage
                 .list(recursive: true)
                 .where((item) => item.path.endsWith('.AppImage'))
                 .single;
-            await File(staged.path).copy(intermediate.path);
+            if (archives != null) {
+              await _verifyMacArchive(File(staged.path), root, to);
+            }
+            if (test == 'first-hop') {
+              await File(staged.path).copy(intermediate.path);
+            }
           }
           final fallback = test == 'lost-intermediate' || test == 'no-ranges';
           if (metadata != 2 ||
@@ -326,7 +397,8 @@ Future<Row> study(Map<String, dynamic> options) async {
             'assembledBytes': artifact.size,
             'reusedBytes': artifact.size - consumed,
             'checkAndEstimateMs': previewMs,
-            'totalMs': clock.elapsedMilliseconds,
+            'totalMs': measuredMs,
+            if (archives != null) 'verifiedMacArchive': true,
           };
         } finally {
           await kit.close();
@@ -335,51 +407,53 @@ Future<Row> study(Map<String, dynamic> options) async {
       }
 
       for (final (a, b) in [(1, 2), (2, 3), (1, 3)]) {
-        final before = trees[a]!, after = trees[b]!;
-        final decision = await plan(before, after);
-        final patch = await planAot(
-          target: _target,
-          installed: before,
-          updated: after,
-          app: _app,
-          current: _version(a),
-          version: _version(b),
-          sequence: b,
-          signer: runner,
-          entry: 'runner',
-        );
-        if ((patch.patch != null) != (b == 2)) {
-          throw StateError('Wrong native boundary');
-        }
-        Row? upload;
-        if (patch.patch case final data?) {
-          final code = await File(p.join(site.path, 'candidate.aot'))
-              .writeAsBytes(data);
-          final release = Release(
-            app: _app,
-            channel: _channel,
+        if (archives == null) {
+          final before = trees[a]!, after = trees[b]!;
+          final decision = await plan(before, after);
+          final patch = await planAot(
             target: _target,
+            installed: before,
+            updated: after,
+            app: _app,
+            current: _version(a),
             version: _version(b),
             sequence: b,
-            baseline: _version(a),
-            abi: 'runner',
-            installer: assets[(b, 'fastcdc')],
-            aot: await Artifact.fromFile(code),
+            signer: runner,
+            entry: 'runner',
           );
-          upload = await _inventory(site, release, signer);
+          if ((patch.patch != null) != (b == 2)) {
+            throw StateError('Wrong native boundary');
+          }
+          Row? upload;
+          if (patch.patch case final data?) {
+            final code = await File(p.join(site.path, 'candidate.aot'))
+                .writeAsBytes(data);
+            final release = Release(
+              app: _app,
+              channel: _channel,
+              target: _target,
+              version: _version(b),
+              sequence: b,
+              baseline: _version(a),
+              abi: 'runner',
+              installer: assets[(b, 'fastcdc')],
+              aot: await Artifact.fromFile(code),
+            );
+            upload = await _inventory(site, release, signer);
+          }
+          plans.add({
+            'from': a,
+            'to': b,
+            'sourcePlan': decision.reason,
+            'changes': decision.changes,
+            'codePlan': patch.reason,
+            'optInUpload': ?upload,
+            'action': b == 2
+                ? 'Optional signed code trial and restart, retain native fallback'
+                : 'Approve full native package and restart. Reject code-only delivery.',
+            'tree': await compareTrees(before, after),
+          });
         }
-        plans.add({
-          'from': a,
-          'to': b,
-          'sourcePlan': decision.reason,
-          'changes': decision.changes,
-          'codePlan': patch.reason,
-          'optInUpload': ?upload,
-          'action': b == 2
-              ? 'Optional signed code trial and restart, retain native fallback'
-              : 'Approve full native package and restart. Reject code-only delivery.',
-          'tree': await compareTrees(before, after),
-        });
         for (final test in [
           'full',
           'fixed',
@@ -406,12 +480,15 @@ Future<Row> study(Map<String, dynamic> options) async {
       return {
         'app': _app,
         'target': _target,
-        'fixture': options['reference'] == null
+        'fixture': archives != null
+            ? 'trusted macOS ZIPs in a transport-only fixture'
+            : options['reference'] == null
             ? 'synthetic'
             : 'local reference',
-        'native': options['nativeV1'] == null ? 'synthetic' : 'local pair',
+        if (archives == null)
+          'native': options['nativeV1'] == null ? 'synthetic' : 'local pair',
         'latencyMs': latency,
-        'module': await _module(root, signer),
+        if (archives == null) 'module': await _module(root, signer),
         'plans': plans,
         'transfers': rows,
         'chain': [firstHop, finalHop],
