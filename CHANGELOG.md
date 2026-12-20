@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Adjust installer map ranking with `mapRequestCostBytes` or opt out
+  of publishing installer maps with `disableInstallerMap`.
+
 * Inspect the first local observation of the current signed policy with
   `policyObservation()`, including whether the source was offline.
 

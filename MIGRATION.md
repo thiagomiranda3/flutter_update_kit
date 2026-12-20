@@ -741,13 +741,29 @@ must remain available to clients without a decoder or the previous file.
 
 The publisher reports `installerMap` and `plans` as JSON on stderr. It
 ranks viable choices by estimated body bytes plus signed manifest size
-plus 16 KiB per request. The request penalty models latency and does
-not count toward transferred bytes. The manifest budget applies before
+plus 16 KiB per request by default. The request penalty models latency and
+is excluded from transferred bytes. The manifest budget applies before
 selection and again after adding a code patch. An extra patch can push
 the final release over budget, in which case the complete installer is
 retained without a map. The optional AOT planner compares the chosen
 installer's body bytes against the patch size. Clients with a different
 baseline may see different savings.
+
+On main, set `build.mapRequestCostBytes` alongside `autoMapFrom` to
+weight requests differently for this release. The legacy JSON key has
+the same name. Zero ranks the client's viable strategies by body and
+manifest bytes alone. For a rough latency estimate, multiply expected
+throughput in bytes per second by the time in seconds spent waiting on
+an additional request. For example, at 2,000,000 bytes/s and 100 ms use
+200000. Values from zero to 1073741824 are supported. Use representative
+measurements because concurrency, server behavior and device costs vary.
+
+Inspect `requestCostBytes` and each plan's `comparisonCost` on stderr.
+This option changes publisher ranking only. Clients still apply their
+own range viability rules, budgets and fallback checks. To omit installer
+maps entirely, use `build.disableInstallerMap: true` without `autoMapFrom`,
+`fastCdc` or `zstdPath`. This leaves independently configured code patches
+and installer integrity checks in place.
 
 ## Build, inspect and promote
 

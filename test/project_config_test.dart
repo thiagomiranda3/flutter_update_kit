@@ -86,6 +86,37 @@ void main() {
     expect(desktop.windowsInstaller, WindowsInstaller.inno);
   });
 
+  test(
+    'map strategy is local, bounded and only enabled for compatible builds',
+    () async {
+      Future<UpdateProject> load(String options) async {
+        await file.writeAsString(
+          '$common${feed}build: {format: appimage, out: dist, $options}',
+        );
+        return readProject(file);
+      }
+
+      for (final invalid in [
+        'disableInstallerMap: yes',
+        'disableInstallerMap: true, fastCdc: true',
+        'disableInstallerMap: true, autoMapFrom: old.AppImage',
+        'mapRequestCostBytes: 20',
+        'autoMapFrom: old.AppImage, mapRequestCostBytes: -1',
+        'autoMapFrom: old.AppImage, mapRequestCostBytes: 1073741825',
+      ]) {
+        await expectLater(load(invalid), throwsFormatException);
+      }
+      expect(
+        (await load('disableInstallerMap: true')).build['disableInstallerMap'],
+        isTrue,
+      );
+      final size = await load(
+        'autoMapFrom: old.AppImage, mapRequestCostBytes: 0',
+      );
+      expect(size.build['mapRequestCostBytes'], 0);
+      expect(jsonEncode(size.runtime), isNot(contains('mapRequestCostBytes')));
+    },
+  );
   test('generated AppImage settings require one matching target and output', () async {
     await file.writeAsString(
       '$common${feed}build: {format: appimage, out: dist, autoMapFrom: previous.AppImage}',

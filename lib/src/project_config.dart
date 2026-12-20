@@ -143,6 +143,8 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
   for (final key in fields.keys) {
     final value = fields[key];
     switch (key) {
+      case 'mapRequestCostBytes' || 'disableInstallerMap':
+        out[key] = value;
       case 'format':
         if (!const {'appimage', 'inno', 'nsis'}.contains(value)) invalid();
         out[key] = value;
@@ -248,6 +250,7 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
       out['zstdPath'] != null) {
     invalid();
   }
+  validateMapSettings(out);
   if (out['autoMapFrom'] != null &&
       (out['autoMapFrom'] == out['installer'] ||
           out['fastCdc'] == true ||
@@ -264,5 +267,33 @@ void _build(Map fields, String directory, Map<String, dynamic> out) {
           out['abi'] == null ||
           (out['sequence'] ?? 0) < 1)) {
     invalid();
+  }
+}
+
+/// Validate the publisher's optional cost model for YAML and legacy JSON.
+void validateMapSettings(Map<String, dynamic> build) {
+  final cost = build['mapRequestCostBytes'];
+  if (build.containsKey('mapRequestCostBytes') &&
+      (cost is! int ||
+          cost < 0 ||
+          cost > 1024 * 1024 * 1024 ||
+          build['autoMapFrom'] == null)) {
+    throw const FormatException(
+      'Set a request cost between zero and 1 GiB with autoMapFrom',
+    );
+  }
+  if (build.containsKey('disableInstallerMap') &&
+      build['disableInstallerMap'] is! bool) {
+    throw const FormatException('Expected a boolean disableInstallerMap');
+  }
+  if (build['disableInstallerMap'] == true &&
+      (build['autoMapFrom'] != null ||
+          build['fastCdc'] == true ||
+          build['zstdPath'] != null ||
+          build['differential'] == true ||
+          (build['installer'] == null && build['format'] == null))) {
+    throw const FormatException(
+      'Disabling installer maps requires an installer without map options',
+    );
   }
 }

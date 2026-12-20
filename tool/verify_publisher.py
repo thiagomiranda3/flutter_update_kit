@@ -271,6 +271,27 @@ build:
     configuration.write_text(json.dumps(simple))
     stable = random.Random(79).randbytes(12 * 1024 * 1024)
     seed.write_bytes(stable)
+    installer.write_bytes(b"a" + stable[1:-1] + b"b")
+    for penalty in (0, 32 * 1024 * 1024):
+        configuration.write_text(json.dumps({**simple, "mapRequestCostBytes": penalty}))
+        result = run("sign", configuration, data=feed)
+        report = json.loads(result.stderr)
+        chosen = report["installerMap"]
+        check((chosen == "full") == (penalty > 0), "Request cost did not change selection")
+        plans = report["plans"]
+        for candidate in plans.values():
+            check(candidate["comparisonCost"] == candidate["bodyBytes"] + candidate["manifestBytes"]
+                  + candidate["requests"] * penalty, "Incorrect ranking cost")
+        check(plans[chosen]["comparisonCost"] == min(p["comparisonCost"] for p in plans.values()),
+              "Wrong map for request penalty")
+        print("Publisher cost", penalty, chosen, plans[chosen]["bodyBytes"], plans[chosen]["requests"])
+    direct = dict(simple)
+    direct.pop("autoMapFrom")
+    configuration.write_text(json.dumps({**direct, "disableInstallerMap": True}))
+    result = run("sign", configuration, data=feed)
+    asset = json.loads(base64.b64decode(json.loads(result.stdout)["data"]))["installer"]
+    check("blocks" not in asset and "fastcdc1" not in asset, "Disabled maps still included")
+    configuration.write_text(json.dumps(simple))
     for name, contents in [("fastcdc", b"inserted" + stable), ("full", b"unrelated")]:
         installer.write_bytes(contents)
         result = run("sign", configuration, data=feed)

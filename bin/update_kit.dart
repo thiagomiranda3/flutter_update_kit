@@ -612,6 +612,7 @@ Future<void> main(List<String> args) async {
       );
     }
   }
+  validateMapSettings(config);
   if (args.first != 'plan' && config['autoMapFrom'] != null) {
     final previous = config['autoMapFrom'];
     final installer = config['installer'];
@@ -670,7 +671,7 @@ Future<void> main(List<String> args) async {
       config['installer'] = (await File(
         path,
       ).copy(p.join(output.path, p.basename(path)))).path;
-      config['differential'] = true;
+      config['differential'] = config['disableInstallerMap'] != true;
     }
     await _writeRelease(config, output, publicKey: project?.runtime.publicKey);
   });
@@ -737,6 +738,7 @@ Future<void> _writeRelease(
           );
   }
 
+  validateMapSettings(config);
   final secrets = await _readSeeds();
   final build = config['aotBuild'] as Map<String, dynamic>?;
   if (secrets.length != (build == null ? 1 : 2) ||
@@ -754,7 +756,7 @@ Future<void> _writeRelease(
   }
   if (generateInstaller != null) {
     config['installer'] = (await generateInstaller()).path;
-    config['differential'] = true;
+    config['differential'] = config['disableInstallerMap'] != true;
   }
   if (config['versionedAssets'] == true) {
     if (output == null) {
@@ -801,6 +803,7 @@ Future<void> _writeRelease(
       File(config['installer']),
       File(previous),
       (asset) => describe(manualPatch, candidate: asset),
+      requestCost: config['mapRequestCostBytes'] ?? transferRequestCost,
       zstdPath: config['zstdPath'],
     );
     installer = choice.asset;
@@ -888,6 +891,7 @@ Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
   File installer,
   File seed,
   Release Function(Artifact) describe, {
+  required int requestCost,
   String? zstdPath,
 }) async {
   // Automatic compression only runs inside the private build directory.
@@ -928,12 +932,12 @@ Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
       reuseFrom: seed,
       useZstd: asset.hasZstd,
     );
-    final cost =
-        estimate.bytes + estimate.requests * transferRequestCost + manifest;
+    final cost = estimate.bytes + estimate.requests * requestCost + manifest;
     plans[name] = {
       'bodyBytes': estimate.bytes,
       'requests': estimate.requests,
       'manifestBytes': manifest,
+      'comparisonCost': cost,
     };
     if (best == null || cost < best) {
       best = cost;
@@ -945,6 +949,12 @@ Future<({Artifact asset, TransferEstimate estimate})> _chooseMap(
   if (scanned.hasZstd && !winner.asset.hasZstd) {
     await File('${installer.path}.zst').delete();
   }
-  stderr.writeln(jsonEncode({'installerMap': strategy, 'plans': plans}));
+  stderr.writeln(
+    jsonEncode({
+      'installerMap': strategy,
+      'requestCostBytes': requestCost,
+      'plans': plans,
+    }),
+  );
   return winner;
 }
