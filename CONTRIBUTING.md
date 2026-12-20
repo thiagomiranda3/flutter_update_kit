@@ -1,0 +1,79 @@
+# Contributing to Flutter Update Kit
+
+Use a clean checkout, [FVM](https://fvm.app/) and the SDK in
+[.fvmrc](.fvmrc). This checkout pins Flutter 3.50.3. The package declares
+Flutter >=3.50.0 and Dart >=3.14.0 <4.0.0. Check changes to those floors
+explicitly when changing dependencies. Keep previous public entry points,
+signed feeds and supported installed clients in the compatibility tests.
+
+## First local run
+
+No provider account, signing identity or production key is needed. Provision
+the SDK and public packages once. Use a machine with OpenSSL for the Linux
+and macOS TLS tests. The optional Zstandard integration needs the zstd CLI.
+
+```sh
+fvm install
+fvm flutter pub get
+fvm flutter analyze --no-pub
+fvm flutter test --no-pub
+(cd example && fvm flutter test --no-pub)
+python3 -B -m unittest discover -s test -p '*_test.py'
+node tool/feed_v1.mjs
+```
+
+After provisioning, use `fvm flutter pub get --offline` for a clean checkout
+with the same dependencies. For quick feedback run
+`fvm flutter test --no-pub test/platform_updates_test.dart test/widgets_test.dart`.
+On Linux or macOS, run the [publisher rehearsal](doc/rehearsal.md).
+Keep provider credentials and production app data outside all fixtures.
+
+## Report a vulnerability privately
+
+Use the public contact email on the [repository owner's profile](https://github.com/thiagomiranda3).
+Send the affected version, platform, impact and minimal reproduction with
+disposable data. Ask for a private channel before sending sensitive details.
+Keep secrets, signed URLs, private paths and vulnerability details out of
+public issues. Use the issue tracker for ordinary bugs.
+
+## Propose a provider recipe
+
+Give the recipe a named maintainer and describe the supported operations in
+[the provider matrix](doc/providers.md). Include setup, least privileges
+for each step, credential lifetime, expected storage, request and transfer
+charges, applicable quotas, retention and teardown. Use a disposable prefix.
+Remove grants and test objects after the run. Never delete anything still
+referenced by a live or retained policy.
+
+Implement the applicable contracts with local doubles. Use
+[repository metadata](test/repository_release_test.dart),
+[temporary writes](test/object_publication_test.dart) and
+[read-back verification](test/remote_publication_test.dart) as fixtures.
+Exercise pagination, throttling, expiry, redirects, tampering, interrupted
+writes, conditional retries and stale feeds as applicable. Explain any
+unsupported operation. Core tests must work without tokens or vendor quotas.
+Keep live smoke tests separate. Report their provider, region, date and
+outcome without publishing any private endpoint or grant.
+
+## Release checklist
+
+1. Record the exact commit, SDK, host and tool versions. Review public API,
+   trust boundaries, lock order, dependency licenses and the migration guide.
+2. Run the checks above and the applicable [desktop](.github/workflows/ci.yml)
+   and [platform](.github/workflows/platforms.yml) jobs. Exercise the
+   [previous clients](tool/verify_preview.py), recovery, first-frame and
+   [distribution gates](BACKLOG.md). Publish measured limitations with results.
+3. Have a second contributor check out the candidate tag in a separate clone,
+   verify its commit against the approved release record and run
+   `python3 -B tool/verify_publisher.py` and the Linux rehearsal with fresh
+   keys. Compare verified inventories, versions, file contents and outcomes.
+   Different keys change signatures and embedded trust. Build paths, compiler
+   versions, timestamps, archive metadata and platform signing can change
+   bytes. Compare exact digests only for identical controlled inputs.
+4. Review package contents, version and changelog, run Pana and
+   `fvm dart pub publish --dry-run`, verify publisher rights and obtain
+   release approval before a permanent publication. Keep distribution keys
+   and account access with the publisher. Record the released tag and
+   independently verified package once published.
+
+See [format evidence](doc/exports.md) for platforms awaiting live tests.

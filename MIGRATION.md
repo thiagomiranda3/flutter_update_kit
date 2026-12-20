@@ -112,12 +112,13 @@ establish the installed version.
 ### Remember check times
 
 Optionally supply the same `history` parameter to either setup path. Use a
-separate preference key for each app, channel and feed. Load the string
+separate preference key for each app, installed version, channel and feed. Load the string
 with the host's existing preferences API and keep the object stable.
 
 ```dart
 final history = CheckHistory(
   initial: preferences.getString(historyKey),
+  resumeSchedule: true, // Optional, defaults to false.
   save: (value) async {
     await preferences.setString(historyKey, value);
   },
@@ -125,7 +126,11 @@ final history = CheckHistory(
 ```
 
 The bounded record contains a schema number and the last completed
-attempt and success timestamps. No credentials, error text, offers, timers,
+attempt and success timestamps. With `resumeSchedule` enabled on write and
+read, it can also remember a no-offer result or a retry deadline up to a day
+away. The next automatic check uses the configured interval. Offers require
+a fresh check. Display missing timestamps, progress and speed as unknown.
+No credentials, error text, offers, timers,
 approvals or restart decisions survive through this preference. Missing
 or damaged records start empty. Check `history.writeError` after
 `await history.flush()` to diagnose persistence failures. Headless
@@ -148,6 +153,14 @@ installation. The lock covers the app ID across channels, targets, ABIs and
 versions because rollout assignment and caches can be shared. Different
 storage directories are independent. Old clients and sessions without this
 option still require external coordination.
+
+To share verified chunks across installations of the same app and target,
+use the same existing absolute app-private directory for `sharedChunkStorage`
+(a Directory on UpdateKit, a path on a desktop feed). Enable exclusive
+ownership everywhere. Keep policy, partial downloads and staged installers
+per installation. Acquire supervisor, installation and chunk locks in that
+order. Release the chunk lock before asking to quit or invoking an installer.
+Use `includeSharedChunks: true` only for coordinated cache maintenance.
 
 The first storage operation requests a nonblocking OS file lock. Keep the
 owner alive across checks, downloads, cache maintenance, trial confirmation,
@@ -178,6 +191,10 @@ verifies the complete installer and vetoes exit. The independent Windows
 and Linux handoff probes check contention immediately before approval.
 
 ## Use one desktop project
+
+See [project settings](doc/project.md) for the checkout's optional policy,
+short-form release with packaging paths, Windows prerequisites and the
+separate macOS Sparkle schema. See [export](doc/exports.md) for first installs.
 
 This schema covers Windows and Linux installers, with
 optional AOT planning. Use a trusted local file beside the Flutter
@@ -316,8 +333,9 @@ The signing-only command does not rename input files.
 Use the **new** project's pubspec version, app ID, channel, architecture
 and ABI. Pass a previously published manifest with the original installer
 beside it. For an explicitly configured public HTTPS feed, replace the
-manifest path with `--feed`. The network mode accepts direct downloads
-only. Use a local copy of the release for authenticated GitHub downloads.
+manifest path with `--feed`. This checkout also accepts GitHub projects with
+`--feed` and an optional `--github-token-stdin`. See [provider commands](doc/providers.md)
+for scoped credentials, GitLab and Gitea discovery and conditional writes.
 
 ```sh
 fvm dart run flutter_update_kit:update_kit fetch-previous update_kit.yaml \
@@ -403,6 +421,14 @@ Success prints JSON with `verified`, `version` and `sequence`. A nonzero
 exit stops the script before promotion. This is a point-in-time check of
 the origin reached by this client. Check CDN propagation, asset cache
 headers and revalidation of the new feed independently.
+
+After promotion, repeat `verify-remote` with `--live --json` to compare the
+exact signed envelope as well as the assets. The normal staging check leaves
+the previous live feed alone. Exit 0 means verified, 1 means a failed check
+and 64 indicates usage or an unparseable URL. A stale CDN feed needs
+revalidation. Fix a bad digest, missing file or redirect before promotion.
+A client may fall back to a verified full installer without range support,
+but the publication check still fails until range delivery works.
 
 ### Rotate an existing static feed's signing key
 
@@ -617,8 +643,8 @@ The tool copies the supplied bundle without discovering additional system librar
 ## Verify upgrades and rollback against the published preview
 
 Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if
-both previews and their dependencies are already cached. For each hosted
-version (`0.3.0-dev.1` and `0.3.0-dev.2`), the probe alternates eight fresh
+all three previews and their dependencies are already cached. For each hosted
+version (`0.3.0-dev.1`, `0.3.0-dev.2` and `0.3.0-dev.3`), the probe alternates eight fresh
 processes between that version and this checkout. Each run shares its own
 disposable store and temporary signing identity. The probe checks
 a confirmed module, an unconfirmed trial, offline recovery, a newer signed

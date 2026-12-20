@@ -14,6 +14,12 @@ offline recovery controls and localized prompts. See [migration](MIGRATION.md),
 [platform setup and testing](PLATFORMS.md), the [example](example/lib/main.dart),
 [release readiness](BACKLOG.md) and [remaining publisher work](PUBLISHER_STATUS.md).
 
+**Working from source.** Features in [Unreleased](CHANGELOG.md#unreleased)
+require this checkout. Start with [one project file](doc/project.md),
+[build and recover three releases](doc/rehearsal.md) or compare
+[package formats](doc/exports.md) and [hosting options](doc/providers.md).
+See [contributing](CONTRIBUTING.md) for local tests without service accounts.
+
 <img src="doc/available.png" width="310" alt="Example offering version 1.1.0 with release notes"> <img src="doc/current.png" width="310" alt="Example showing the installed version after a simulated update">
 
 | Platform | Release check | User-approved action |

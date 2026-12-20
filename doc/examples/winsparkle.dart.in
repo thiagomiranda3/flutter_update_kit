@@ -1,0 +1,96 @@
+// Add to a Windows-only host using auto_updater_winsparkle 1.0.0.
+// The host must already have chosen kit scheduling instead of native polling.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:auto_updater_platform_interface/auto_updater_platform_interface.dart';
+import 'package:ffi/ffi.dart';
+import 'package:flutter_update_kit/setup.dart';
+import 'package:flutter_update_kit/winsparkle.dart';
+import 'package:pub_semver/pub_semver.dart';
+import 'package:xml/xml.dart';
+
+PlatformUpdates useAppcast(Uri appcast, String installed, String publicKey) {
+  if (!Platform.isWindows) throw UnsupportedError('Windows only');
+  if (base64Decode(publicKey).length != 32) throw ArgumentError('Invalid key');
+  final dll = DynamicLibrary.open(
+    File(Platform.resolvedExecutable).parent.uri
+        .resolve('WinSparkle.dll')
+        .toFilePath(),
+  );
+  final automatic = dll.lookupFunction<Int32 Function(), int Function()>(
+    'win_sparkle_get_automatic_check_for_updates',
+  );
+  final pin = dll
+      .lookupFunction<
+        Int32 Function(Pointer<Utf8>),
+        int Function(Pointer<Utf8>)
+      >('win_sparkle_set_eddsa_public_key');
+  final native = AutoUpdaterPlatform.instance;
+  var initialized = false;
+  var uncertain = false;
+  final driver = WinSparkleDriver(
+    appcast: appcast,
+    manualMode: () => !uncertain && automatic() == 0,
+    previewVersion: (xml) {
+      // Example for one stable Windows item using semantic versions.
+      final item = XmlDocument.parse(xml).findAllElements('item').single;
+      final enclosure = item.findElements('enclosure').single;
+      final signature = enclosure.getAttribute('sparkle:edSignature');
+      final version =
+          enclosure.getAttribute('sparkle:version') ??
+          item.findElements('sparkle:version').single.innerText;
+      final url = appcast.resolve(enclosure.getAttribute('url')!);
+      if (signature == null ||
+          base64Decode(signature).length != 64 ||
+          item.findElements('sparkle:channel').isNotEmpty ||
+          url.origin != appcast.origin ||
+          url.userInfo.isNotEmpty) {
+        throw const FormatException('Unsupported appcast');
+      }
+      return Version.parse(version) > Version.parse(installed) ? version : null;
+    },
+    review: (feed) async {
+      if (!initialized) {
+        final valid = using(
+          (arena) => pin(publicKey.toNativeUtf8(allocator: arena)),
+        );
+        if (valid != 1) throw StateError('WinSparkle rejected the key');
+        await native.setHttpHeaders({});
+        await native.setFeedURL(feed.toString());
+        initialized = true;
+      }
+      if (automatic() != 0) throw StateError('Disable native polling first');
+      final done = Completer<bool>();
+      final sub = native.sparkleEvents.listen((event) {
+        if (done.isCompleted) return;
+        switch (event['type']) {
+          case 'updateCancelled' || 'update-not-available':
+            done.complete(false);
+          case 'before-quit-for-update':
+            done.complete(true);
+          case 'error':
+            done.completeError(StateError('WinSparkle rejected the update'));
+        }
+      });
+      try {
+        await native.checkForUpdates(inBackground: false);
+        // Some dismissals have no terminal event. Block further attempts in
+        // this process if native state becomes ambiguous.
+        return await done.future.timeout(const Duration(minutes: 10));
+      } on TimeoutException {
+        uncertain = true;
+        rethrow;
+      } finally {
+        await sub.cancel();
+      }
+    },
+  );
+  return FlutterUpdateKit.setup(
+    version: installed,
+    updates: PlatformUpdates.withDriver(driver),
+    checkOnStart: false,
+  );
+}

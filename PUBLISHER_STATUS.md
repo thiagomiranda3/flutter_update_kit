@@ -1,6 +1,6 @@
 # Remaining work for Flutter Update Kit
 
-Development checkpoint for 19 December 2026. The
+Development checkpoint for 20 December 2026. The
 [0.3.0-dev.3 preview](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.3)
 adds remote verification and static key rotation. See the [migration guide](MIGRATION.md)
 and the [roadmap](BACKLOG.md) for release criteria.
@@ -20,7 +20,7 @@ and the [roadmap](BACKLOG.md) for release criteria.
   reject stale offers, stage recovery with a new signer and retire the
   old key. The test ends at the verified pending installer.
 - [x] Run [compatibility checks](tool/verify_preview.py) with separate
-  profiles for the dev.1 and dev.2 previews.
+  profiles for the dev.1, dev.2 and dev.3 previews.
 
 ## Next end-to-end milestone
 
@@ -39,7 +39,7 @@ checks the saved request and restores two different selections.
   Compare real request counts, body bytes, restart latency and editor state
   with the runner measurements.
 - [ ] Rehearse withdrawal and recovery on that host. Repeat the comparison
-  with auto_updater and Velopack.
+  with auto_updater and Velopack on matching builds.
 
 ## Release gates
 
@@ -63,16 +63,22 @@ checks the saved request and restores two different selections.
   rerun platform CI, Pana and a dry run, and obtain release approval before
   publishing another permanent version.
 
-## Remaining engineering backlog
+## What changed since the preview
 
-| Priority | Area | Acceptance still needed |
+Implementation `6f5574c` and the retained-inventory rehearsal at `cc02cde`
+are local source revisions. The working backlog records evidence per criterion.
+The [recovery drill](doc/providers.md#restore-the-retained-test-inventory-with-another-operator)
+passed on a clean, network-restricted copy with a second automated operator. Early results use disposable keys and profiles.
+Do not infer a new platform CI pass from the historical runs below.
+
+| Priority | Local evidence | Next external check |
 |---|---|---|
-| P0 | DX-01 to DX-04 | Verify host lifecycle and opt-in scheduling across restarts, expand project settings and diagnostics to platform prerequisites, and test ownership across several installations sharing a cache. |
-| P0 | DX-05 and DX-06 | Complete the HTTPS milestone above. Track first-install and in-app support separately for MSI, MSIX, PKG, DMG, DEB, RPM, portable archives and mobile/web exports. Automate signing where credentials are available. |
-| P1 | DX-07 and DX-08 | Test physical removal and unavailable mounted shares mid-transfer. Add direct GitHub retrieval of verified previous installers. Today the CLI accepts a local manifest or direct public HTTPS feed. |
-| P1 | DX-09 | Benchmark adjacent and skipped releases with cold and warm caches, slow networks and interruptions. Compare estimates with actual transfers. The [per-file experiment](AOT.md#estimate-per-file-changes-in-an-unpacked-build) measures reconstructed bytes only. Keep native changes on the full installer path until platform verification and rollback are proven. |
-| P1 | DX-10 to DX-13 | Add opt-in Windows prerequisite and shortcut handling, lifecycle hooks, portable desktop installation and publisher-owned storage providers. Validate private S3 and R2 ranges against real test buckets. |
-| P2 | DX-14 to DX-16 | Assess WinSparkle migration, optional package separation and the measured benefit of a shared Rust core. Repeat the product comparison before committing to another runtime. |
+| P0 · DX-01–04 | Both Flutter setup styles, persisted intervals, [project settings](doc/project.md), doctor, OS locks and shared cache cleanup | Single Windows approval, installed bytes, frame and no repeated prompt |
+| P0 · DX-05–06 | [Exports](doc/exports.md), Sparkle reconstruction, read-only live comparison, interrupted stage and retry | Run the updated [Linux rehearsal](doc/rehearsal.md) from the retained backup, record destinations and operator time, then repeat on staging |
+| P1 · DX-07–09 | Simulated disconnection, verified repository baselines, [transfer study](doc/transfer-study.md) with Getman and Rust inputs | Physical removal, private providers and an installable Getman release pair |
+| P1 · DX-10–13 | Windows template checks, [Getman lifecycle](doc/lifecycle.md), [portable recovery](doc/portable.md), [provider contracts](doc/providers.md) | Clean Windows provisioning, removal and shortcuts. Live conditional writes and range requests |
+| P2 · DX-14–16 | [Optional WinSparkle](doc/winsparkle.md), [runtime graph](doc/runtime-study.md), [Rust indexing](doc/rust-study.md) | Use an existing signed Windows appcast. Keep the Dart implementation because indexing missed the adoption threshold |
+| OSS | [Feed compatibility](doc/feed-v1.md), [cancelled edits](doc/mobile-edits.md), [startup](doc/getman-startup.md) and [contributor guide](CONTRIBUTING.md) | Independent tagged build, eligible devices and clean installations |
 
 ## Evidence to reuse
 

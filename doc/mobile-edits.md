@@ -1,0 +1,43 @@
+# Keeping an unsaved edit through an update cancellation
+
+On 20 December 2026 the local plug-in tests preserved the same Flutter
+text and selection through a cancelled store handoff or a deferred web
+deployment. Work was based on kit `67638a2` plus the OSS-07 tests in
+this checkout, using Flutter 3.50.3 and Dart 3.14.3 on macOS arm64.
+
+| Path | Exercised locally | Limit |
+|---|---|---|
+| Android flexible Play update | The real `StoreDriver` sent `start` for code 42. Going inactive cancelled that request exactly once. A new check rejected the stale approval and a second dispatch succeeded. | Fake platform channel. No Android SDK, emulator or eligible Play installation was used. |
+| iOS App Store product | The adapter looked up the installed bundle in the Brazilian storefront and selected product 314. It cancelled the pending `open` request on inactivity and revalidated the listing before retry. The Swift presentation ownership test also passed. | Mock listing and native method results. The unsigned arm64 iOS integration app compiled with Xcode but did not run on a device. |
+| Web reload | Chrome 159.0.8154.108 rendered the editor during a stalled check. The host vetoed v2 and the user chose **Later**. After editing again, foregrounding offered v3. The app saved the new value and the adapter rechecked v3 before calling reload exactly once. | Real Chrome runtime, disposable profile, mock same-origin metadata and a counted reload callback. Page persistence after navigation was outside this test. |
+
+The store tests typed into a real `TextField`, selected a range, entered
+the pending native flow and simulated the foreground transition. They
+confirmed the original draft before typing again. Once the OS has accepted
+a store presentation, the store owns its UI and any installation.
+
+## Repeat
+
+```sh
+fvm flutter test --no-pub test/store_edits_test.dart
+fvm flutter test --no-pub --platform chrome test/browser_test.dart
+```
+
+Both [store edit tests](../test/store_edits_test.dart) and all eight
+[Chrome tests](../test/browser_test.dart) passed. The example also produced
+both `main.dart.wasm` and its JavaScript fallback in a generated web host
+using `flutter build web --no-pub --wasm --no-web-resources-cdn
+--dart-define=LIVE_UPDATES=true --dart-define=UPDATE_PROVIDER=true`.
+
+The device
+[workflow](../.github/workflows/mobile.yml) copies the
+[mobile probe](../.github/probes/mobile.dart.in) into a generated example
+with the Flutter `integration_test` SDK dependency. That probe now checks
+the draft during simulated Play cancellation through Kotlin and during
+a host veto of the iOS product prompt. The local generated host passed
+`dart analyze --fatal-infos integration_test` and compiled using
+`flutter build ios --debug --no-codesign --no-pub -t integration_test/mobile_test.dart`.
+The Android build requires the missing SDK. No iOS simulator runtime was
+installed. Neither mock dispatch nor compilation verifies a store upgrade
+or a later launch. Run physical-device release checks with eligible store
+accounts before claiming those outcomes.

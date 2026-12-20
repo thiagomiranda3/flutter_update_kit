@@ -1,3 +1,25 @@
+## Unreleased
+
+* Resume optional check schedules across launches and review an immutable
+  copy of local diagnostics. Add [host lifecycle events](doc/lifecycle.md)
+  and [optional WinSparkle integration](doc/winsparkle.md).
+* Share verified chunks across independently locked installations. Exercise
+  removable sources and [portable trial recovery](doc/portable.md).
+* Configure packaging, public policy, Windows prerequisites, shortcuts and
+  Sparkle checks through [project files](doc/project.md). Export prebuilt
+  desktop, web and store artifacts. See [tested formats](doc/exports.md).
+* Discover GitHub, GitLab and Gitea baselines, stage conditional object writes
+  and check the promoted feed with `verify-remote --live --json`.
+  [Provider contracts](doc/providers.md) use local doubles.
+* Document the [v1 feed](doc/feed-v1.md) with a Node reader and three
+  previous clients. Unknown required features fail on current clients.
+  Keep older clients on compatible feeds.
+* Bound signed AOT patch bytes before download and native staging with
+  `maxAotPatchBytes`, including retained prefixes. See [measurements](doc/aot-limits.md).
+* Publish [transfer](doc/transfer-study.md), [startup](doc/getman-startup.md),
+  [runtime](doc/runtime-study.md) and [Rust](doc/rust-study.md) measurements.
+  The experiments add no mandatory native library.
+
 ## 0.3.0-dev.3
 
 * Use `verify-remote` to authenticate staged HTTPS assets and check byte

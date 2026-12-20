@@ -1,0 +1,90 @@
+# Move a supervised installation
+
+These instructions use the checkout extending `67638a2`. A portable update
+has its own detached bundle signature. The host must obtain approval and
+verify the distribution policy for the intended app, channel, version and
+target before staging. The portable launcher does not poll a server, verify
+a feed or extract untrusted archives.
+
+## Prepare a Windows distribution
+
+1. In the Flutter host, keep writable data in the directory named by
+   `Platform.environment['UPDATE_PROFILE']`. Call `reportHealthy()` from
+   `package:flutter_update_kit/supervisor.dart` once the frame and persistent
+   services are ready. Use a runner with a working stdout handshake.
+2. Produce the Flutter release with its [public settings](project.md).
+   Sign the native runner with the distribution certificate before export.
+   On Windows, run these commands from the kit checkout in cmd.exe
+   with a provisioned Flutter SDK, Python 3 and a separate protected key.
+
+```bat
+fvm dart build cli --target=tool/portable.dart --output=build/portable
+fvm dart run bin/update_kit.dart export windows-zip C:\demo\build\windows\x64\runner\Release C:\exports\v1 C:\demo\update_kit.yaml demo.exe
+powershell -NoProfile -Command "Expand-Archive C:\exports\v1\app.zip C:\exports\tree1"
+fvm dart run bin/update_kit.dart seal C:\exports\tree1 example.desktop 1.0.0 demo.exe < protected-seed
+```
+
+3. Copy the **entire** launcher bundle from `build/portable/bundle`. Place
+   the extracted tree in `bin/versions/1.0.0` beside the external launcher.
+   Create `bin/data/original` for this installation, even when empty.
+   Keep the seal output outside the signed tree. Provide `bin/portable.json`
+   with the trusted launcher through an authenticated installation channel.
+
+```json
+{
+  "app": "example.desktop",
+  "entry": "demo.exe",
+  "version": "1.0.0",
+  "signature": "<base64 output from seal>",
+  "publicKey": "<base64 Ed25519 public key>",
+  "certificate": "<40 hex digits of the Authenticode signing certificate>",
+  "reserveBytes": 67108864
+}
+```
+
+4. Start `bin\portable.exe` as a regular user. Protect the launcher,
+   configuration, version directories, lock files, profiles and journal
+   against modification by others. Choose a writable local volume that
+   supports exclusive file locks and atomic renames. Never launch from
+   untrusted media or allow another process to bypass the launcher.
+
+## Apply an approved update
+
+Export, extract and seal the next release independently on the same target
+OS. Use a higher numeric three-part version even after a rejected update.
+Close the running app and wait for the launcher to exit. Extract the
+approved archive to an isolated directory **outside** the installation,
+using an extractor that rejects links and path traversal. Supply its
+detached signature and version after checking the distribution policy.
+
+```bat
+bin\portable.exe --stage C:\incoming\tree2 2.0.0 "%SIGNATURE%"
+bin\portable.exe
+```
+
+The launcher locks the installation, checks space for the payload and
+profile snapshot, copies regular files to private staging and checks the
+complete inventory and native trust. It commits a relative version pair
+last. The next launch checks the signatures again and runs a trial with
+a separate profile. A failed trial returns to the previous installation
+and profile. The rejected copy remains available for manual recovery.
+Review retained copies before removing any user data.
+
+Move the entire launcher bundle while stopped. Preserve every file, mode,
+empty profile directory and permission. After a disconnect, remount the
+original installation and retry. Avoid a second staging operation until
+the previous trial has been resolved. Startup failures can signal damaged
+media. Restore the complete backup if journal or slot data is missing.
+
+On Linux the same launcher can supervise an extracted, signed executable
+tree. Preserve POSIX modes and use a matching Linux seal. For a single
+self-replacing AppImage, use the [existing installer flow](../MIGRATION.md#package-a-linux-appimage).
+
+## Evidence and limitations
+
+Run `fvm flutter test --no-pub test/portable_test.dart test/supervisor_test.dart`.
+The POSIX test launches actual shell children, moves the installation,
+rolls back a failed trial and compares original, edited and failed profiles.
+Other cases simulate missing storage, read-only permissions, an unmounted
+staging tree and low space. This does not validate physical removal, a
+production Windows certificate, or Windows desktop stdout plumbing.
