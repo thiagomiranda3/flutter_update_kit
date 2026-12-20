@@ -409,6 +409,15 @@ observed, the host's minimum sequence and the selected export. Show the
 sequence to operators. A disconnected host cannot know of later withdrawals.
 An online freshness requirement needs a separate online session.
 
+Read `await kit.policyObservation()` to show the local policy sequence
+(`release.sequence`), the UTC time when this installation first saw it
+(`firstSeenAt`) and whether it came from an offline directory (`offline`).
+Rechecking the same export preserves the timestamp. The local clock and
+source flag are advisory and can be unknown on older installations or
+after damaged metadata. Never use them as proof of publication time or as
+permission to install. The method returns null before a sequenced policy
+is available.
+
 ### Package a macOS Sparkle release
 
 From a macOS publisher checkout, prepare two Developer ID signed and

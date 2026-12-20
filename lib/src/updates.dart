@@ -809,6 +809,20 @@ class UpdateKit {
     if (release.sequence > 0) {
       await _storePolicy('policy.json', wire);
       await _storePolicy('policy.mirror', wire);
+      // A repeated check of the same export must not make it look newer.
+      // Local observation metadata is informational and never permits use.
+      try {
+        await _storePolicy(
+          'policy.observed',
+          jsonEncode({
+            'digest': sha256.convert(utf8.encode(wire)).toString(),
+            'time': DateTime.now().toUtc().toIso8601String(),
+            'offline': offlineDirectory != null,
+          }),
+        );
+      } on FileSystemException {
+        // The authenticated policy is already durable in both copies.
+      }
     }
   }
 

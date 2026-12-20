@@ -56,6 +56,33 @@ void main() {
     return kit;
   }
 
+  test('policy age survives repeated exports and a damaged local timestamp never authorizes replay', () async {
+    final kit = open();
+    expect(await kit.policyObservation(), isNull);
+    await kit.check();
+    final first = (await kit.policyObservation())!;
+    expect(first.firstSeenAt?.isUtc, isTrue);
+    expect(first.offline, isTrue);
+    await kit.check();
+    expect((await kit.policyObservation())?.firstSeenAt, first.firstSeenAt);
+    await kit.close();
+    final next = open();
+    expect((await next.policyObservation())?.firstSeenAt, first.firstSeenAt);
+    final note = await storage
+        .list(recursive: true)
+        .firstWhere((f) => p.basename(f.path) == 'policy.observed');
+    await File(note.path).writeAsString('damaged');
+    final unknown = (await next.policyObservation())!;
+    expect(unknown.firstSeenAt, isNull);
+    expect(unknown.offline, isNull);
+    expect(unknown.release.sequence, 3);
+    await sign(2);
+    await expectLater(next.check(), throwsFormatException);
+    await sign(4);
+    await next.check();
+    expect((await next.policyObservation())?.firstSeenAt, isNotNull);
+  });
+
   test('recover a confirmed module without media, then import a withdrawal without the payload', () async {
     Future<void> publish(
       int sequence,

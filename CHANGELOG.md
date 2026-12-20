@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Inspect the first local observation of the current signed policy with
+  `policyObservation()`, including whether the source was offline.
+
 * Fetch an older signed installer for differential builds with
   `fetch-previous`. Recheck content-addressed cache entries before reuse.
 

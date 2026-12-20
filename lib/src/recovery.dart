@@ -17,8 +17,53 @@ typedef RecoveryStatus = ({
 /// Signed selections and local withdrawals read in one kit operation.
 typedef RecoverySnapshot = ({RecoveryStatus status, Set<String> revoked});
 
+/// The latest signed policy and when this installation first observed it.
+/// The local clock and source flag are advisory. They can be unavailable
+/// on older installations. Neither field establishes the publishing time.
+typedef PolicyObservation = ({
+  Release release,
+  DateTime? firstSeenAt,
+  bool? offline,
+});
+
 /// Explicit offline recovery for data overlays, Dart modules and installers.
 extension UpdateRecovery on UpdateKit {
+  /// Reverify the locally stored policy without contacting the source.
+  /// Returns null until a signed policy with a positive sequence is stored.
+  /// Rechecking the same sequence does not reset its local observation time.
+  Future<PolicyObservation?> policyObservation() => _run(() async {
+    final record = await _readPolicy();
+    if (record == null) return null;
+    final file = _file('policy.observed');
+    try {
+      if (await _regularOrAbsent(file) && await file.length() <= 256) {
+        final data = jsonDecode(await file.readAsString());
+        if (data case {
+          'digest': final String digest,
+          'time': final String time,
+          'offline': final bool offline,
+        }) {
+          final when = DateTime.tryParse(time);
+          if (digest == sha256.convert(utf8.encode(record.wire)).toString() &&
+              when != null &&
+              when.isUtc &&
+              !when.isAfter(DateTime.now())) {
+            return (
+              release: record.release,
+              firstSeenAt: when,
+              offline: offline,
+            );
+          }
+        }
+      }
+    } on FileSystemException {
+      // A damaged note cannot affect authenticated recovery decisions.
+    } on FormatException {
+      // Missing and invalid metadata are both reported as unknown.
+    }
+    return (release: record.release, firstSeenAt: null, offline: null);
+  });
+
   /// Versions blocked by the latest authenticated policy on this device.
   /// Reads only local state. Refresh with [UpdateKit.check] first to learn
   /// remote withdrawals. External launchers own their separate journals.
