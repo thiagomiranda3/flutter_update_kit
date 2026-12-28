@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import statistics
+import time
 import subprocess
 import tempfile
 
@@ -70,7 +72,10 @@ dev_dependencies:
             raise ValueError("Review the updated host sample before running this probe")
         sample = sample.replace(old, new)
     (app / "lib/migration.dart").write_text(sample)
-    (app / "lib/main.dart").write_bytes(Path(__file__).with_suffix(".dart.in").read_bytes())
+    editor = (KIT / ".github/probes/frame.dart").read_text(encoding="utf-8")
+    editor = editor[editor.index("Future<void> _renderEditor("):]
+    probe = Path(__file__).with_suffix(".dart.in").read_text(encoding="utf-8")
+    (app / "lib/main.dart").write_text(probe + "\n" + editor, encoding="utf-8")
     run(app, "flutter", "pub", "get", *(["--offline"] if local else []))
     run(app, "dart", "analyze", "--fatal-infos", "lib")
     if local:
@@ -90,6 +95,42 @@ dev_dependencies:
         print(case, observed, flush=True)
         if result.returncode or observed.get("passed") is not True:
             raise RuntimeError(f"WinSparkle probe failed for {case}")
+
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        measure(app, bundle / "kit_win_probe.exe")
+
+
+def measure(app, executable):
+    trials = {"kit": [], "auto_updater": []}
+    for index in range(6):
+        for name in (reversed(trials) if index % 2 else trials):
+            root = app / f"{name}-{index}"
+            root.mkdir()
+            marker = root / "first-frame"
+            result = root / "result.json"
+            env = dict(os.environ, KIT_WIN_CASE=name, KIT_WIN_RESULT=str(result))
+            start = time.perf_counter()
+            with subprocess.Popen([executable], cwd=app, env=env) as process:
+                try:
+                    while not marker.exists() and time.perf_counter() - start < 15:
+                        if process.poll() is not None:
+                            break
+                        time.sleep(0.002)
+                    elapsed = round((time.perf_counter() - start) * 1000, 1)
+                    status = process.wait(timeout=10)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+            observed = json.loads(result.read_text()) if result.exists() else {}
+            if (status or observed.get("stalled") is not True
+                    or observed.get("adapter") != name or marker.read_text() != "1.0.0"
+                    or not observed["peakRssBytes"] > 0):
+                raise RuntimeError(f"Stalled feed failed: {name} {observed}")
+            trials[name].append((elapsed, observed["peakRssBytes"]))
+    for name, rows in trials.items():
+        times, memory = zip(*rows)
+        print(json.dumps(dict(adapter=name, frameMs=times, peakRssBytes=memory,
+                              medianMs=statistics.median(times))), flush=True)
 
 
 if __name__ == "__main__":

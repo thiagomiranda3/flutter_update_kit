@@ -101,6 +101,9 @@ Future<void> _renderEditor(String path, String version) async {
   if (version != '3.0.0') {
     await draft.writeAsString(jsonEncode(editor.value.toJSON()), flush: true);
   }
+  if (Platform.environment['KIT_MEASURE_RSS'] == '1') {
+    await File('$path/$name.rss').writeAsString(ProcessInfo.maxRss.toString());
+  }
   final marker = await File('$path/$name.tmp')
       .writeAsString(version, flush: true);
   await marker.rename('$path/$name');

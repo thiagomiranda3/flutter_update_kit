@@ -73,10 +73,16 @@ YAML
   "${publisher[@]}" runtime-config example/update_kit.yaml > example/assets/update_kit.json
   (cd example && "${sdk[@]}" flutter build windows --release --target lib/frame.dart --dart-define="KIT_PACKAGE_VERSION=$version")
   bundle=example/build/windows/x64/runner/Release
+  if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $KIT_FORMAT == inno ]]; then
+    cp -R "$bundle" "$work/editor-$revision"
+  fi
   cp "$bundle/data/app.so" "$work/code-$revision.so"
   if [[ $KIT_FORMAT == inno && $revision != 3 ]]; then
     "${sdk[@]}" dart run bin/update_kit.dart export msi "$bundle" "$work/msi-$revision" example/update_kit.yaml update_kit_example.exe "$work/wix/wix.exe"
-    cp "$bundle/data/app.so" "$work/msi-$revision/original.so"
+    if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $KIT_FORMAT == inno ]]; then
+    cp -R "$bundle" "$work/editor-$revision"
+  fi
+  cp "$bundle/data/app.so" "$work/msi-$revision/original.so"
     powershell.exe -NoProfile -NonInteractive -File tool/verify_windows_trust.ps1 \
       -FlutterBundle "$bundle" -Revision "$revision" -FixtureOutput "$work/fixture-$revision.msix"
   fi
@@ -89,3 +95,7 @@ YAML
 done
 popd > /dev/null
 MSYS2_ARG_CONV_EXCL='*' KIT_FRAME_DIR="$work" "${sdk[@]}" dart run tool/windows_handoff.dart "$work" "$public" "$KIT_FORMAT"
+
+if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $KIT_FORMAT == inno ]]; then
+  python -B tool/compare_desktop.py "$work"
+fi

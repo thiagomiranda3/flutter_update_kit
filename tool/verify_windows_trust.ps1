@@ -2,6 +2,7 @@
 param(
     [string]$FlutterBundle,
     [ValidateRange(1,2)][int]$Revision = 1,
+    [switch]$DialogFixture,
     [string]$FixtureOutput
 )
 $ErrorActionPreference = 'Stop'
@@ -51,7 +52,14 @@ if ($FlutterBundle) {
         Write-Host 'WiX 5 or newer unavailable. MSI generation was not exercised.'
     }
 } else {
-    Copy-Item -LiteralPath 'probe.exe' -Destination $source.FullName
+    if ($DialogFixture) {
+        if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') {
+            throw 'Expected hosted VM'
+        }
+        Add-Type -OutputAssembly "$source/probe.exe" -OutputType WindowsApplication -TypeDefinition "public class Probe$Revision { public static void Main() {} }"
+    } else {
+        Copy-Item -LiteralPath 'probe.exe' -Destination $source.FullName
+    }
 }
 Add-Type -AssemblyName System.Drawing
 foreach ($size in 44, 50, 150) {
@@ -87,6 +95,15 @@ foreach ($size in 44, 50, 150) {
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
 </Package>
 '@ | Set-Content -LiteralPath (Join-Path $source.FullName 'AppxManifest.xml') -Encoding utf8
+if ($DialogFixture) {
+    $path = Join-Path $source.FullName 'AppxManifest.xml'
+    $xml = Get-Content -LiteralPath $path -Raw
+    $xml = $xml.Replace('Kit.Fixture', 'example.desktop').Replace('2.0.0.0', "$Revision.0.0.0")
+    Set-Content -LiteralPath $path -Value $xml -Encoding utf8
+    & $builder pack /d $source.FullName /p $FixtureOutput /no
+    if ($LASTEXITCODE) { throw 'MSIX fixture packaging failed' }
+    return
+}
 if ($FlutterBundle) {
     # A disposable unsigned package only. Ensure that the shipped CLI builds
     # the real Flutter payload and that SDK extraction preserves its bytes.

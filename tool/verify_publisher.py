@@ -144,6 +144,11 @@ build:
                    public, "https://example.invalid/update.json"]
         check(json.loads(run(*command, "--dry-run").stdout)["dryRun"], "Missing preview")
         run(*command, data=b'{"secret":"PROTECTED"}', success=False)
+        check(json.loads(run(*command, "--private-reads", "--dry-run").stdout)["dryRun"],
+              "Missing private preview")
+        for grants in [b'{"get":"PROTECTED"}', b'{"get":{},"put":{"asset":"PROTECTED"}}']:
+            rejected = run(*command, "--private-reads", data=grants, success=False)
+            check(b"PROTECTED" not in rejected.stdout + rejected.stderr, "Private grant leaked")
     web = root / "web"
     web.mkdir()
     (web / "index.html").write_text("<main>fixture</main>")

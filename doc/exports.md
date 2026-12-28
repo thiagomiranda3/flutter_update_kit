@@ -92,12 +92,39 @@ No entry establishes production distribution trust.
 | Linux TAR.GZ | Runner, engine, AOT, modes and settings matched | Manual extraction | [Two extracted trees at `1b735df`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50581683054/job/156076020196) rendered 1.0.0 and 2.0.0 |
 | Windows Inno, NSIS | [Inno](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474) and [NSIS](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707288) per-user EXEs | One save and exit per upgrade | All three frames and installed AOT matched over HTTPS at `e979255`. Inno shortcuts and uninstall passed |
 | Windows MSI | [WiX 5.0.2 at `e979255`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50582880129/job/156079707474) | External msiexec | Install v1, upgrade to v2, match installed AOT and editor frames, uninstall |
-| Windows MSIX | [SDK pack, unpack and comparison](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587/job/156071019679) | Unsigned fixture rejected | [Signed MSIX at `514d86a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636000312/job/156245269810) installed 1.0.0.0 and 2.0.0.0 with Add-AppxPackage, checked publisher, AOT and editor. Disposable leaf trust. Interactive App Installer pending |
+| Windows MSIX | [SDK pack, unpack and comparison](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587/job/156071019679) | Unsigned fixture rejected | [Signed MSIX at `514d86a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636000312/job/156245269810) installed 1.0.0.0 and 2.0.0.0 with Add-AppxPackage, checked publisher, AOT and editor. Disposable leaf trust. [Interactive upgrade](#windows-app-installer) with a test publisher |
 | Windows ZIP | Generated and CRC tested on Windows | Separate launcher | [Standard user on Windows](portable.md#standard-user-on-windows) moved v2, recovered after v3 failure and preserved all drafts. Signed Node child |
 | macOS DMG, PKG | Three Getman releases, mounted DMG and expanded PKG, verified AOT and app signature | First install only | Launched extracted Getman copies 1 → 2 → 3. [System Installer at `383b357`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636548650/job/156246984855) installed and upgraded the example in `/Applications`. All three mounted images, installed trees and editor frames matched |
 | macOS Sparkle ZIP | [Three ad hoc archives](sparkle-rehearsal.md) | Both sequential deltas and the direct delta rebuilt. Damaged delta rejected and full ZIP restored | Native Sparkle installed and reopened v2 and v3 with drafts and selections intact, including a missing delta and full ZIP retry |
 | APK, AAB, IPA | [Real APK and AAB debug builds](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50580064587/job/156071019597) matched exports. IPA fixture only. Provisioning unavailable | Official stores | Eligible devices required |
 | Web directory, ZIP | Release build, directory equality and ZIP check passed | Browser reload | No installer |
+
+## Windows App Installer
+
+The [manual test at `c41d82a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50646024892/job/156276701391)
+used two small native MSIX packages on a disposable Windows runner. It
+installed v1 with `Add-AppxPackage`, then opened the local v2 MSIX through
+Explorer and invoked Update in the system dialog. The test checks the
+signing certificate, App Installer process, displayed publisher, exact
+local path and version. It handles the hosted VM's metered connection
+prompt only for this local fixture. Windows reported 2.0.0.0 with the
+expected publisher and status `Ok`. Cleanup removes the app and test trust.
+
+The [Flutter run at `be78c19`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50647108697/job/156280110537)
+then used the same dialog with the actual Flutter MSIX. Windows listed
+2.0.0.0 with `DeploymentInProgress, Servicing` before the package reached
+`Ok`. This explains why reading the version alone is premature. The test required two
+consecutive checks of the expected version, trusted publisher, `Ok` status
+and installation location. It compared the installed AOT image with the
+build, started the registered package's executable and checked the editor
+marker for each release. The v2 editor restored the saved draft and selection.
+
+To repeat the short check, manually dispatch `windows_install.yml` with
+`dialog=true`. Omit that input for the full Flutter installer matrix.
+Push runs use `Add-AppxPackage` for both versions. Automated UI approval
+is confined to the disposable hosted test. Deployed apps open the native
+review for the user. Verify production certificates and actual distribution
+prompts separately.
 
 ## Test a local macOS export
 

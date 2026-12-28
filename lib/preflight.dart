@@ -7,6 +7,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'src/space.dart';
+
 export 'src/linux_package.dart' show LinuxPackageIdentity, linuxPackageIdentity;
 export 'src/msix_package.dart' show MsixPackageIdentity, msixPackageIdentity;
 
@@ -89,4 +91,66 @@ Future<bool> windowsDistributionTrust(
   );
   return result.exitCode == 0 &&
       result.stdout.toString().trim().toUpperCase() == thumbprint.toUpperCase();
+}
+
+/// Strict package policy for the host's actual installation volume.
+///
+/// Pass [verify] as the desktop feed's verifyPackage callback. The host owns
+/// the destination and the estimate of installed bytes, including temporary
+/// files. The normal download and AppImage backup budgets still apply.
+final class InstallerPreflight {
+  /// Existing directory on the volume used by the native installer.
+  final Directory destination;
+
+  /// Host estimate of the minimum working space for unpacking and setup.
+  final int requiredBytes;
+
+  /// Free space to leave available after the installation.
+  final int reserveBytes;
+
+  /// Authenticate the OS signature and expected publisher for this package.
+  final Future<bool> Function(File file, String version) trust;
+
+  /// Free space query. Defaults to the platform implementation.
+  final Future<int> Function(Directory directory) freeBytes;
+
+  /// Configure the target independently of downloaded metadata.
+  InstallerPreflight({
+    required this.destination,
+    required this.requiredBytes,
+    required this.trust,
+    this.reserveBytes = 0,
+    this.freeBytes = availableBytes,
+  }) {
+    if (!p.isAbsolute(destination.path) ||
+        requiredBytes <= 0 ||
+        reserveBytes < 0) {
+      throw ArgumentError(
+        'Expected an absolute installation path and valid space budget',
+      );
+    }
+  }
+
+  /// Check the package and destination after staging, before native handoff.
+  /// Returning false vetoes the handoff. A shortage throws UpdateSpaceException.
+  Future<bool> verify(String path, String version) async {
+    if (!p.isAbsolute(path) ||
+        await FileSystemEntity.type(path, followLinks: false) !=
+            FileSystemEntityType.file ||
+        !await trust(File(path), version)) {
+      return false;
+    }
+    if (await FileSystemEntity.type(destination.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      return false;
+    }
+    final volume = Directory(await destination.resolveSymbolicLinks());
+    requireUpdateSpace(
+      UpdateSpacePhase.install,
+      requiredBytes: requiredBytes,
+      availableBytes: await freeBytes(volume),
+      reserveBytes: reserveBytes,
+    );
+    return p.equals(volume.path, await destination.resolveSymbolicLinks());
+  }
 }

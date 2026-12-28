@@ -1,5 +1,6 @@
 // Opt-in macOS probe. Only mount and eject the image created in this process.
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_update_kit/portable.dart';
@@ -120,7 +121,10 @@ Future<void> main(List<String> args) async {
     final payload = await File(p.join(source.path, 'payload'))
         .open(mode: FileMode.write);
     try {
-      await payload.truncate(40 * 1024 * 1024);
+      final block = Uint8List(1024 * 1024)..fillRange(0, 1024 * 1024, 0x51);
+      for (var n = 0; n < 40; n++) {
+        await payload.writeFrom(block);
+      }
     } finally {
       await payload.close();
     }
@@ -135,6 +139,91 @@ Future<void> main(List<String> args) async {
     }
     await retained(driveHome);
     stdout.writeln('Rejected 40 MiB with $free bytes free');
+    // Simulate capacity lost after preflight. Only this disposable 32 MiB
+    // image can receive the write. The actual copy must hit ENOSPC.
+    final stale = open(driveHome, base, space: (_) async => 64 * 1024 * 1024);
+    try {
+      await stale.stage(source, '2.0.0', large);
+      throw StateError('Oversized write unexpectedly succeeded');
+    } on FileSystemException catch (e) {
+      if (e.osError?.errorCode != 28) rethrow;
+    }
+    await retained(driveHome);
+    require(
+      !await driveHome.list().any(
+        (node) => p.basename(node.path).startsWith('.staging-'),
+      ),
+      'Left a partial tree after ENOSPC',
+    );
+    final afterPressure = await open(driveHome, base).run();
+    require(
+      afterPressure.version == '1.0.0' && afterPressure.exitCode == 0,
+      'Lost installation on ENOSPC',
+    );
+    stdout.writeln(
+      'Recovered after real ENOSPC during staging and opened v1 with original draft',
+    );
+    // Run a second installation on the same HFS+ fixture. Unlike APFS,
+    // this volume cannot clone a snapshot without allocating its bytes.
+    final profileHome = Directory(p.join(mount.path, 'profile-home'));
+    final initial = await setup(profileHome);
+    final small = Directory(p.join(root, 'small'));
+    final next = await write(small, '2.0.0');
+    await open(profileHome, initial).stage(small, '2.0.0', next);
+    final data = Directory(p.join(profileHome.path, 'data'));
+    final document = File(p.join(data.path, 'original', 'document'));
+    final filler = File(p.join(mount.path, 'pressure'));
+    final bytes = Uint8List(12 * 1024 * 1024);
+    for (var i = 0; i < bytes.length; i++) {
+      bytes[i] = i % 251;
+    }
+    await document.writeAsBytes(bytes, flush: true);
+    await filler.writeAsBytes(bytes, flush: true);
+    require(await availableBytes(data) < bytes.length, 'Expected low space');
+    final control = File(p.join(mount.path, 'control'));
+    try {
+      await document.copy(control.path);
+      throw StateError('Snapshot control unexpectedly fit');
+    } on FileSystemException catch (e) {
+      if (e.osError?.errorCode != 28) rethrow;
+    } finally {
+      if (await control.exists()) await control.delete();
+    }
+    var probes = 0;
+    final fallback = await open(
+      profileHome,
+      initial,
+      space: (volume) async {
+        require(p.equals(volume.path, data.path), 'Wrong profile volume');
+        probes++;
+        return 64 * 1024 * 1024;
+      },
+    ).run();
+    require(
+      probes == 1 &&
+          fallback.version == '1.0.0' &&
+          fallback.exitCode == 0 &&
+          await data.list().length == 1,
+      'Failed to clean up a partial trial and reopen the original profile',
+    );
+    await filler.delete();
+    final retried = await open(profileHome, initial).run();
+    require(
+      retried.version == '2.0.0' &&
+          retried.exitCode == 0 &&
+          await data.list().length == 2,
+      'Failed to retry a migration after freeing space',
+    );
+    await for (final folder in data.list()) {
+      final copy = await File(p.join(folder.path, 'document')).readAsBytes();
+      require(copy.length == bytes.length, 'Truncated document');
+      for (var i = 0; i < bytes.length; i++) {
+        if (copy[i] != bytes[i]) throw StateError('Changed document');
+      }
+    }
+    stdout.writeln(
+      'Profile copy under ENOSPC fell back to v1, then retried v2 with both documents intact',
+    );
     final incoming = Directory(p.join(mount.path, 'incoming'));
     final update = await write(incoming, '2.0.0');
     await detach();

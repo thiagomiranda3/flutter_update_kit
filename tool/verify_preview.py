@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "flutter_update_kit"
-PREVIEWS = ("0.3.0-dev.1", "0.3.0-dev.2", "0.3.0-dev.3")
+PREVIEWS = ("0.3.0-dev.1", "0.3.0-dev.2", "0.3.0-dev.3", "0.3.0-dev.4")
 
 
 def verify(tmp, options, version):
@@ -39,7 +39,10 @@ def verify(tmp, options, version):
             raise RuntimeError(f"Expected the local checkout, got {resolved}")
         print(host, resolved, flush=True)
         corpus = ROOT / "test/fixtures/feed-v1.json"
-        subprocess.run([*fvm, "dart", "run", "feed.dart", corpus, host],
+        # dev.4 introduced requiredFeatures validation. Keep legacy clients
+        # on the original corpus expectations when replaying the same feed.
+        policy = "preview" if host == "preview" and version in PREVIEWS[:3] else "current"
+        subprocess.run([*fvm, "dart", "run", "feed.dart", corpus, policy],
                        cwd=cwd, check=True, timeout=90)
 
     seed = base64.b64encode(secrets.token_bytes(32))

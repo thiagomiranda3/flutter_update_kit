@@ -27,6 +27,20 @@ const _recovered = (
 
 class _Probe extends BundleSupervisor {
   InstallationReport report = _broken;
+  int repairs = 0;
+  @override
+  Future<Directory?> restoreSelectedInstallation(
+    BundleSlot base,
+    BundleSlot candidate, {
+    required InstallationReport expected,
+    required Directory replacement,
+  }) async {
+    if (expected != report) throw StateError('stale');
+    repairs++;
+    report = _recovered;
+    return null;
+  }
+
   int checks = 0;
   bool unavailable = false;
   Completer<void>? waiting;
@@ -57,6 +71,7 @@ void main() {
   Widget page(
     _Probe host, {
     Future<void> Function(InstallationReport)? repair,
+    Directory? replacement,
     LauncherRecoveryLabels labels = const LauncherRecoveryLabels(),
   }) => MaterialApp(
     home: Scaffold(
@@ -67,6 +82,7 @@ void main() {
           candidate: next,
           labels: labels,
           onRepair: repair,
+          replacement: replacement,
         ),
       ),
     ),
@@ -159,5 +175,38 @@ void main() {
     expect(calls, 0);
     expect(find.text('The base installation is selected.'), findsOneWidget);
     expect(find.textContaining('Could not read'), findsNothing);
+  });
+
+  testWidgets('repair requires explicit approval and a known selection', (
+    tester,
+  ) async {
+    final host = _Probe();
+    final dir = Directory('prepared');
+    await tester.pumpWidget(page(host, replacement: dir));
+    await tester.pumpAndSettle();
+    expect(find.text('Restore installation'), findsNothing);
+    host.report = (
+      base: SlotIntegrity.invalid,
+      candidate: SlotIntegrity.missing,
+      selected: JournalSelection.base,
+      interruptedTrial: false,
+      candidateRejected: false,
+    );
+    await tester.tap(find.text('Check again'));
+    await tester.pumpAndSettle();
+    for (final accept in [false, true]) {
+      await tester.tap(find.text('Restore installation'));
+      // The launcher progress indicator animates while awaiting consent.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Restore installation · 1.0.0'), findsOneWidget);
+      expect(host.repairs, 0);
+      await tester.tap(
+        accept ? find.byType(FilledButton) : find.text('Cancel'),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(host.repairs, 1);
+    expect(find.text('Restore installation'), findsNothing);
   });
 }

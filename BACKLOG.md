@@ -2,7 +2,7 @@
 
 These milestones describe targets, not published versions. Check an item only
 when its acceptance test passes. Track distribution credentials separately.
-The Getman reference app lives on its dev branch.
+See [Getman integration and verification](doc/getman-reference.md) for the reference checkout and release boundaries.
 
 ## Start here — Next implementation queue
 
@@ -51,7 +51,13 @@ an interrupted publication leaves the previous release available.
 - [x] Recover interrupted trials and interrupted data restoration.
 - [x] Watch for crashes after readiness during a probation period.
 - [x] Detect repeated failures and enter recovery when neither slot boots.
-- [ ] Verify platform signatures and available space before installing.
+- [x] Verify platform signatures and available space before installing.
+  The opt-in `InstallerPreflight` combines host trust and the destination
+  budget. [Windows at `2f73828`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50644359840/job/156271472262)
+  accepted a pinned SDK executable, refused a mismatched certificate and
+  an oversized installation, and blocked an unsigned MSIX. The [host
+  configuration](PLATFORMS.md) must supply a platform policy. Production
+  credentials and interactive distribution checks remain separate.
 - [x] Test early exits, readiness timeouts and failed profile migrations.
   The [compiled Linux launcher](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50540448526/job/155946869538)
   also recovered after abrupt termination with a migrated copy and a
@@ -98,8 +104,10 @@ an interrupted publication leaves the previous release available.
 - [x] Exercise public/private GitHub, HTTPS, S3, Cloudflare R2 and trusted
   mirrors with simulated responses, including temporary GETs and resumption.
 - [ ] Validate temporary GETs and ranges against live private S3 and R2 buckets.
-  [Private verification](doc/providers.md) at `93d650e` passed with temporary
-  GET grants on loopback HTTPS. No live bucket was used.
+  [Private publication](doc/providers.md#publish-with-private-read-access)
+  passed with temporary grants on a disposable MinIO server. At `9cfce29`
+  an interrupted PUT left the previous policy intact. A stale ETag failed
+  after promotion. Live AWS and Cloudflare credentials are still required.
 - [x] Signing key rotation and revocation, replay protection across restarts.
 - [x] Redacted diagnostics export and tests for offline, cancellation and damage.
 - [x] Restore the old AppImage and its mode after a launch failure.
@@ -114,9 +122,12 @@ an interrupted publication leaves the previous release available.
 - [x] Verify a signed Windows publisher, reject a mismatched certificate
   and stop an unsigned MSIX before installer handoff in the
   [Windows SDK probe](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50533301961/job/155924467485).
-- [ ] Exercise a trusted MSIX with App Installer and confirm the installed version.
-  [Signed MSIX](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50636000312/job/156245269810)
-  passed through Add-AppxPackage at `514d86a`. The interactive UI remains open.
+- [x] Exercise a trusted MSIX with App Installer and confirm the installed version.
+  The [Windows dialog test at `c41d82a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50646024892/job/156276701391)
+  installed a local signed fixture at 1.0.0.0, invoked Update in App Installer,
+  and verified 2.0.0.0, publisher and package health. The [full Flutter
+  run](doc/exports.md#windows-app-installer) also verified the installed AOT,
+  launched the new version and recovered the draft and selection.
 - [x] Verify DEB and RPM installation and subsequent launch with real package managers.
   [Ubuntu package test](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50534081350/job/155926904621)
   installed a minimal 1.0.0 fixture, launched it, delivered 2.0.0 via the
@@ -150,9 +161,12 @@ an interrupted publication leaves the previous release available.
   2 MiB prefix, fetches the tail once, vetoes exit and restores the
   verified installer in a new session. It uses simulated GitHub responses.
 - [ ] Integrate the Windows and Linux signed feeds and ship an external launcher.
-  The [Getman pilot at `93d650e`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50637545697)
-  passed both upgrades and forced rollback with a compiled launcher and a
-  signed loopback feed. The distributed builds still need integration.
+  The [Getman pilot at `be1258a`](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50643166982)
+  passed on Windows and Linux using the compiled launcher and a signed
+  loopback feed. Both recovered from a crash followed by damage to both
+  slots. The [reference implementation](doc/getman-reference.md) connects
+  both installers to Getman and packages the separate offline launcher.
+  Native distribution and activation with release credentials remain open.
 - [ ] Exercise signed and notarized macOS upgrades in the actual install location.
   The [local Sparkle pilot](doc/sparkle-rehearsal.md#native-installation-and-automatic-relaunch)
   restored Getman 204 after updating from 203 with ad hoc signing.
@@ -203,8 +217,16 @@ an interrupted publication leaves the previous release available.
 
 ## 1.0 — Stable release
 
-- [ ] Pass desktop CI, recovery drills, compatibility and performance tests.
+- [x] Pass desktop CI, recovery drills, compatibility and performance tests.
+  All seven workflows passed for preview `add35d3`, including
+  [desktop tests](https://github.com/thiagomiranda3/flutter_update_kit/actions/runs/50641630283),
+  supervised rollback and [transfer checks](test/transfer_study_test.dart).
+  The follow-up checkout also passed [all four hosted previews](MIGRATION.md#verify-upgrades-and-rollback-against-the-published-preview)
+  and [desktop measurements](doc/comparison.md). Repeat at the stable candidate.
 - [ ] Review trust boundaries, document maintenance, sign and publish a stable release.
+  [Review and operational checks](doc/release-review.md) cover this preview
+  and the follow-up changes. Production checks, independent reproduction
+  and stable publication are still pending.
 
 ## Verification notes
 
@@ -306,8 +328,11 @@ an interrupted publication leaves the previous release available.
   recovered the confirmed module offline. The sandbox emitted a warning
   during the ad hoc Sparkle test. Production signing remains unverified.
 - Interruption tests simulate a partially written state and an interrupted
-  trial. Physical power-loss testing and a repair screen for two unusable
-  external launcher slots remain open.
+  trial. The [launcher repair panel](README.md#whole-application-recovery)
+  asks before restoring the exact selected version. Tests cover cancellation,
+  interrupted renames, changed selection and preservation of the damaged
+  directory. [Full-volume rehearsals](doc/portable.md) cover staging and
+  copying a migration profile. Physical power loss remains open.
 - A later Getman dev pilot with the live Sparkle delegate downloaded only
   the 1,267,962 byte delta for a 45,500,839 byte archive. Build 203 quit
   normally. On explicit launch, 204 restored the test tab. The ad hoc

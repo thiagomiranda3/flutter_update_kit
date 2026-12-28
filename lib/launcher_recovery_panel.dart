@@ -1,6 +1,7 @@
 // Display trusted launcher diagnostics outside the two installations.
 // The launcher owns any user-approved repair and subsequent launch.
 import 'dart:async';
+import 'dart:io';
 
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
@@ -23,8 +24,14 @@ class LauncherRecoveryLabels {
   /// Actions and progress messages.
   final String inspect, checking, repair, changed, failed;
 
+  /// Local confirmation before restoring a prepared signed version.
+  final String restore, cancel, confirmRestore;
+
   /// English by default.
   const LauncherRecoveryLabels({
+    this.restore = 'Restore installation',
+    this.cancel = 'Cancel',
+    this.confirmRestore = 'Use the verified replacement and retain any damaged files? Your profiles will stay unchanged.',
     this.base = 'Base installation',
     this.candidate = 'Update',
     this.verified = 'Verified',
@@ -47,6 +54,9 @@ class LauncherRecoveryLabels {
 
   /// Brazilian Portuguese labels.
   static const ptBR = LauncherRecoveryLabels(
+    restore: 'Restaurar instalação',
+    cancel: 'Cancelar',
+    confirmRestore: 'Usar a cópia verificada e guardar os arquivos danificados? Seus perfis serão mantidos.',
     base: 'Instalação original',
     candidate: 'Atualização',
     verified: 'Verificada',
@@ -86,6 +96,7 @@ class LauncherRecoveryLabels {
 /// A recovery view for an independent Flutter launcher, outside both slots.
 /// Place in a scrollable Material surface after a failed launch. This view
 /// never starts an app, downloads a replacement or modifies a profile.
+/// Supply [replacement] to offer local, user-confirmed restoration.
 class LauncherRecoveryPanel extends StatefulWidget {
   /// Launcher configured with the same key, state and platform checks.
   final BundleSupervisor supervisor;
@@ -98,18 +109,23 @@ class LauncherRecoveryPanel extends StatefulWidget {
   /// the host before making changes. Return when the UI closes.
   final Future<void> Function(InstallationReport report)? onRepair;
 
+  /// Pre-staged private directory for the selected signed version.
+  /// Consumed on success. Mutually exclusive with [onRepair].
+  final Directory? replacement;
+
   /// Localized status and action labels.
   final LauncherRecoveryLabels labels;
 
-  /// Creates a read-only view unless [onRepair] is supplied.
+  /// Read-only by default. Choose one repair mechanism.
   const LauncherRecoveryPanel({
     super.key,
     required this.supervisor,
     required this.base,
     required this.candidate,
     this.onRepair,
+    this.replacement,
     this.labels = const LauncherRecoveryLabels(),
-  });
+  }) : assert(onRepair == null || replacement == null);
 
   @override
   State<LauncherRecoveryPanel> createState() => _LauncherRecoveryState();
@@ -132,7 +148,8 @@ class _LauncherRecoveryState extends State<LauncherRecoveryPanel> {
     super.didUpdateWidget(oldWidget);
     if (widget.supervisor != oldWidget.supervisor ||
         widget.base != oldWidget.base ||
-        widget.candidate != oldWidget.candidate) {
+        widget.candidate != oldWidget.candidate ||
+        widget.replacement != oldWidget.replacement) {
       _generation++;
       _report = null;
       _busy = false;
@@ -159,9 +176,39 @@ class _LauncherRecoveryState extends State<LauncherRecoveryPanel> {
         _changed = repair;
         return;
       }
-      final open = host.onRepair;
-      if (open == null || widget.onRepair != open) return;
-      await open(report);
+      if (host.replacement case final replacement?) {
+        final slot = repairTarget(report, host.base, host.candidate);
+        if (slot == null || !mounted) return;
+        final labels = host.labels;
+        final accepted = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: Text('${labels.restore} · ${slot.version}'),
+            content: Text(labels.confirmRestore),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(labels.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(labels.restore),
+              ),
+            ],
+          ),
+        );
+        if (accepted != true || !current()) return;
+        await host.supervisor.restoreSelectedInstallation(
+          host.base,
+          host.candidate,
+          expected: report,
+          replacement: replacement,
+        );
+      } else {
+        final open = host.onRepair;
+        if (open == null || widget.onRepair != open) return;
+        await open(report);
+      }
       if (!current()) return;
       final refreshed = await inspect();
       if (current()) _report = refreshed;
@@ -201,10 +248,16 @@ class _LauncherRecoveryState extends State<LauncherRecoveryPanel> {
           ),
         Wrap(
           children: [
-            if (widget.onRepair != null && report != null)
+            if (report != null &&
+                (widget.onRepair != null ||
+                    (widget.replacement != null &&
+                        repairTarget(report, widget.base, widget.candidate) !=
+                            null)))
               OutlinedButton(
                 onPressed: _busy ? null : () => unawaited(_check(repair: true)),
-                child: Text(labels.repair),
+                child: Text(
+                  widget.replacement == null ? labels.repair : labels.restore,
+                ),
               ),
             TextButton(
               onPressed: _busy ? null : () => unawaited(_check()),

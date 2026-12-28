@@ -1,7 +1,7 @@
 # Signed release feed v1
 
-This interoperable publisher profile describes `0.3.0-dev.4` and the behavior of the hosted `0.3.0-dev.1`, `dev.2` and
-`dev.3` clients. Test cases are in [feed-v1.json](../test/fixtures/feed-v1.json).
+This interoperable publisher profile describes `0.3.0-dev.5` and the behavior
+of the hosted `0.3.0-dev.1` through `0.3.0-dev.4` clients. Test cases are in [feed-v1.json](../test/fixtures/feed-v1.json).
 The payloads describe an inert six-byte file containing the ASCII word
 `sample`. Never use a fixture verification key in a real application.
 
@@ -154,7 +154,8 @@ and an altered outer envelope across restarts. The Python harness resolves
 the actual cached pub.dev releases one at a time and runs the identical
 corpus and an eight-step update/recovery drill. Omit `--offline` when
 provisioning the cache. The `accept` column in the fixture applies to the
-checkout and the independent reader, while `legacy` applies to each preview.
+checkout, `dev.4` and the independent reader. The `legacy` column applies to
+`dev.1` through `dev.3`.
 Acceptance means a structurally valid signed policy, including withdrawal.
 
 To intentionally replace the disposable test data, run

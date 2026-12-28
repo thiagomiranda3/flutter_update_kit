@@ -13,7 +13,7 @@ through differential downloads or offline media. Supervised desktop bundles
 can recover automatically after a failed launch. The kit requires no hosted
 account. You pay for your chosen storage and bandwidth.
 
-**[0.3.0-dev.4](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.4) is a preview.**
+**[0.3.0-dev.5](https://pub.dev/packages/flutter_update_kit/versions/0.3.0-dev.5) is a preview.**
 Mobile code updates go through the stores. Web updates reload the page.
 Desktop AOT patches are experimental. Full EXE installers have their own
 recovery behavior. See [release notes](CHANGELOG.md), [migration](MIGRATION.md),
@@ -54,7 +54,7 @@ covers interval changes and optional timestamp history.
 
 ```yaml
 dependencies:
-  flutter_update_kit: 0.3.0-dev.4
+  flutter_update_kit: 0.3.0-dev.5
 ```
 
 ```dart
@@ -116,6 +116,10 @@ Choose delivery based on what changed and which capabilities the host already in
 * Opt into [signed AOT patches](AOT.md) to replace compatible compiled Dart code at the next launch. The experiment requires a macOS loader or a Windows or Linux launcher and a complete native fallback. See [recovery after an unavailable patch](AOT.md#recover-a-missing-code-patch-on-desktop).
 
 This is a developer preview. The delivery paths share release selection, while Sparkle has its own signed feed and trust configuration. There is no arbitrary Flutter AOT hot reload. Native plugins and unsupported Dart or Flutter APIs require a full build. Only run modules from publishers you trust. Signatures authenticate the publisher, they do not isolate malicious code or prevent a hang in the interpreter.
+
+See [Getman as a reference application](doc/getman-reference.md) for an existing
+Flutter editor with signed GitHub installers, a save barrier, an offline
+launcher and a separate Sparkle distribution.
 
 ## Low-level desktop client
 
@@ -457,6 +461,22 @@ action, the user must review the new state. A successful inventory check
 says nothing about runtime health. Keep profiles and the launcher journal
 when repairing the application. The [standalone CLI](MIGRATION.md#launch-and-recovery)
 also provides `--check-installations` and `--list-profiles`.
+
+**New in `0.3.0-dev.5`.** To offer a local restore, replace `onRepair`
+with `replacement: preparedSibling`. With the app closed, prepare a private
+directory beside the selected slot containing its exact trusted release.
+Keep other writers out. The panel requests confirmation and the supervisor
+rechecks the report, signed inventory and configured native trust. An
+interrupted trial, rejected candidate or ambiguous selection blocks repair.
+
+`BundleSupervisor.restoreSelectedInstallation` moves the verified directory
+into place, checks it again and returns the retained damaged directory
+(or null for a missing slot). It leaves the journal and profiles alone.
+The panel never downloads a replacement or starts the app. Inspect any
+`.retained-*/damaged` folder before manual cleanup. The two renames can
+be interrupted. Keep an independent backup and recheck both slots after
+a crash. See [full-volume recovery](doc/portable.md) and
+[private publication](doc/providers.md#publish-with-private-read-access).
 
 ### Manually restoring a confirmed installation
 

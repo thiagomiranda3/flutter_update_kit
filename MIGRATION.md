@@ -1,4 +1,11 @@
-# Upgrading to 0.3.0-dev.4
+# Upgrading to 0.3.0-dev.5
+
+When upgrading from dev.4, you can keep your current feed and signing keys.
+To opt into [local repair](README.md#whole-application-recovery), prepare
+a trusted replacement for the selected installation and require confirmation.
+Use [InstallerPreflight](PLATFORMS.md) to check the destination volume.
+For [private storage](doc/providers.md#publish-with-private-read-access),
+provide separate temporary grants for reading and writing.
 
 See the [release notes](CHANGELOG.md) for the full list. When upgrading
 from dev.3, check the new [project settings](doc/project.md) and
@@ -215,7 +222,7 @@ release drops the build suffix. A prerelease needs a channel other than
 The manifest asset is `update.json`. The key is a base64 Ed25519 public key.
 Unknown fields and conflicting delivery options fail validation.
 
-From an app with flutter_update_kit 0.3.0-dev.4 as a dependency, create
+From an app with flutter_update_kit 0.3.0-dev.5 as a dependency, create
 the assets directory and run the following in a shell with UTF-8 output.
 
 ```sh
@@ -649,8 +656,8 @@ The tool copies the supplied bundle without discovering additional system librar
 ## Verify upgrades and rollback against the published preview
 
 Run `python3 tool/verify_preview.py` from this checkout. Add `--offline` if
-all three previews and their dependencies are already cached. For each hosted
-version (`0.3.0-dev.1`, `0.3.0-dev.2` and `0.3.0-dev.3`), the probe alternates eight fresh
+all four previews and their dependencies are already cached. For each hosted
+version (`0.3.0-dev.1` through `0.3.0-dev.4`), the probe alternates eight fresh
 processes between that version and this checkout. Each run shares its own
 disposable store and temporary signing identity. The probe checks
 a confirmed module, an unconfirmed trial, offline recovery, a newer signed

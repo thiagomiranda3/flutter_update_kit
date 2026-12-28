@@ -74,7 +74,8 @@ verification only. Package publication requires the release checklist below.
 ## Release checklist
 
 1. Record the exact commit, SDK, host and tool versions. Review public API,
-   trust boundaries, lock order, dependency licenses and the migration guide.
+   [trust boundaries and lock order](doc/release-review.md), dependency
+   licenses and the migration guide.
 2. Run the checks above and the applicable [desktop](.github/workflows/ci.yml)
    and [platform](.github/workflows/platforms.yml) jobs. Exercise the
    [previous clients](tool/verify_preview.py), recovery, first-frame and
@@ -93,3 +94,25 @@ verification only. Package publication requires the release checklist below.
    independently verified package once published.
 
 See [format evidence](doc/exports.md) for platforms awaiting live tests.
+
+## Verify the published preview
+
+Use Python 3.10+ and a clone containing the approved commit. This example
+checks the 269 files published as `0.3.0-dev.4`. The optional `--ci`
+requires an authenticated GitHub CLI and checks all seven suites on `main`
+at that same revision. Omit it for a public archive check without GitHub access.
+
+```sh
+python3 -B tool/verify_release.py --ci \
+  --commit add35d35bab4db302923dd543ffbf938a3c2fd0f \
+  --sha256 1099f8a29d64e72a143a14e07e5dd5fdefbf9579ee0e0eae13391f73357adb3d
+```
+
+Obtain both values from an independently reviewed release record. The
+[verifier](tool/verify_release.py) compares the archive digest and all
+file paths and bytes against `git archive`, excluding `.github/`, `.fvmrc`
+and `.gitignore` from the Git inventory. Timestamps and ownership may
+differ. Add `--tag NAME` to check an existing local release tag against the
+same commit. This does not authenticate tag signatures or run the build.
+Verify the tag separately and use [the clean checkout procedure](doc/rehearsal.md#reproduce-from-a-clean-checkout)
+for independent reproduction. No tag was used for this preview check.

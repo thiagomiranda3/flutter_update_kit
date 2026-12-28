@@ -269,6 +269,26 @@ typedef InstallationReport = ({
   bool? candidateRejected,
 });
 
+/// Only a missing or damaged selected installation can be restored in place.
+/// Never guess a version during an interrupted migration or journal error.
+BundleSlot? repairTarget(
+  InstallationReport report,
+  BundleSlot base,
+  BundleSlot candidate,
+) {
+  if (report.interruptedTrial != false) return null;
+  const repairable = {SlotIntegrity.missing, SlotIntegrity.invalid};
+  return switch (report.selected) {
+    JournalSelection.initial ||
+    JournalSelection.base when repairable.contains(report.base) => base,
+    JournalSelection.candidate
+        when report.candidateRejected == false &&
+            repairable.contains(report.candidate) =>
+      candidate,
+    _ => null,
+  };
+}
+
 /// How a profile directory relates to the current recovery journal.
 enum ProfileRole {
   /// Selected for the next ordinary launch.
@@ -419,7 +439,12 @@ class BundleSupervisor {
   Future<InstallationReport> inspectInstallations(
     BundleSlot base,
     BundleSlot candidate,
-  ) => _exclusive(() async {
+  ) => _exclusive(() => _inspectPair(base, candidate));
+
+  Future<InstallationReport> _inspectPair(
+    BundleSlot base,
+    BundleSlot candidate,
+  ) async {
     Map<String, dynamic>? state;
     try {
       state = await _readJournal();
@@ -447,6 +472,94 @@ class BundleSupervisor {
           ? null
           : state['rejected'] == candidate.signature,
     );
+  }
+
+  /// Restore the exact signed version already selected by the launcher.
+  ///
+  /// The host must first obtain consent for [expected] and privately prepare
+  /// [replacement] beside that slot. This consumes the replacement by rename.
+  /// A damaged tree is retained under a new directory returned to the caller.
+  /// Never delete the journal or change profiles to make a repair succeed.
+  /// The launcher must own the slot directories and exclude outside writers.
+  Future<Directory?> restoreSelectedInstallation(
+    BundleSlot base,
+    BundleSlot candidate, {
+    required InstallationReport expected,
+    required Directory replacement,
+  }) => _exclusive(() async {
+    final report = await _inspectPair(base, candidate);
+    final slot = repairTarget(report, base, candidate);
+    if (slot == null || expected != report) {
+      throw const RecoveryRequired('Review the current installation status');
+    }
+    final parent = await slot.root.parent.resolveSymbolicLinks();
+    if (await FileSystemEntity.type(replacement.path, followLinks: false) !=
+            FileSystemEntityType.directory ||
+        !p.equals(parent, await replacement.parent.resolveSymbolicLinks())) {
+      throw const RecoveryRequired('Expected a private sibling directory');
+    }
+    // Resolve parent aliases even if a slot or the profile store is missing.
+    // Include launcher-owned lock and scratch files in the exclusion set.
+    Future<String> location(FileSystemEntity node) async {
+      final path = p.normalize(node.absolute.path);
+      final name = p.join(
+        await Directory(p.dirname(path)).resolveSymbolicLinks(),
+        p.basename(path),
+      );
+      return Platform.isLinux ? name : name.toLowerCase();
+    }
+
+    final protected = <String>[];
+    for (final node in <FileSystemEntity>[
+      base.root,
+      candidate.root,
+      replacement,
+      journal,
+      File('${journal.path}.next'),
+      File('${journal.path}.lock'),
+      if (profiles != null) profiles!.root,
+    ]) {
+      final name = await location(node);
+      if (protected.any(
+        (a) => p.equals(a, name) || p.isWithin(a, name) || p.isWithin(name, a),
+      )) {
+        throw const RecoveryRequired('Overlapping recovery paths');
+      }
+      protected.add(name);
+    }
+    final incoming = BundleSlot(replacement, slot.version, slot.signature);
+    await _verify(incoming);
+    if (await _inspectPair(base, candidate) != expected) {
+      throw const RecoveryRequired('Installation changed during repair');
+    }
+    final kind = await FileSystemEntity.type(
+      slot.root.path,
+      followLinks: false,
+    );
+    Directory? retained;
+    if (kind == FileSystemEntityType.directory) {
+      final archive = await Directory(parent).createTemp('.retained-');
+      retained = await slot.root.rename(p.join(archive.path, 'damaged'));
+    } else if (kind != FileSystemEntityType.notFound) {
+      throw const RecoveryRequired('Expected a regular installation directory');
+    }
+    try {
+      await replacement.rename(slot.root.path);
+      try {
+        await _verify(slot);
+      } catch (_) {
+        await slot.root.rename(replacement.path);
+        rethrow;
+      }
+    } catch (_) {
+      if (retained != null &&
+          await FileSystemEntity.type(slot.root.path, followLinks: false) ==
+              FileSystemEntityType.notFound) {
+        await retained.rename(slot.root.path);
+      }
+      rethrow;
+    }
+    return retained;
   });
 
   Future<SlotIntegrity> _inspectSlot(BundleSlot slot) async {

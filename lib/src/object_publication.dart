@@ -1,5 +1,5 @@
-// Publisher-owned, pre-authorized single-object writes. Public reads use the
-// exact client-facing URLs. No bucket secrets or list permission are needed.
+// Publisher-owned, pre-authorized single-object writes. Public and private
+// reads use the same canonical URLs. No bucket secrets are needed.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -40,6 +40,7 @@ Future<void> publishObjects(
   required bool promote,
   required bool preview,
   required Map<String, String> grants,
+  Map<String, String>? getGrants,
 }) async {
   if (!objectProviders.contains(provider)) {
     throw const FormatException('Unknown storage profile');
@@ -62,15 +63,31 @@ Future<void> publishObjects(
         'PUT',
       );
     }
-    final previous = await _current(feed, client);
+    // Validate every read-back grant before the first network request.
+    // Staging also reads the current policy to prevent an accidental replay.
+    final reads = getGrants == null ? null : Map<String, String>.of(getGrants);
+    final urls = <String, Uri>{};
+    if (reads != null) {
+      for (final name in ['update.json', ...files.skip(1).map(p.basename)]) {
+        final url = temporaryObjectUrl(feed.resolve(name), reads[name], 'GET');
+        urls[name] = url;
+      }
+    }
+    final previous = await _current(urls['update.json'] ?? feed, client);
     if (previous != null) {
       await source.validatePrevious(previous.text);
     }
     if (promote) {
-      await verifyRemoteAssets(source, feed, client);
+      await verifyRemoteAssets(source, feed, client, getGrants: reads);
       if (previous?.text == source.envelope) return;
     }
     for (final name in names) {
+      // A store can close the connection before a large, duplicate PUT
+      // finishes. Skip existing private objects, then fully verify them
+      // below. Still use conditional creation to handle a concurrent PUT.
+      if (!promote && reads != null && await _present(urls[name]!, client)) {
+        continue;
+      }
       final file = File(p.join(scratch.path, name));
       final abort = Completer<void>();
       try {
@@ -86,7 +103,9 @@ Future<void> publishObjects(
             'Content-Type': promote
                 ? 'application/json'
                 : 'application/octet-stream',
-            'Cache-Control': promote
+            'Cache-Control': reads != null
+                ? 'private, no-store'
+                : promote
                 ? 'no-cache'
                 : 'public, max-age=31536000, immutable',
           });
@@ -109,9 +128,42 @@ Future<void> publishObjects(
         abort.complete();
       }
     }
-    await verifyRemoteAssets(source, feed, client, live: promote);
+    await verifyRemoteAssets(
+      source,
+      feed,
+      client,
+      live: promote,
+      getGrants: reads,
+    );
   } finally {
     await scratch.delete(recursive: true);
+  }
+}
+
+Future<bool> _present(Uri uri, http.Client client) async {
+  final abort = Completer<void>();
+  try {
+    final request =
+        http.AbortableRequest('GET', uri, abortTrigger: abort.future)
+          ..followRedirects = false
+          ..headers['Accept-Encoding'] = 'identity'
+          ..headers['Range'] = 'bytes=0-0';
+    final response = await client
+        .send(request)
+        .timeout(const Duration(seconds: 30));
+    discardBody(response);
+    if (!_direct(response, uri)) throw const FormatException();
+    return switch (response.statusCode) {
+      200 || 206 => true,
+      404 => false,
+      _ => throw const FormatException(),
+    };
+  } on Object {
+    throw const FormatException(
+      'Check private asset read access before staging.',
+    );
+  } finally {
+    abort.complete();
   }
 }
 

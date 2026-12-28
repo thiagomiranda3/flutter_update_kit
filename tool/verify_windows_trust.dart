@@ -18,8 +18,28 @@ Future<void> main(List<String> args) async {
   final trusted = File(args[0]);
   final pin = args[1];
   if (!await trusted.exists()) throw StateError('Missing SDK tool');
-  final accepted = await windowsDistributionTrust(trusted, pin.toLowerCase());
-  final mismatch = await windowsDistributionTrust(trusted, '0' * 40);
+  final destination = File(args[2]).absolute.parent;
+  Future<bool> check(String thumbprint, int size) => InstallerPreflight(
+    destination: destination,
+    requiredBytes: size,
+    reserveBytes: 1024,
+    trust: (file, _) => windowsDistributionTrust(file, thumbprint),
+  ).verify(trusted.absolute.path, '2.0.0');
+  final accepted = await check(pin.toLowerCase(), await trusted.length());
+  final mismatch = await check('0' * 40, 1);
+  try {
+    await check(pin, 1 << 60);
+    throw StateError('Unexpected installation capacity');
+  } on UpdateSpaceException catch (error) {
+    if (error.phase != UpdateSpacePhase.install ||
+        error.requiredBytes != 1 << 60 ||
+        error.availableBytes <= 0) {
+      rethrow;
+    }
+    stdout.writeln(
+      'Preflight rejected an oversized signed fixture on the target volume',
+    );
+  }
   if (!accepted || mismatch) {
     final system = Platform.environment['SystemRoot']!;
     final probe = await Process.run(

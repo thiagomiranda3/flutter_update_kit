@@ -2733,6 +2733,59 @@ void main() {
   );
 
   test(
+    'native handoff checks the installation volume separately from staging',
+    () async {
+      await publish('2.0.0', target: 'windows-x64', installer: 'app.exe');
+      final target = await dir.createTemp('installation-');
+      var trusted = false;
+      var checked = 0;
+      final policy = InstallerPreflight(
+        destination: target,
+        requiredBytes: 1024,
+        reserveBytes: 256,
+        trust: (file, version) async =>
+            trusted && version == '2.0.0' && file.path.endsWith('.exe'),
+        freeBytes: (volume) async {
+          expect(volume.path, await target.resolveSymbolicLinks());
+          checked++;
+          return 1279;
+        },
+      );
+      final updater = UpdateKit(
+        app: 'demo',
+        target: 'windows-x64',
+        channel: 'stable',
+        abi: 'installer',
+        current: '1.0.0',
+        storage: dir,
+        publicKey: public,
+        feed: Uri.https('example.org', '/update.json'),
+        verifyPackage: policy.verify,
+        freeBytes: (_) async => 1000000,
+        client: MockClient(
+          (r) async =>
+              http.Response.bytes(server[r.url.pathSegments.last]!, 200),
+        ),
+      );
+      addTearDown(updater.dispose);
+      await stage(updater);
+      await expectLater(updater.launchInstaller(), throwsFormatException);
+      expect(checked, 0);
+      trusted = true;
+      await expectLater(
+        updater.launchInstaller(),
+        throwsA(
+          isA<UpdateSpaceException>()
+              .having((e) => e.phase, 'phase', UpdateSpacePhase.install)
+              .having((e) => e.requiredBytes, 'expanded', 1024),
+        ),
+      );
+      expect(checked, 1);
+      expect((await updater.pendingInstaller())!.version, '2.0.0');
+    },
+  );
+
+  test(
     'package version policy runs alone and cannot skip final byte verification',
     () async {
       await publish('2.3.4', target: 'linux-x64', installer: 'demo.deb');
