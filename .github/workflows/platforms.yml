@@ -21,7 +21,9 @@ jobs:
           - os: macos-latest
             platform: macos
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 45
+    env:
+      RELEASE_BUILD: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/codex/daily-')) }}
     defaults:
       run:
         shell: bash
@@ -35,6 +37,9 @@ jobs:
       - run: dart pub global activate fvm 4.3.2
       - run: dart pub global run fvm:main install
       - run: dart pub global run fvm:main flutter pub get
+      - name: Validate the package before generating example host files
+        if: env.RELEASE_BUILD == 'true' && matrix.platform == 'linux'
+        run: dart pub global run fvm:main dart pub publish --dry-run
       - name: Full points, SDK support and runtime-only export
         if: matrix.platform == 'web'
         run: |
@@ -83,7 +88,7 @@ jobs:
           case "$TARGET" in
             ios) flags+=(--debug --no-codesign) ;;
             apk) platform=android; flags+=(--debug) ;;
-            web) flags+=(--wasm) ;;
+            web) flags+=(--release --wasm) ;;
             *) flags+=(--release) ;;
           esac
           dart pub global run fvm:main flutter create --platforms="$platform" --project-name update_kit_example .
@@ -202,3 +207,46 @@ jobs:
         run: |
           set -e
           dbus-run-session -- xvfb-run -a python3 tool/verify_linux_packages.py --global-fvm --flutter
+      - name: Build mobile releases without distribution credentials
+        if: env.RELEASE_BUILD == 'true' && (matrix.platform == 'apk' || matrix.platform == 'ios')
+        working-directory: example
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          build=(dart pub global run fvm:main flutter build "$TARGET" --release --no-pub --dart-define=LIVE_UPDATES=true)
+          if [[ "$TARGET" == apk ]]; then
+            python3 -B ../tool/android_suite.py "${build[@]}"
+          else
+            "${build[@]}" --no-codesign
+            ditto -c -k --keepParent build/ios/iphoneos/Runner.app build/ios/Runner.zip
+          fi
+      - name: Select the tested example release
+        id: release
+        if: env.RELEASE_BUILD == 'true'
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          version=$(awk '/^version: / {print $2}' pubspec.yaml)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]
+          case "$TARGET" in
+            apk) file=example/build/app/outputs/flutter-apk/app-release.apk ;;
+            ios) file=example/build/ios/Runner.zip ;;
+            web) file=build/web-archive/app.zip ;;
+            linux) file=build/export-tar.gz/app.tar.gz ;;
+            windows) file=build/portable-zip/app.zip ;;
+            macos) file=build/dmg/app.dmg ;;
+            *) exit 1 ;;
+          esac
+          test -s "$file"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: env.RELEASE_BUILD == 'true'
+        with:
+          name: example-${{ steps.release.outputs.version }}-${{ matrix.platform }}-${{ github.sha }}
+          path: ${{ steps.release.outputs.file }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

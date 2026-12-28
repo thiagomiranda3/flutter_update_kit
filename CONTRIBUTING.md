@@ -55,6 +55,22 @@ unsupported operation. Core tests must work without tokens or vendor quotas.
 Keep live smoke tests separate. Report their provider, region, date and
 outcome without publishing any private endpoint or grant.
 
+## Daily maintenance builds
+
+For a daily candidate, start a `codex/daily-YYYY-MM-DD` branch at the
+current `main` commit. Include tests, the next package version and a
+changelog entry with the improvement. Wait for Desktop checks, Platforms
+and pub score and any other applicable workflows on that commit. Fast-forward
+`main` only after they pass. If the base moves, reapply the change and
+test the new commit first.
+
+On pushes to these branches and `main`, [Platforms and pub score](.github/workflows/platforms.yml)
+checks the package with `dart pub publish --dry-run` and retains six example
+release builds for seven days. Look for `example-<kit version>-<platform>-<commit>`
+in the run artifacts. The Android APK uses the generated example's development
+signing configuration and the iOS app is unsigned. These builds are for
+verification only. Package publication requires the release checklist below.
+
 ## Release checklist
 
 1. Record the exact commit, SDK, host and tool versions. Review public API,
