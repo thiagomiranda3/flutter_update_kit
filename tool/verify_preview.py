@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "flutter_update_kit"
-PREVIEWS = ("0.3.0-dev.1", "0.3.0-dev.2", "0.3.0-dev.3", "0.3.0-dev.4")
+PREVIEWS = ("0.3.0-dev.1", "0.3.0-dev.2", "0.3.0-dev.3", "0.3.0-dev.4", "0.3.0-dev.5")
 
 
 def verify(tmp, options, version):

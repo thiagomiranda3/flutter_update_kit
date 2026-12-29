@@ -1,3 +1,15 @@
+## 0.3.0-dev.6
+
+* Keep recent downloads during cache cleanup. Pass `modifiedBefore` to
+  `downloadCacheUsage` and `clearDownloadCache` to select older files.
+  A partial download and its validator stay together.
+* Compute the full artifact digest while building fixed-block or FastCDC
+  transfer maps in a worker isolate. Reuse the digest for single-range files.
+* Preserve the original startup callback while a check is deferred. Resume
+  overdue foreground checks as soon as the server's extended delay expires.
+* Report progress stream errors through `UpdatePrompt.onError`. Require a
+  fresh check if progress fails while the host saves work before handoff.
+
 ## 0.3.0-dev.5
 
 * Check native package trust and space on the [actual installation volume](PLATFORMS.md)

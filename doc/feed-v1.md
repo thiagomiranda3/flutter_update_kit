@@ -1,7 +1,7 @@
 # Signed release feed v1
 
-This interoperable publisher profile describes `0.3.0-dev.5` and the behavior
-of the hosted `0.3.0-dev.1` through `0.3.0-dev.4` clients. Test cases are in [feed-v1.json](../test/fixtures/feed-v1.json).
+This interoperable publisher profile describes `0.3.0-dev.6` and the behavior
+of the hosted `0.3.0-dev.1` through `0.3.0-dev.5` clients. Test cases are in [feed-v1.json](../test/fixtures/feed-v1.json).
 The payloads describe an inert six-byte file containing the ASCII word
 `sample`. Never use a fixture verification key in a real application.
 
