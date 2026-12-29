@@ -2190,6 +2190,77 @@ void main() {
       );
     }
   });
+  testWidgets('a progress stream error allows a fresh check without handoff', (
+    tester,
+  ) async {
+    final driver = _ProgressDriver();
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    final errors = <Object>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            onError: errors.add,
+            child: const Text('Host'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    final error = StateError('Private adapter details');
+    driver.events.addError(error);
+    await tester.pump();
+    await tester.pump();
+    expect(errors, [same(error)]);
+    expect(session.status.error, same(error));
+    expect(find.textContaining('Private'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Later'), findsNothing);
+    expect(find.text('Check again'), findsOneWidget);
+    driver.phase = 'ready';
+    await tester.tap(find.text('Check again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restart'), findsOneWidget);
+    expect(session.status.error, isNull);
+    expect(driver.starts, 0);
+  });
+
+  testWidgets('progress errors during a save invalidate the pending tap', (
+    tester,
+  ) async {
+    final driver = _ProgressDriver()..phase = 'ready';
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    final save = Completer<bool>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            beforeApply: () => save.future,
+            child: const Text('Host'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart'));
+    await tester.pump();
+    driver.events.addError(StateError('Progress unavailable'));
+    await tester.pump();
+    save.complete(true);
+    await tester.pumpAndSettle();
+    expect(driver.starts, 0);
+    expect(find.text('Check again'), findsOneWidget);
+    await tester.tap(find.text('Check again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Restart'), findsOneWidget);
+    expect(driver.starts, 0);
+  });
+
   testWidgets(
     'Portuguese mandatory Play progress recovers after offline resume',
     (tester) async {

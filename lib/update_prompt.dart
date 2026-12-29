@@ -128,7 +128,8 @@ class UpdatePrompt extends StatefulWidget {
   /// Local host policy that can require an eligible update.
   final bool Function(PlatformOffer)? require;
 
-  /// Receives connection errors without replacing the application's UI.
+  /// Receives check, handoff and progress stream errors. Keep adapter
+  /// details private and show localized messages to the user.
   final void Function(Object)? onError;
 
   /// On supported desktops, stage first and request separate approval to
@@ -268,31 +269,22 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     _busy = false;
     _refresh = false;
     final generation = _generation;
-    _sub = widget.updates.progress.listen((event) {
-      if (!mounted || generation != _generation) return;
-      if (event.phase == 'downloading') {
-        final value = event.total <= 0
-            ? null
-            : (event.bytes / event.total).clamp(0.0, 1.0);
-        if (_fraction != value &&
-            (_offer?.phase == 'downloading' ||
-                widget.updates.canCancelDownload)) {
-          setState(() => _fraction = value);
+    _sub = widget.updates.progress.listen(
+      (event) {
+        if (mounted && generation == _generation) _onProgress(event);
+      },
+      onError: (Object error) {
+        if (!mounted || generation != _generation) return;
+        if (_offer != null) {
+          setState(() {
+            _fraction = null;
+            _retry = true;
+            _updateRetryDelay();
+          });
         }
-        return;
-      }
-      if (event.phase == 'staged') {
-        setState(() => _fraction = null);
-        return;
-      }
-      if (event.phase == 'installed' ||
-          event.phase == 'ready' ||
-          event.phase == 'failed' ||
-          event.phase == 'cancelled') {
-        if (event.phase != 'ready') _dismissed = null;
-        unawaited(_check());
-      }
-    });
+        widget.onError?.call(error);
+      },
+    );
     _waitingForFrame = widget.deferFirstCheck;
     if (!_waitingForFrame) {
       _start();
@@ -303,6 +295,31 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       _waitingForFrame = false;
       _start();
     });
+  }
+
+  void _onProgress(StoreProgress event) {
+    if (event.phase == 'downloading') {
+      final value = event.total <= 0
+          ? null
+          : (event.bytes / event.total).clamp(0.0, 1.0);
+      if (_fraction != value &&
+          (_offer?.phase == 'downloading' ||
+              widget.updates.canCancelDownload)) {
+        setState(() => _fraction = value);
+      }
+      return;
+    }
+    if (event.phase == 'staged') {
+      setState(() => _fraction = null);
+      return;
+    }
+    if (event.phase == 'installed' ||
+        event.phase == 'ready' ||
+        event.phase == 'failed' ||
+        event.phase == 'cancelled') {
+      if (event.phase != 'ready') _dismissed = null;
+      unawaited(_check());
+    }
   }
 
   @override
@@ -390,7 +407,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
       }
       // Saving can outlive the foreground session. Recheck on resume and
       // wait for fresh consent before opening a store or restarting the app.
-      if (!_foreground || stageOnly != _stage(offer)) return;
+      if (!_foreground || _retry || stageOnly != _stage(offer)) return;
       if (_refresh || !identical(widget.updates.available, offer)) {
         _refresh = true;
         return;
