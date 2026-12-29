@@ -1114,11 +1114,17 @@ report includes the phase and omits the free space reading and paths.
 Use the same client for cache maintenance while transfers are idle.
 
 ```dart
-final usage = await kit.downloadCacheUsage();
+final cutoff = DateTime.now().subtract(const Duration(days: 7));
+final usage = await kit.downloadCacheUsage(modifiedBefore: cutoff);
 if (usage.temporaryBytes > 50 * 1024 * 1024) {
-  await kit.clearDownloadCache();
+  await kit.clearDownloadCache(modifiedBefore: cutoff);
 }
 ```
+
+The optional `modifiedBefore` filter selects files strictly older than the
+cutoff. A partial file and its resume validator must both be older. This
+keeps recent progress even when the validator was written several days ago.
+Omit the filter to include all recognized downloads.
 
 Both calls return file counts and logical byte sizes. They leave installed
 modules, fallback versions, staged installers and local policies intact.

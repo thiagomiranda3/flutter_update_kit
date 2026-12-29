@@ -1828,6 +1828,88 @@ void main() {
   );
 
   test(
+    'cache age keeps resume pairs together and preserves progress',
+    () async {
+      await publish('1.3.0');
+      final client = host(
+        retries: 0,
+        client: MockClient((request) async {
+          if (request.url.path.endsWith('.json')) {
+            return http.Response.bytes(server['update.json']!, 200);
+          }
+          return http.Response.bytes([1, 2], 200, headers: {'etag': '"a"'});
+        }),
+      );
+      await expectLater(stage(client), throwsA(isA<http.ClientException>()));
+      await kit.check();
+      expect(kit.lastEvent?.received, 2);
+      final folder = dir.listSync().whereType<Directory>().single;
+      final files = folder.listSync().whereType<File>();
+      final part = files.singleWhere((file) => file.path.endsWith('.part'));
+      final tag = files.singleWhere((file) => file.path.endsWith('.validator'));
+      final old = DateTime.utc(2020);
+      final cutoff = DateTime.utc(2021);
+      await tag.setLastModified(old);
+      await part.setLastModified(cutoff);
+      final stale = await File('${folder.path}/aot-${'a' * 64}.part')
+          .writeAsBytes([4]);
+      await stale.setLastModified(old);
+      final preview = await kit.downloadCacheUsage(modifiedBefore: cutoff);
+      expect(preview.temporaryFiles, 1);
+      expect(preview.temporaryBytes, 1);
+      expect(await kit.clearDownloadCache(modifiedBefore: cutoff), preview);
+      expect(await stale.exists(), isFalse);
+      expect(kit.lastEvent?.received, 2);
+      expect(await tag.exists(), isTrue);
+      await part.setLastModified(old);
+      await tag.setLastModified(cutoff);
+      expect(
+        (await kit.clearDownloadCache(modifiedBefore: cutoff)).temporaryFiles,
+        0,
+      );
+      expect(await part.exists(), isTrue);
+      expect(kit.lastEvent?.received, 2);
+      await tag.setLastModified(old);
+      final removed = await kit.clearDownloadCache(modifiedBefore: cutoff);
+      expect(removed.temporaryFiles, 2);
+      expect(removed.temporaryBytes, 5);
+      expect(kit.lastEvent?.received, 0);
+      expect(await part.exists(), isFalse);
+      expect(await tag.exists(), isFalse);
+    },
+  );
+
+  test('chunk age filtering requires explicit shared cleanup', () async {
+    final cacheName = sha256.convert(
+      utf8.encode(jsonEncode([kit.app, kit.target])),
+    );
+    final cache = await Directory('${dir.path}/chunks-$cacheName').create();
+    final old = await File('${cache.path}/${'a' * 64}').writeAsBytes([1, 2]);
+    final recent = await File('${cache.path}/${'b' * 64}').writeAsBytes([3]);
+    final cutoff = DateTime.utc(2021);
+    await old.setLastModified(DateTime.utc(2020));
+    expect(
+      (await kit.clearDownloadCache(modifiedBefore: cutoff)).chunkFiles,
+      0,
+    );
+    final preview = await kit.downloadCacheUsage(
+      modifiedBefore: cutoff,
+      includeSharedChunks: true,
+    );
+    expect(preview.chunkFiles, 1);
+    expect(preview.chunkBytes, 2);
+    expect(
+      await kit.clearDownloadCache(
+        modifiedBefore: cutoff,
+        includeSharedChunks: true,
+      ),
+      preview,
+    );
+    expect(await old.exists(), isFalse);
+    expect(await recent.exists(), isTrue);
+  });
+
+  test(
     'cache cleanup skips linked files and refuses a linked chunk directory',
     () async {
       await kit.skip('1.1.0');
