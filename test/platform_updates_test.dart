@@ -755,6 +755,40 @@ void main() {
     },
   );
 
+  testWidgets('a deferred startup check retains its original owner', (
+    tester,
+  ) async {
+    final driver = _LimitedDriver()..checkCooldown = const Duration(seconds: 5);
+    final original = <PlatformOffer?>[];
+    final replacement = <PlatformOffer?>[];
+    final session = FlutterUpdateKit.setup(
+      version: '1',
+      updates: PlatformUpdates.withDriver(driver),
+      onChecked: original.add,
+    );
+    addTearDown(session.dispose);
+    await tester.pump();
+    final deadline = session.status.nextCheck;
+    expect(deadline, isNotNull);
+    expect(driver.checks, 0);
+    expect(
+      () => FlutterUpdateKit.setup(
+        version: '1',
+        updates: session,
+        checkOnStart: false,
+        onChecked: replacement.add,
+      ),
+      throwsStateError,
+    );
+    expect(session.status.nextCheck, deadline);
+    driver.checkCooldown = Duration.zero;
+    await tester.pump(const Duration(seconds: 5));
+    expect(driver.checks, 1);
+    expect(original, [session.available]);
+    expect(replacement, isEmpty);
+    expect(session.status.nextCheck, isNull);
+  });
+
   testWidgets('disposing before the first frame keeps setup offline', (
     tester,
   ) async {

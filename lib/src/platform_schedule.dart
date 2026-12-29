@@ -13,6 +13,13 @@ void _validateInterval(Duration? interval) {
 }
 
 extension _Schedule on PlatformUpdates {
+  // Even a one-shot startup check can own a timer during a cooldown.
+  void _requireUnscheduled() {
+    if (_prompt || _interval != null || _waitingForFrame || _timer != null) {
+      throw StateError('Session already scheduled');
+    }
+  }
+
   void _cancelTimer() {
     _timer?.cancel();
     _timer = null;
@@ -95,9 +102,7 @@ extension PromptSchedule on PlatformUpdates {
 
   /// Claim scheduling until the widget is detached.
   void attachPrompt() {
-    if (_prompt || _interval != null || _waitingForFrame || _timer != null) {
-      throw StateError('Session already scheduled');
-    }
+    _requireUnscheduled();
     _prompt = true;
   }
 

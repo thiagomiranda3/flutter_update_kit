@@ -25,11 +25,7 @@ PlatformUpdates setup({
   if (session._version != null && session._version != version) {
     throw ArgumentError('Installed version differs from the supplied session');
   }
-  if (session._prompt ||
-      session._waitingForFrame ||
-      session._interval != null) {
-    throw StateError('Session already scheduled');
-  }
+  session._requireUnscheduled();
   if (history != null) {
     if (session._lastAttempt != null || session._history != null) {
       throw StateError('Configure history before the first check');
