@@ -212,13 +212,7 @@ class _PromptState extends State<UpdatePrompt> with WidgetsBindingObserver {
     }
     if (interval == null) return;
     widget.updates.schedulePromptCheck(interval, () {
-      if (!mounted || !_foreground) return;
-      // A manual operation may have received a new deadline since scheduling.
-      if (widget.updates.nextCheckDelay() > Duration.zero) {
-        _schedule();
-      } else {
-        unawaited(_check());
-      }
+      if (mounted && _foreground) unawaited(_check());
     });
   }
 

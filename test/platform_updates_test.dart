@@ -1710,6 +1710,42 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('an extended cooldown only delays an already due poll', (
+    tester,
+  ) async {
+    final driver = _LimitedDriver();
+    final session = PlatformUpdates.withDriver(driver);
+    addTearDown(session.dispose);
+    const interval = Duration(hours: 6);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdatePrompt(
+            updates: session,
+            checkInterval: interval,
+            child: const Text('Host'),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(driver.checks, 1);
+    driver.checkCooldown = const Duration(seconds: 5);
+    await tester.pump(interval);
+    expect(driver.checks, 1);
+    driver.checkCooldown = const Duration(seconds: 2);
+    await tester.pump(const Duration(seconds: 5));
+    expect(driver.checks, 1);
+    driver.checkCooldown = Duration.zero;
+    await tester.pump(const Duration(seconds: 2));
+    expect(driver.checks, 2);
+    await tester.pump(interval - const Duration(seconds: 1));
+    expect(driver.checks, 2);
+    await tester.pump(const Duration(seconds: 1));
+    expect(driver.checks, 3);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'checks only in foreground and reschedules when interval changes',
     (tester) async {

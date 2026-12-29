@@ -87,16 +87,7 @@ extension PromptSchedule on PlatformUpdates {
     if (_resumeFrom == null && _resumeRetryAt == null) return false;
     final wait = nextCheckDelay(_startupWait(interval));
     if (wait == Duration.zero) return false;
-    void fire() {
-      final cooldown = nextCheckDelay();
-      if (cooldown > Duration.zero) {
-        schedulePromptCheck(cooldown, fire);
-      } else {
-        run();
-      }
-    }
-
-    schedulePromptCheck(wait, fire);
+    schedulePromptCheck(wait, run);
     return true;
   }
 
@@ -122,7 +113,16 @@ extension PromptSchedule on PlatformUpdates {
   /// Record the next deadline including mandatory update and retry policy.
   void schedulePromptCheck(Duration interval, void Function() callback) {
     if (_disposed) return;
-    _arm(interval, callback);
+    _arm(interval, () {
+      // The poll is already due. A shared driver can extend its cooldown
+      // without restarting the entire polling interval.
+      final remaining = nextCheckDelay();
+      if (remaining > Duration.zero) {
+        schedulePromptCheck(remaining, callback);
+      } else {
+        callback();
+      }
+    });
     _notify();
   }
 }
