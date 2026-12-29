@@ -61,19 +61,20 @@ class ContentChunk {
 
   // Construct the closure outside the transfer, which also captures the kit.
   static FileRead<List<ContentChunk>> _seed(String path) =>
-      (check) => _scan(path, check);
+      (check) => _scan(path, check: check);
 
   static Future<List<ContentChunk>> _scan(
-    String path, [
+    String path, {
     void Function()? check,
-  ]) async {
+    void Function(Uint8List)? onChunk,
+  }) async {
     final input = File(path).openSync();
     final chunks = <ContentChunk>[];
-    final buffer = Uint8List(maximum);
     int start = 0;
     try {
       final length = input.lengthSync();
       _require(length <= _installerLimit, 'Oversized input');
+      final buffer = Uint8List(min(length, maximum));
       int available = 0;
       while (start < length) {
         final end = min(maximum, length - start);
@@ -91,12 +92,9 @@ class ContentChunk {
           hash = ((hash << 1) + _gear[buffer[cut++]]) & 0xffffffff;
           if ((hash & mask) == 0) break;
         }
-        chunks.add(
-          ContentChunk(
-            cut,
-            sha256.convert(Uint8List.sublistView(buffer, 0, cut)).toString(),
-          ),
-        );
+        final bytes = Uint8List.sublistView(buffer, 0, cut);
+        onChunk?.call(bytes);
+        chunks.add(ContentChunk(cut, sha256.convert(bytes).toString()));
         start += cut;
         available -= cut;
         if (available > 0) buffer.setRange(0, available, buffer, cut);

@@ -104,6 +104,50 @@ void main() {
     );
   }
 
+  test('one range has the same digest as the whole artifact', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/small.exe');
+    final bytes = Uint8List(ContentChunk.minimum)..last = 17;
+    await file.writeAsBytes(bytes);
+    final expected = sha256.convert(bytes).toString();
+    final fixed = await Artifact.fromFile(file, differential: true);
+    final cdc = await Artifact.fromFile(file, fastCdc: true);
+    expect(fixed.digest, expected);
+    expect(fixed.blocks.single, expected);
+    expect(cdc.digest, expected);
+    expect(cdc.chunks.single.digest, expected);
+  });
+
+  test(
+    'fixed blocks cover an exact boundary and a short final range',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/fixed.exe');
+      const block = Artifact.blockSize;
+      final bytes = Uint8List(2 * block + 7)
+        ..[block - 1] = 17
+        ..[block] = 51
+        ..last = 27;
+      for (final size in [2 * block, bytes.length]) {
+        final data = Uint8List.sublistView(bytes, 0, size);
+        await file.writeAsBytes(data);
+        final asset = await Artifact.fromFile(file, differential: true);
+        expect(asset.size, size);
+        expect(asset.digest, sha256.convert(data).toString());
+        expect(asset.blocks, [
+          for (var start = 0; start < size; start += block)
+            sha256
+                .convert(
+                  Uint8List.sublistView(data, start, min(start + block, size)),
+                )
+                .toString(),
+        ]);
+      }
+    },
+  );
+
   test('FastCDC reuses shifted bytes and covers every input byte', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));
@@ -116,6 +160,7 @@ void main() {
     await file.writeAsBytes(data);
     final before = await Artifact.fromFile(file, fastCdc: true);
     expect(before.chunks.length, greaterThan(3));
+    expect(before.digest, sha256.convert(data).toString());
     int offset = 0;
     for (final c in before.chunks) {
       expect(

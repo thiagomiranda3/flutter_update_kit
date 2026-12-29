@@ -123,33 +123,69 @@ class Artifact {
           initialSize <= _installerLimit,
       'Invalid artifact',
     );
-    final blocks = <String>[];
-    final chunks = (fastCdc || zstdPath != null)
-        ? await ContentChunk.scan(file)
-        : <ContentChunk>[];
-    if (chunks.length > 1150) chunks.clear();
+    final name = p.basename(file.path);
+    final cdc = fastCdc || zstdPath != null;
+    if (!differential && !cdc) {
+      final hash = await sha256.bind(file.openRead()).first;
+      _require(await file.length() == initialSize, 'Input changed');
+      return Artifact(name, initialSize, hash.toString());
+    }
+    final path = file.path;
+    final (:digest, :blocks, :chunks) = await Isolate.run(
+      () => _mapFile(path, initialSize, cdc),
+    );
+    _require(await file.length() == initialSize, 'Input changed');
     if (zstdPath != null && chunks.isNotEmpty && chunks.length <= 570) {
       await _compressFrames(file, chunks, zstdPath);
     }
-    if ((differential || fastCdc || zstdPath != null) && chunks.isEmpty) {
-      final input = await file.open();
+    return Artifact(name, initialSize, digest, blocks: blocks, chunks: chunks);
+  }
+
+  // Feed the whole-file hash from the same bytes as the transfer map. A
+  // single range already contains the complete digest. Keep both hashes
+  // off the UI isolate and consume each view before the buffer is reused.
+  static Future<
+    ({String digest, List<String> blocks, List<ContentChunk> chunks})
+  >
+  _mapFile(String path, int size, bool cdc) async {
+    late String digest;
+    late final hash = sha256.startChunkedConversion(
+      ChunkedConversionSink<Digest>.withCallback(
+        (values) => digest = values.single.toString(),
+      ),
+    );
+    var seen = 0;
+    void accept(Uint8List bytes) {
+      seen += bytes.length;
+      _require(seen <= size, 'Input changed');
+      if (bytes.length != size) {
+        hash.addSlice(bytes, 0, bytes.length, seen == size);
+      }
+    }
+
+    final blocks = <String>[];
+    final chunks = cdc
+        ? await ContentChunk._scan(path, onChunk: accept)
+        : <ContentChunk>[];
+    if (chunks.length > 1150) return _mapFile(path, size, false);
+    if (!cdc) {
+      final input = File(path).openSync();
       try {
-        while (true) {
-          final bytes = await input.read(blockSize);
-          if (bytes.isEmpty) break;
+        while (seen < size) {
+          final count = min(blockSize, size - seen);
+          final bytes = input.readSync(count);
+          _require(bytes.length == count, 'Input changed');
+          accept(bytes);
           blocks.add(sha256.convert(bytes).toString());
         }
       } finally {
-        await input.close();
+        input.closeSync();
       }
     }
-    return Artifact(
-      p.basename(file.path),
-      await file.length(),
-      (await sha256.bind(file.openRead()).first).toString(),
-      blocks: blocks,
-      chunks: chunks,
-    );
+    _require(seen == size, 'Input changed');
+    if (blocks.length == 1) digest = blocks.single;
+    if (chunks.length == 1) digest = chunks.single.digest;
+    return (digest: digest, blocks: blocks, chunks: chunks);
   }
 
   Artifact._parse(Map<String, dynamic> map)
